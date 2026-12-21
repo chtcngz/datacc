@@ -1,45 +1,47 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./assets/brand/datacc-wordmark-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="./assets/brand/datacc-wordmark-light.svg" />
-    <img alt="datacc — PostgreSQL & Redis Web IDE Sidecar" src="./assets/brand/datacc-wordmark-dark.svg" width="420" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/chtcngz/datacc/main/assets/brand/datacc-wordmark-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/chtcngz/datacc/main/assets/brand/datacc-wordmark-light.svg" />
+    <img alt="datacc — PostgreSQL & Redis Web IDE Sidecar" src="https://raw.githubusercontent.com/chtcngz/datacc/main/assets/brand/datacc-wordmark-dark.svg" width="440" />
   </picture>
 </p>
 
 <p align="center">
-  Lightweight <strong>PostgreSQL + Redis</strong> web IDE packaged as a single <code>FROM scratch</code> Docker sidecar (<strong>~11.5 MB</strong>, strictly <code>&lt; 20 MB</code>).<br />
-  Built for standalone use, prefix-preserving subpath reverse proxies (<code>/explorer/&lt;id&gt;/</code>), and <code>iframe</code> embedding with cookie-less token auth.
+  <strong>Lightweight PostgreSQL &amp; Redis Web IDE packaged as a single <code>FROM scratch</code> Docker sidecar (~11.5 MB).</strong><br />
+  Built for standalone use, prefix-preserving subpath reverse proxies (<code>/explorer/&lt;id&gt;/</code>), and <code>iframe</code> embedding with cookie-less token authentication.
+</p>
+
+<p align="center">
+  <a href="https://github.com/chtcngz/datacc/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/chtcngz/datacc/ci.yml?branch=main&label=CI&style=flat-square" /></a>
+  <a href="https://hub.docker.com/r/getccapps/datacc"><img alt="Docker Hub" src="https://img.shields.io/docker/v/getccapps/datacc?sort=semver&label=Docker%20Hub&style=flat-square&color=2496ED" /></a>
+  <a href="https://hub.docker.com/r/getccapps/datacc"><img alt="Image Size" src="https://img.shields.io/docker/image-size/getccapps/datacc/latest?label=image%20size&style=flat-square&color=57965c" /></a>
+  <a href="https://hub.docker.com/r/getccapps/datacc"><img alt="Docker Pulls" src="https://img.shields.io/docker/pulls/getccapps/datacc?style=flat-square&color=0db7ed" /></a>
+  <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" /></a>
 </p>
 
 ---
 
-## Features
+## Why `datacc`?
 
-### PostgreSQL (DataGrip-Lite New UI)
-- **Islands Dark & Light themes** (`?theme=dark|light` overrides `DEFAULT_THEME`).
-- **Schema Explorer:** Database → Schema → Table/View → Column (color-coded type icons, PK/NN badges) & Indexes; search/filter; hover quick-open; right-click templates (`Open Data`, `SELECT columns`, `INSERT` / `UPDATE` / `DELETE` templates, `View DDL`, `Copy Quoted Name`).
-- **SQL Console:** Multi-tab CodeMirror 6 editor with PostgreSQL highlighting and schema/table/column autocomplete, `Ctrl+Enter` / `Cmd+Enter` execution, query cancellation, safe `Format SQL`, **`Explain`** (`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` visual plan tree), and in-memory **Query History**.
-- **Data Editor Grid & Value Editor:** Virtualized TanStack Table with column resizing, sorting, quick filter, crosshair highlights, server-side pagination (`Prev`/`Next`), direct in-cell editing (`NULL`/`DEFAULT`/bool chips, top-right amber dirty triangle), right-docked **Value Editor** (`Format JSON`/`Minify`), atomic PK-based transactions (`ROW_CONFLICT` protection & DML preview), row right-click SQL generators (`Copy Row as SQL INSERT/UPDATE/DELETE/JSON`), and streaming CSV/JSON/SQL-Insert export.
-- **Lossless Types:** Preserves `NULL` vs `""`, exact `NUMERIC`/`BIGINT`, `UUID`, `TIMESTAMPTZ`, `JSON`/`JSONB`, `ARRAY`, `BYTEA`.
-
-### Redis (Pure-Go RESP2, Zero Extra Dependencies)
-- **Key Explorer:** `SCAN`-based (never `KEYS *`) `:` namespace tree and flat view, DB selector (`db0..dbN`), glob pattern filtering, color-coded type badges (`STR`, `HASH`, `LIST`, `SET`, `ZSET`, `STRM`), TTL pills, `Load More`, and right-click context menu.
-- **Type-Specific Editors:** `STRING` (JSON auto-detect + `Format JSON`/`Minify`, `KEEPTTL` preservation), `HASH`, `LIST` (`LPUSH`/`RPUSH`/`LSET`/Lua-free index remove), `SET`, `ZSET`, `STREAM` (`XADD`/`XDEL`), inline **TTL editor**, inline **Rename key**, and `+ New Key` modal.
-- **Redis Console & Server INFO:** Interactive `redis:db0>` CLI console with command history (`ArrowUp`/`ArrowDown`) and live `INFO` stats modal.
-
-### Sidecar, ReverseProxy & Security
-- **Cookie-less `AUTH_TOKEN`:** No `Set-Cookie`, `localStorage`, or `sessionStorage`. Reads `?token=...` once into memory, strips it via `history.replaceState`, and sends `X-Auth-Token`.
-- **Subpath tolerant:** Relative `./assets/...` and `./api/...` paths; Go router normalizes prefix-preserving reverse proxy paths (`/explorer/<id>/api/...`).
-- **Iframe-friendly:** Never sends `X-Frame-Options` or `CSP frame-ancestors 'none'`.
-- **Graceful lifecycle:** Built-in `/datacc -healthcheck` and clean `SIGTERM`/`SIGINT` shutdown (`CancelAll` → HTTP shutdown → close PG/Redis connections).
-
-> **Supported engines:** PostgreSQL and Redis only.
+| | |
+|---|---|
+| **Tiny footprint** | Static Go binary + embedded React SPA running `FROM scratch` as non-root `65532:65532` (**~11.5 MB**, CI-enforced `< 20 MB`). |
+| **PostgreSQL + Redis** | Focused, fast web IDE for **PostgreSQL** and **Redis** only (zero extra database drivers; pure-Go RESP2 Redis client). |
+| **DataGrip-inspired UI** | Islands **Dark & Light** themes, resizable panels, virtualized grid, direct in-cell editing, visual `EXPLAIN` plan tree, and SQL generators. |
+| **Sidecar & iframe native** | Relative `./assets/` and `./api/` paths, subpath-tolerant router (`/explorer/<id>/`), no `X-Frame-Options` or `CSP frame-ancestors`. |
+| **Cookie-less & stateless** | Zero `Set-Cookie`, `localStorage`, or `sessionStorage`; credentials live strictly in memory and are never written to disk. |
 
 ---
 
-## Quick Start
+## Docker Quick Start
 
-### Pull & Run from Docker Hub
+Pull the image:
+
+```bash
+docker pull getccapps/datacc:latest
+```
+
+### 1. PostgreSQL + Redis (Dual-Engine)
 
 ```bash
 docker run --rm -p 8080:8080 \
@@ -51,75 +53,218 @@ docker run --rm -p 8080:8080 \
   -e PG_SSLMODE=disable \
   -e REDIS_HOST=host.docker.internal \
   -e REDIS_PORT=6379 \
+  -e REDIS_DB=0 \
   -e AUTH_TOKEN=change-me \
   -e DEFAULT_THEME=dark \
   getccapps/datacc:latest
 ```
 
-### Docker Compose Demo Stack
+Switch between **PostgreSQL** and **Redis** at any time from the left vertical rail.
+
+### 2. PostgreSQL Only
+
+```bash
+docker run --rm -p 8080:8080 \
+  -e PG_HOST=postgres \
+  -e PG_PORT=5432 \
+  -e PG_USER=postgres \
+  -e PG_PASSWORD=secret \
+  -e PG_DATABASE=appdb \
+  -e PG_SSLMODE=disable \
+  getccapps/datacc:latest
+```
+
+### 3. Redis Only
+
+```bash
+docker run --rm -p 8080:8080 \
+  -e REDIS_HOST=redis \
+  -e REDIS_PORT=6379 \
+  -e REDIS_PASSWORD=secret \
+  -e REDIS_DB=0 \
+  getccapps/datacc:latest
+```
+
+### 4. Manual In-Memory Connection (No ENV Credentials)
+
+Start with no `PG_HOST` or `REDIS_HOST` and connect through the built-in **PostgreSQL | Redis** connection dialog:
+
+```bash
+docker run --rm -p 8080:8080 getccapps/datacc:latest
+```
+
+Open `http://127.0.0.1:8080/` — credentials stay strictly in server memory.
+
+### 5. Docker Compose Demo Stack
+
+Spin up PostgreSQL 16 + Redis 7 + `datacc` in one command:
 
 ```bash
 docker compose up --build
 ```
 
-Open `http://127.0.0.1:8080/`. Both PostgreSQL and Redis auto-connect; switch between them from the left vertical rail.
+Open `http://127.0.0.1:8080/`.
+
+### 6. Kubernetes Sidecar Example
+
+```yaml
+- name: datacc
+  image: getccapps/datacc:0.5.0
+  ports:
+    - containerPort: 8080
+  env:
+    - name: PG_HOST
+      value: "127.0.0.1"
+    - name: PG_USER
+      valueFrom:
+        secretKeyRef:
+          name: db-credentials
+          key: username
+    - name: PG_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: db-credentials
+          key: password
+    - name: AUTH_TOKEN
+      valueFrom:
+        secretKeyRef:
+          name: datacc-auth
+          key: token
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+  readinessProbe:
+    httpGet:
+      path: /api/health
+      port: 8080
+    periodSeconds: 10
+```
 
 ---
 
-## Environment Variables
+## Subpath Reverse Proxy & `iframe` Embedding
+
+`datacc` works seamlessly behind a reverse proxy **with or without** stripping the path prefix:
+
+```nginx
+location /explorer/ {
+    proxy_pass http://datacc:8080;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_buffering off; # recommended for streaming CSV/JSON exports
+}
+```
+
+Embed directly in an `iframe`:
+
+```html
+<iframe
+  src="https://your-app.example.com/explorer/project-1/?token=YOUR_TOKEN&theme=light"
+  style="width: 100%; height: 100vh; border: 0;"
+></iframe>
+```
+
+On first load, `datacc` reads `?token=` into **in-memory JS state**, strips it from the URL via `history.replaceState` (preserving `?theme=` and trailing slashes), and attaches `X-Auth-Token` to all `./api/...` calls. `?theme=dark|light` always overrides `DEFAULT_THEME`.
+
+---
+
+## Features
+
+### PostgreSQL
+- **Schema Explorer:** Database → Schema → Table/View/MatView/Foreign Table → Columns (color-coded type icons, `PK`/`NN` badges) & Indexes; search/filter; hover quick-open; right-click actions (`Open Data`, `SELECT columns`, `INSERT` / `UPDATE` / `DELETE` templates, `View DDL`, `Copy Quoted Name`).
+- **SQL Console:** Multi-tab CodeMirror 6 editor with PostgreSQL highlighting and schema-aware autocomplete, `Ctrl+Enter` / `Cmd+Enter` execution, active query cancellation (`POST /api/query/{queryId}/cancel`), safe `Format SQL`, **`Explain`** (`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` visual execution plan tree with timing bars & buffer stats), and in-memory **Query History**.
+- **Data Editor Grid & Value Editor:** Virtualized TanStack Table with resizable columns, sorting, quick filter, crosshair highlights, server-side pagination (`Prev`/`Next` with `LIMIT`/`OFFSET`), direct in-cell editing (`NULL`/`DEFAULT`/bool chips, top-right amber dirty triangle), right-docked **Value Editor** (`Format JSON`/`Minify`), atomic PK-based transactions (`DELETE` → `UPDATE` → `INSERT`, `409 ROW_CONFLICT` guard, DML preview modal).
+- **SQL Generators & Export:** Row right-click context menu (`Copy Value`, `Copy Row as SQL INSERT/UPDATE/DELETE/JSON`, `Open in New Console: SQL INSERT`, `Set NULL`, `Delete Row`), plus streaming CSV/JSON exports (up to `100,000` rows) and `SQL Inserts (.sql)` download.
+- **Lossless PostgreSQL Types:** Preserves `NULL` vs `""`, exact `NUMERIC`/`BIGINT` precision, `UUID`, `TIMESTAMPTZ`, `JSON`/`JSONB` (including `'null'::jsonb` vs SQL `NULL`), `ARRAY`, and `BYTEA`.
+
+### Redis
+- **Key Explorer:** Safe `SCAN`-based (never `KEYS *`) `:` namespace tree and flat list view, logical DB selector (`db0..dbN`), glob pattern filter (`user:*`), color-coded type badges (`STR`, `HASH`, `LIST`, `SET`, `ZSET`, `STRM`), TTL pills, cursor pagination (`Load More`), and right-click menu.
+- **Type-Specific Editors:**
+  - `STRING`: JSON auto-detection, `Format JSON`/`Minify`, binary hex preview, automatic **`KEEPTTL`** preservation when editing values.
+  - `HASH`, `LIST` (`LPUSH`/`RPUSH`/`LSET`/Lua-free index remove), `SET`, `ZSET`.
+  - `STREAM`: Inspect entries, add entries (`XADD`), and delete entries (`XDEL`).
+  - Inline **TTL editor** (`EXPIRE` / `PERSIST`), inline **Key Rename** (`RENAMENX`), and `+ New Key` modal.
+- **CLI Console & Server `INFO`:** Interactive `redis:db0>` console with command history (`ArrowUp`/`ArrowDown`), quick chips (`PING`, `DBSIZE`, `INFO server`), latency readout, and sectioned live `INFO` stats modal.
+
+---
+
+## Configuration (Environment Variables)
 
 | Variable | Default | Description |
 |---|---|---|
 | `PG_HOST` | `""` | PostgreSQL host (if set, auto-connects on startup) |
-| `PG_PORT` | `5432` | PostgreSQL port |
-| `PG_USER` | `postgres` | PostgreSQL user |
+| `PG_PORT` | `5432` | PostgreSQL port (`1–65535`) |
+| `PG_USER` | `postgres` | PostgreSQL username |
 | `PG_PASSWORD` | `""` | PostgreSQL password |
-| `PG_DATABASE` | `postgres` | PostgreSQL database |
+| `PG_DATABASE` | `postgres` | Initial PostgreSQL database |
 | `PG_SSLMODE` | `prefer` | `disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full` |
 | `REDIS_HOST` | `""` | Redis host (if set, auto-connects on startup) |
-| `REDIS_PORT` | `6379` | Redis port |
-| `REDIS_USERNAME` | `""` | Redis ACL username (optional) |
+| `REDIS_PORT` | `6379` | Redis port (`1–65535`) |
+| `REDIS_USERNAME` | `""` | Redis 6+ ACL username (optional) |
 | `REDIS_PASSWORD` | `""` | Redis password (optional) |
 | `REDIS_DB` | `0` | Initial Redis logical DB index |
-| `REDIS_TLS` | `false` | Set `true`/`1` to enable TLS |
-| `PORT` | `8080` | HTTP listen port (`LISTEN_ADDR` takes precedence) |
-| `AUTH_TOKEN` | `""` | Optional bearer token enforced via `X-Auth-Token` / `?token=` |
-| `DEFAULT_THEME` | `dark` | `dark` or `light` (`?theme=` URL param overrides) |
+| `REDIS_TLS` | `false` | Set `true` or `1` to enable TLS |
+| `PORT` | `8080` | HTTP listen port |
+| `LISTEN_ADDR` | `:<PORT>` | Explicit bind address (overrides `PORT` if set) |
+| `AUTH_TOKEN` | `""` | Optional token enforced via `X-Auth-Token` header or `?token=` query param |
+| `DEFAULT_THEME` | `dark` | `dark` or `light` (`?theme=` URL parameter overrides) |
 
 ---
 
-## Automated Docker Hub Releases
+## HTTP API Overview
 
-Pushing a semver tag (`vX.Y.Z`) automatically runs [`.github/workflows/release.yml`](.github/workflows/release.yml):
-1. Runs frontend `typecheck` + `build` and Go `vet` + `test -race`.
-2. Verifies the `FROM scratch` image stays `< 20 MB` (`20971520` bytes).
-3. Builds and pushes multi-arch (`linux/amd64`, `linux/arm64`) tags (`X.Y.Z`, `X.Y`, `X`, `latest`) to **`getccapps/datacc`**.
-4. Syncs `README.md` to Docker Hub and creates a GitHub Release.
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `GET` | `/api/health` | Public | Fast non-blocking health probe (`dbConnected`, `redisConnected`, `authRequired`, `defaultTheme`) |
+| `GET` | `/api/session` | Token | Current PostgreSQL session info |
+| `POST` | `/api/session/connect` | Token | Open in-memory PostgreSQL connection |
+| `GET` | `/api/schema` | Token | Bulk `pg_catalog` schema/table/column/index tree |
+| `GET` | `/api/table/ddl` | Token | Generate `CREATE TABLE` / `CREATE VIEW` / constraint & index DDL |
+| `POST` | `/api/query` | Token | Execute SQL with lossless type conversion & editability metadata |
+| `POST` | `/api/query/{queryId}/cancel` | Token | Cancel an active PostgreSQL query |
+| `POST` | `/api/data/mutate` | Token | Atomic PK-based bulk `DELETE` → `UPDATE` → `INSERT` transaction |
+| `POST` | `/api/export` | Token | Streaming CSV / JSON export (up to `100,000` rows) |
+| `GET` | `/api/redis/session` | Token | Current Redis session & stats |
+| `POST` | `/api/redis/session/connect` | Token | Open in-memory Redis connection |
+| `POST` | `/api/redis/db` | Token | Switch active Redis logical DB (`SELECT`) |
+| `GET` | `/api/redis/keys` | Token | `SCAN` keys + pipelined `TYPE`/`TTL` |
+| `GET` / `PUT` / `DELETE` | `/api/redis/key` | Token | Inspect, create/update/rename/TTL/mutate (`xadd`/`xdel`), or delete keys |
+| `POST` | `/api/redis/command` | Token | Execute arbitrary Redis command |
+| `GET` | `/api/redis/info` | Token | Parsed live Redis `INFO` metrics |
 
-Required GitHub repository secrets:
-- `DOCKERHUB_USERNAME` (defaults to `getccapps` if omitted)
-- `DOCKERHUB_TOKEN` (Docker Hub Personal Access Token with Read & Write scope)
+For the full request/response schema, see [SPEC.md](SPEC.md).
 
-```bash
-git tag -a v0.5.1 -m "datacc v0.5.1"
-git push origin main --tags
-```
+---
+
+## Image Tags & Automated Releases
+
+Tags published on Docker Hub (`getccapps/datacc`):
+- `latest` — latest stable release
+- `X.Y.Z` — pinned release (e.g. `0.5.0`)
+- `X.Y` — latest patch in minor series (e.g. `0.5`)
+- `X` — latest minor in major series (e.g. `0`)
+
+Pushing a git tag matching `v*` triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to test, verify the `< 20 MB` image size gate, publish multi-arch (`linux/amd64`, `linux/arm64`) images to Docker Hub, sync this README, and create a GitHub Release.
+
+Required GitHub Actions secrets: `DOCKERHUB_TOKEN` (Read & Write scope) and optional `DOCKERHUB_USERNAME` (defaults to `getccapps`).
 
 ---
 
 ## Brand Assets
 
-Vector sources live in [`assets/brand/`](assets/brand/) and raster exports in [`assets/brand/png/`](assets/brand/png/):
+Source SVGs live in [`assets/brand/`](assets/brand/) and exported PNGs in [`assets/brand/png/`](assets/brand/png/):
 
-| File | Size | Usage |
+| Asset | Dimensions | Recommended Use |
 |---|---|---|
-| `assets/brand/png/datacc-icon-512.png` | `512×512` | Docker Hub repository logo |
-| `assets/brand/png/datacc-icon-1024.png` | `1024×1024` | App Store / high-DPI icon |
-| `assets/brand/png/datacc-icon-256.png` / `128` / `64` | `256`/`128`/`64` | Desktop & toolbar icons |
-| `assets/brand/png/datacc-icon-light-512.png` | `512×512` | Light-background icon variant |
-| `assets/brand/png/datacc-social-preview-1280x640.png` | `1280×640` | GitHub social preview / banner |
-| `assets/brand/datacc-wordmark-dark.svg` / `light.svg` | `460×112` | README & docs header |
-| `assets/brand/datacc-icon-mono.svg` | `512×512` | Monochrome `currentColor` icon |
+| `datacc-icon-512.png` | `512×512` | Docker Hub repository logo |
+| `datacc-social-preview-1280x640.png` | `1280×640` | GitHub social preview / banner |
+| `datacc-icon-1024.png` / `256` / `128` / `64` | Square | App, desktop & toolbar icons |
+| `datacc-icon-light-512.png` | `512×512` | Light-background variant |
+| `datacc-wordmark-dark.svg` / `light.svg` | `500×112` | Docs & README headers |
+| `datacc-icon-mono.svg` | `512×512` | Monochrome `currentColor` mark |
 | `web/public/favicon.svg` | `64×64` | Browser favicon (`./favicon.svg`) |
 
 ---
@@ -127,15 +272,24 @@ Vector sources live in [`assets/brand/`](assets/brand/) and raster exports in [`
 ## Development
 
 ```bash
-# Frontend
+# 1. Frontend
 cd web
 npm ci
 npm run typecheck
-npm run build
+npm run build   # builds web/dist and syncs internal/api/dist
 
-# Backend tests
+# 2. Go backend
+cd ..
 go vet ./...
-go test -race ./...
+go test -race -v ./...
+
+# 3. Docker build & size check
+docker build -t datacc:dev .
+docker image inspect datacc:dev --format '{{.Size}}'
 ```
 
-See [SPEC.md](SPEC.md) for the complete architecture and HTTP API contract.
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md) for guidelines and security policy.
+
+## License
+
+Released under the [MIT License](LICENSE). Copyright (c) 2026 chtcngz.

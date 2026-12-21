@@ -29,7 +29,8 @@ FROM scratch
 
 LABEL org.opencontainers.image.title="datacc" \
       org.opencontainers.image.description="Lightweight PostgreSQL & Redis web IDE sidecar (< 20 MB)" \
-      org.opencontainers.image.source="https://github.com/chtcngz/datacc"
+      org.opencontainers.image.source="https://github.com/chtcngz/datacc" \
+      org.opencontainers.image.licenses="MIT"
 
 COPY --from=go-builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=go-builder /out/datacc /datacc

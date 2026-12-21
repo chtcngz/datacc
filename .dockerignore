@@ -1,8 +1,12 @@
 # Git, docs & brand assets
 .git
 .gitignore
+.gitattributes
 SPEC.md
 README.md
+LICENSE
+CONTRIBUTING.md
+SECURITY.md
 assets/
 docker-compose.yml
 .github/
