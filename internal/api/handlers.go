@@ -14,6 +14,7 @@ import (
 
 type healthResponse struct {
 	Status             string `json:"status"`
+	Version            string `json:"version,omitempty"`
 	DBConnected        bool   `json:"dbConnected"`
 	AutoConnected      bool   `json:"autoConnected"`
 	RedisConnected     bool   `json:"redisConnected"`
@@ -54,6 +55,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, healthResponse{
 		Status:             "ok",
+		Version:            s.version,
 		DBConnected:        s.db.IsConnected(),
 		AutoConnected:      s.db.IsAutoConnected(),
 		RedisConnected:     redisConn,

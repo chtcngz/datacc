@@ -247,9 +247,17 @@ Tags published on Docker Hub (`getccapps/datacc`):
 - `X.Y` — latest patch in minor series (e.g. `0.5`)
 - `X` — latest minor in major series (e.g. `0`)
 
-Pushing a git tag matching `v*` triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to test, verify the `< 20 MB` image size gate, publish multi-arch (`linux/amd64`, `linux/arm64`) images to Docker Hub, sync this README, and create a GitHub Release.
+Releases are fully automated via [`release-please`](https://github.com/googleapis/release-please) and [`.github/workflows/release.yml`](.github/workflows/release.yml):
 
-Required GitHub Actions secrets: `DOCKERHUB_TOKEN` (Read & Write scope) and optional `DOCKERHUB_USERNAME` (defaults to `getccapps`).
+1. Commit to `main` using [Conventional Commits](https://www.conventionalcommits.org/) (`fix:` → patch, `feat:` → minor, `feat!:` / `BREAKING CHANGE:` → major).
+2. `release-please` opens/updates a **Release PR** that bumps [`VERSION`](VERSION), `web/package.json`, and [`CHANGELOG.md`](CHANGELOG.md).
+3. Merging the Release PR automatically creates the `vX.Y.Z` tag and GitHub Release, runs frontend + Go tests, checks the `< 20 MB` image size gate, builds & pushes multi-arch (`linux/amd64`, `linux/arm64`) images to Docker Hub, and syncs this `README.md`.
+
+Manual tag pushes matching `v*` and `workflow_dispatch` runs also trigger the test and Docker Hub publish jobs.
+
+Required GitHub repository settings:
+- **Secrets (`Settings → Secrets and variables → Actions`):** `DOCKERHUB_TOKEN` (Read & Write PAT) and optional `DOCKERHUB_USERNAME` (defaults to `getccapps`).
+- **Workflow permissions (`Settings → Actions → General`):** Enable *Allow GitHub Actions to create and approve pull requests*.
 
 ---
 

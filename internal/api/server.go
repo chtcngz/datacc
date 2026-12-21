@@ -54,6 +54,7 @@ type RedisDB interface {
 type Config struct {
 	AuthToken    string
 	DefaultTheme string
+	Version      string
 	DistFS       fs.FS
 	Redis        RedisDB
 }
@@ -64,6 +65,7 @@ type Server struct {
 	redis        RedisDB
 	authToken    string
 	defaultTheme string
+	version      string
 	distFS       fs.FS
 	indexHTML    []byte
 }
@@ -98,11 +100,16 @@ func NewServer(database DB, cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	version := strings.TrimSpace(cfg.Version)
+	if version == "" {
+		version = "dev"
+	}
 	return &Server{
 		db:           database,
 		redis:        cfg.Redis,
 		authToken:    cfg.AuthToken,
 		defaultTheme: theme,
+		version:      version,
 		distFS:       dist,
 		indexHTML:    indexHTML,
 	}, nil

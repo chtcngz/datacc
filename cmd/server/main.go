@@ -20,6 +20,9 @@ import (
 	"datacc/internal/redis"
 )
 
+// Version is injected at build time via -ldflags "-X main.Version=<semver>".
+var Version = "dev"
+
 type appConfig struct {
 	pg           db.ConnectParams
 	redis        redis.ConnectParams
@@ -31,7 +34,13 @@ type appConfig struct {
 
 func main() {
 	healthcheck := flag.Bool("healthcheck", false, "run HTTP healthcheck against local /api/health and exit")
+	showVersion := flag.Bool("version", false, "print datacc version and exit")
 	flag.Parse()
+
+	if *showVersion {
+		fmt.Printf("datacc %s\n", Version)
+		os.Exit(0)
+	}
 
 	cfg := loadConfig()
 
@@ -46,6 +55,7 @@ func main() {
 	apiSrv, err := api.NewServer(dbMgr, api.Config{
 		AuthToken:    cfg.authToken,
 		DefaultTheme: cfg.defaultTheme,
+		Version:      Version,
 		Redis:        redisMgr,
 	})
 	if err != nil {
@@ -66,8 +76,8 @@ func main() {
 
 	errCh := make(chan error, 1)
 	go func() {
-		log.Printf("server: listening on %s (authRequired=%t, pgAuto=%t, redisAuto=%t, defaultTheme=%s)",
-			cfg.listenAddr, cfg.authToken != "", dbMgr.IsAutoConnected(), redisMgr.IsAutoConnected(), normalizeTheme(cfg.defaultTheme))
+		log.Printf("server: listening on %s (version=%s, authRequired=%t, pgAuto=%t, redisAuto=%t, defaultTheme=%s)",
+			cfg.listenAddr, Version, cfg.authToken != "", dbMgr.IsAutoConnected(), redisMgr.IsAutoConnected(), normalizeTheme(cfg.defaultTheme))
 		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}

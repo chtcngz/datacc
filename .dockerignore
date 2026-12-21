@@ -5,8 +5,12 @@
 SPEC.md
 README.md
 LICENSE
+CHANGELOG.md
 CONTRIBUTING.md
 SECURITY.md
+VERSION
+release-please-config.json
+.release-please-manifest.json
 assets/
 docker-compose.yml
 .github/
