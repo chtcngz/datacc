@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { executeRedisCommand } from '../api';
 import { PlayIcon, TerminalIcon, TrashIcon } from './Icons';
 
@@ -15,27 +15,21 @@ interface LogEntry {
   durationMs: number;
 }
 
-const QUICK_COMMANDS = ['PING', 'DBSIZE', 'INFO server'];
+const QUICK_COMMANDS = ['PING', 'DBSIZE', 'INFO memory', 'INFO clients'];
+const REDIS_CMDS = [
+  'GET', 'SET', 'SETEX', 'MGET', 'DEL', 'UNLINK', 'EXISTS', 'EXPIRE', 'TTL', 'PTTL', 'PERSIST',
+  'TYPE', 'RENAME', 'RENAMENX', 'INCR', 'DECR', 'INCRBY', 'APPEND', 'STRLEN',
+  'SCAN', 'DBSIZE', 'INFO', 'PING', 'SELECT', 'CONFIG GET',
+  'HGET', 'HSET', 'HGETALL', 'HDEL', 'HLEN', 'HKEYS', 'HVALS',
+  'LPUSH', 'RPUSH', 'LPOP', 'RPOP', 'LRANGE', 'LLEN', 'LSET', 'LREM',
+  'SADD', 'SREM', 'SMEMBERS', 'SCARD', 'SISMEMBER',
+  'ZADD', 'ZREM', 'ZRANGE', 'ZREVRANGE', 'ZSCORE', 'ZCARD',
+  'XADD', 'XRANGE', 'XLEN', 'XDEL',
+];
 const MUTATING_CMDS = new Set([
-  'SET',
-  'DEL',
-  'EXPIRE',
-  'PERSIST',
-  'RENAME',
-  'RENAMENX',
-  'HSET',
-  'HDEL',
-  'LPUSH',
-  'RPUSH',
-  'LSET',
-  'LREM',
-  'SADD',
-  'SREM',
-  'ZADD',
-  'ZREM',
-  'SELECT',
-  'FLUSHDB',
-  'FLUSHALL',
+  'SET', 'SETEX', 'DEL', 'UNLINK', 'EXPIRE', 'PERSIST', 'RENAME', 'RENAMENX',
+  'HSET', 'HDEL', 'LPUSH', 'RPUSH', 'LPOP', 'RPOP', 'LSET', 'LREM',
+  'SADD', 'SREM', 'ZADD', 'ZREM', 'XADD', 'XDEL', 'SELECT', 'FLUSHDB', 'FLUSHALL',
 ]);
 
 export function RedisConsole({ db, onCommandExecuted }: RedisConsoleProps) {
@@ -44,6 +38,7 @@ export function RedisConsole({ db, onCommandExecuted }: RedisConsoleProps) {
   const [history, setHistory] = useState<string[]>([]);
   const [histIdx, setHistIdx] = useState<number>(-1);
   const [logs, setLogs] = useState<LogEntry[]>([]);
+  const [acIdx, setAcIdx] = useState(0);
   const seqRef = useRef(0);
   const outputRef = useRef<HTMLDivElement | null>(null);
 
@@ -51,6 +46,17 @@ export function RedisConsole({ db, onCommandExecuted }: RedisConsoleProps) {
     const el = outputRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [logs.length]);
+
+  const suggestions = useMemo(() => {
+    const trimmed = input.trimStart();
+    if (!trimmed || trimmed.includes(' ')) return [];
+    const upper = trimmed.toUpperCase();
+    return REDIS_CMDS.filter((c) => c.startsWith(upper) && c !== upper).slice(0, 6);
+  }, [input]);
+
+  useEffect(() => {
+    setAcIdx(0);
+  }, [suggestions.length]);
 
   const runCommand = async (raw: string) => {
     const cmd = raw.trim();
@@ -98,7 +104,7 @@ export function RedisConsole({ db, onCommandExecuted }: RedisConsoleProps) {
       <div className="redis-cli-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <TerminalIcon size={13} />
-          <span style={{ fontWeight: 600, fontSize: 11.5 }}>Redis Console</span>
+          <span style={{ fontWeight: 600, fontSize: 12 }}>Redis Console</span>
           <span className="db-context-chip">db{db}</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -107,7 +113,7 @@ export function RedisConsole({ db, onCommandExecuted }: RedisConsoleProps) {
               key={qc}
               type="button"
               className="btn"
-              style={{ height: 21, padding: '0 6px', fontSize: 10.5 }}
+              style={{ height: 22, padding: '0 7px', fontSize: 11 }}
               disabled={running}
               onClick={() => void runCommand(qc)}
             >
@@ -116,12 +122,11 @@ export function RedisConsole({ db, onCommandExecuted }: RedisConsoleProps) {
           ))}
           <button
             type="button"
-            className="btn btn-icon btn-ghost"
-            style={{ width: 22, height: 22 }}
+            className="btn btn-icon btn-ghost dg-tb-btn"
             onClick={() => setLogs([])}
             title="Clear output"
           >
-            <TrashIcon size={11} />
+            <TrashIcon size={12} />
           </button>
         </div>
       </div>
@@ -129,7 +134,7 @@ export function RedisConsole({ db, onCommandExecuted }: RedisConsoleProps) {
       <div className="redis-cli-output" ref={outputRef}>
         {logs.length === 0 ? (
           <div style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>
-            Type a Redis command below (e.g. PING, GET mykey, SET demo:1 "hello") and press Enter.
+            Type a Redis command below (e.g. PING, GET mykey, SET demo:1 &quot;hello&quot;) and press Enter.
           </div>
         ) : (
           logs.map((entry) => (
@@ -139,9 +144,7 @@ export function RedisConsole({ db, onCommandExecuted }: RedisConsoleProps) {
                 <span>{entry.command}</span>
                 <span className="redis-cli-time">{entry.durationMs.toFixed(2)} ms</span>
               </div>
-              <pre
-                className={`redis-cli-result${entry.resultType === 'error' ? ' is-error' : ''}`}
-              >
+              <pre className={`redis-cli-result${entry.resultType === 'error' ? ' is-error' : ''}`}>
                 {entry.formatted}
               </pre>
             </div>
@@ -149,48 +152,69 @@ export function RedisConsole({ db, onCommandExecuted }: RedisConsoleProps) {
         )}
       </div>
 
-      <form
-        className="redis-cli-input-row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void runCommand(input);
-        }}
-      >
-        <span className="redis-cli-prompt">redis:db{db}&gt;</span>
-        <input
-          type="text"
-          className="redis-cli-input"
-          placeholder='Enter command (e.g. SET qa:key "value")'
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowUp' && history.length > 0) {
-              e.preventDefault();
-              const next = Math.min(history.length - 1, histIdx + 1);
-              setHistIdx(next);
-              setInput(history[next]);
-            } else if (e.key === 'ArrowDown') {
-              e.preventDefault();
-              if (histIdx <= 0) {
-                setHistIdx(-1);
-                setInput('');
-              } else {
-                const next = histIdx - 1;
+      <div className="redis-cli-input-wrap">
+        {suggestions.length > 0 && (
+          <div className="redis-cli-ac" role="listbox">
+            {suggestions.map((cmd, idx) => (
+              <button
+                key={cmd}
+                type="button"
+                className={`redis-cli-ac-item${idx === acIdx ? ' active' : ''}`}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  setInput(`${cmd} `);
+                }}
+              >
+                {cmd}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <form
+          className="redis-cli-input-row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void runCommand(input);
+          }}
+        >
+          <span className="redis-cli-prompt">redis:db{db}&gt;</span>
+          <input
+            type="text"
+            className="redis-cli-input"
+            placeholder='Enter command (e.g. SET qa:key "value") — Tab to autocomplete'
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (suggestions.length > 0 && e.key === 'Tab') {
+                e.preventDefault();
+                setInput(`${suggestions[acIdx] ?? suggestions[0]} `);
+                return;
+              }
+              if (e.key === 'ArrowUp' && history.length > 0) {
+                e.preventDefault();
+                const next = Math.min(history.length - 1, histIdx + 1);
                 setHistIdx(next);
                 setInput(history[next]);
+              } else if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                if (histIdx <= 0) {
+                  setHistIdx(-1);
+                  setInput('');
+                } else {
+                  const next = histIdx - 1;
+                  setHistIdx(next);
+                  setInput(history[next]);
+                }
               }
-            }
-          }}
-        />
-        <button
-          type="submit"
-          className="btn btn-execute"
-          disabled={running || !input.trim()}
-        >
-          <PlayIcon size={10} />
-          <span>Run</span>
-        </button>
-      </form>
+            }}
+          />
+          <button type="submit" className="btn btn-execute" disabled={running || !input.trim()}>
+            <PlayIcon size={10} />
+            <span>Run</span>
+          </button>
+        </form>
+      </div>
     </section>
   );
 }

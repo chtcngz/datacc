@@ -541,6 +541,26 @@ func (f *fakeRedis) Connect(_ context.Context, p redis.ConnectParams) (redis.Ses
 	f.session = redis.SessionInfo{Connected: true, Host: p.Host, Port: p.Port, DB: p.DB, Databases: 16}
 	return f.session, nil
 }
+func (f *fakeRedis) TestConnection(_ context.Context, _ redis.ConnectParams) (redis.TestConnectionResult, error) {
+	return redis.TestConnectionResult{OK: true, ServerVersion: "7.2.4", DurationMs: 1.8}, nil
+}
+func (f *fakeRedis) DeleteByRegex(_ context.Context, req redis.DeleteByRegexRequest) (redis.DeleteByRegexResponse, error) {
+	var del int64
+	if !req.DryRun {
+		del = 2
+	}
+	return redis.DeleteByRegexResponse{
+		Regex:        req.Regex,
+		ScanPattern:  req.ScanPattern,
+		DryRun:       req.DryRun,
+		ScannedCount: 5,
+		MatchedCount: 2,
+		DeletedCount: del,
+		SampleKeys:   []redis.KeySummary{{Key: "cache:1", Type: "string", TTL: 60}},
+		DBSize:       3,
+		DurationMs:   1.2,
+	}, nil
+}
 func (f *fakeRedis) SelectDB(_ context.Context, dbIdx int) (redis.SessionInfo, error) {
 	f.session.DB = dbIdx
 	return f.session, nil
@@ -656,6 +676,31 @@ func TestRedisEndpointsAndSubpathAuth(t *testing.T) {
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"7.2.4"`) {
 		t.Fatalf("redis info failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// POST /api/redis/session/test
+	req = httptest.NewRequest(http.MethodPost, "/explorer/r1/api/redis/session/test", bytes.NewBufferString(`{"host":"redis","port":6379,"useCurrentPassword":true}`))
+	req.Header.Set("X-Auth-Token", "sec")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"serverVersion":"7.2.4"`) {
+		t.Fatalf("redis test connection failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// POST /api/redis/keys/delete-regex (dry run & delete)
+	req = httptest.NewRequest(http.MethodPost, "/explorer/r1/api/redis/keys/delete-regex", bytes.NewBufferString(`{"regex":"^cache:","dryRun":true}`))
+	req.Header.Set("X-Auth-Token", "sec")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"matchedCount":2`) || !strings.Contains(rec.Body.String(), `"deletedCount":0`) {
+		t.Fatalf("redis regex dry-run failed: %d %s", rec.Code, rec.Body.String())
+	}
+	req = httptest.NewRequest(http.MethodPost, "/explorer/r1/api/redis/keys/delete-regex", bytes.NewBufferString(`{"regex":"^cache:","dryRun":false}`))
+	req.Header.Set("X-Auth-Token", "sec")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"deletedCount":2`) {
+		t.Fatalf("redis regex delete failed: %d %s", rec.Code, rec.Body.String())
 	}
 
 	// GET /api/table/ddl

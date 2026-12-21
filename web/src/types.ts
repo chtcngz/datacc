@@ -278,8 +278,46 @@ export interface RedisConnectPayload {
   port: number;
   username: string;
   password: string;
+  useCurrentPassword?: boolean;
   db: number;
   tls: boolean;
+}
+
+export interface RedisDataSourceConfig {
+  id: string;
+  name: string;
+  comment?: string;
+  color: DataSourceColor;
+  host: string;
+  port: number;
+  username: string;
+  password: string;
+  useCurrentPassword?: boolean;
+  db: number;
+  tls: boolean;
+  serverVersion?: string;
+  isAuto?: boolean;
+}
+
+export interface RedisDeleteByRegexPayload {
+  regex: string;
+  scanPattern?: string;
+  caseInsensitive?: boolean;
+  dryRun: boolean;
+  maxKeys?: number;
+}
+
+export interface RedisDeleteByRegexResponse {
+  regex: string;
+  scanPattern: string;
+  dryRun: boolean;
+  scannedCount: number;
+  matchedCount: number;
+  deletedCount: number;
+  truncated: boolean;
+  sampleKeys: RedisKeySummary[];
+  dbSize: number;
+  durationMs: number;
 }
 
 export interface RedisKeySummary {

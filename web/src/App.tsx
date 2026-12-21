@@ -1407,6 +1407,8 @@ export default function App() {
             <RedisWorkspace
               session={redisSession}
               showExplorer={showExplorer}
+              dockSide={explorerSide}
+              onToggleDockSide={() => setExplorerSide((s) => (s === 'right' ? 'left' : 'right'))}
               onSessionChange={setRedisSession}
               onAuthError={() => {
                 setAuthError('Authentication token rejected.');

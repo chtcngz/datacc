@@ -194,17 +194,29 @@ func (ms *mockRedisServer) dispatch(args []string) string {
 	case "PERSIST":
 		delete(ms.ttls, args[1])
 		return ":1\r\n"
-	case "DEL":
+	case "DEL", "UNLINK":
 		var count int64
 		for _, k := range args[1:] {
 			if _, ok := ms.strings[k]; ok {
 				delete(ms.strings, k)
 				count++
 			}
-			delete(ms.hashes, k)
-			delete(ms.lists, k)
-			delete(ms.sets, k)
-			delete(ms.zsets, k)
+			if _, ok := ms.hashes[k]; ok {
+				delete(ms.hashes, k)
+				count++
+			}
+			if _, ok := ms.lists[k]; ok {
+				delete(ms.lists, k)
+				count++
+			}
+			if _, ok := ms.sets[k]; ok {
+				delete(ms.sets, k)
+				count++
+			}
+			if _, ok := ms.zsets[k]; ok {
+				delete(ms.zsets, k)
+				count++
+			}
 			delete(ms.ttls, k)
 		}
 		return fmt.Sprintf(":%d\r\n", count)
@@ -437,5 +449,35 @@ func TestManagerLifecycleAndOperations(t *testing.T) {
 	delCount, err := mgr.DeleteKeys(ctx, []string{"app:renamed"})
 	if err != nil || delCount != 1 {
 		t.Fatalf("unexpected DeleteKeys: %d err=%v", delCount, err)
+	}
+
+	// TestConnection
+	testRes, err := mgr.TestConnection(ctx, ConnectParams{Host: host, Port: port, UseCurrentPassword: true})
+	if err != nil || !testRes.OK || testRes.ServerVersion != "7.2.4" {
+		t.Fatalf("unexpected TestConnection: %+v err=%v", testRes, err)
+	}
+
+	// DeleteByRegex: invalid regex rejected
+	if _, err := mgr.DeleteByRegex(ctx, DeleteByRegexRequest{Regex: "[unclosed", DryRun: true}); err == nil {
+		t.Fatalf("expected error for invalid regex")
+	}
+
+	// Seed keys for regex dry-run & delete
+	_, _ = mgr.MutateKey(ctx, MutateKeyRequest{Key: "cache:tmp:1", Type: "string", Op: "set", Value: "a"})
+	_, _ = mgr.MutateKey(ctx, MutateKeyRequest{Key: "cache:tmp:2", Type: "string", Op: "set", Value: "b"})
+	_, _ = mgr.MutateKey(ctx, MutateKeyRequest{Key: "CACHE:TMP:3", Type: "string", Op: "set", Value: "c"})
+	_, _ = mgr.MutateKey(ctx, MutateKeyRequest{Key: "keep:me", Type: "string", Op: "set", Value: "stay"})
+
+	dry, err := mgr.DeleteByRegex(ctx, DeleteByRegexRequest{Regex: "^cache:tmp:[0-9]+$", CaseInsensitive: true, DryRun: true})
+	if err != nil || dry.MatchedCount != 3 || dry.DeletedCount != 0 || len(dry.SampleKeys) != 3 {
+		t.Fatalf("unexpected dry-run result: %+v err=%v", dry, err)
+	}
+
+	delRes, err := mgr.DeleteByRegex(ctx, DeleteByRegexRequest{Regex: "^cache:tmp:[0-9]+$", CaseInsensitive: true, DryRun: false})
+	if err != nil || delRes.MatchedCount != 3 || delRes.DeletedCount != 3 {
+		t.Fatalf("unexpected regex delete result: %+v err=%v", delRes, err)
+	}
+	if _, err := mgr.GetKey(ctx, "keep:me"); err != nil {
+		t.Fatalf("expected keep:me to remain after regex delete, got %v", err)
 	}
 }

@@ -8,6 +8,8 @@ import type {
   QueryResponse,
   RedisCommandResponse,
   RedisConnectPayload,
+  RedisDeleteByRegexPayload,
+  RedisDeleteByRegexResponse,
   RedisInfoResponse,
   RedisKeyDetail,
   RedisKeysResponse,
@@ -265,6 +267,65 @@ export function connectRedisSession(payload: RedisConnectPayload): Promise<Redis
     method: 'POST',
     body: JSON.stringify(payload),
   });
+}
+
+export function testRedisConnection(payload: RedisConnectPayload): Promise<TestConnectionResponse> {
+  return apiFetch<TestConnectionResponse>('./api/redis/session/test', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteRedisKeysByRegex(
+  payload: RedisDeleteByRegexPayload,
+): Promise<RedisDeleteByRegexResponse> {
+  return apiFetch<RedisDeleteByRegexResponse>('./api/redis/keys/delete-regex', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function buildRedisUrl(ds: {
+  host: string;
+  port: number;
+  username?: string;
+  db: number;
+  tls?: boolean;
+}): string {
+  const scheme = ds.tls ? 'rediss' : 'redis';
+  const auth = ds.username ? `${encodeURIComponent(ds.username)}@` : '';
+  const h = (ds.host || '127.0.0.1').trim();
+  const p = ds.port || 6379;
+  const db = ds.db ?? 0;
+  return `${scheme}://${auth}${h}:${p}/${db}`;
+}
+
+export function parseRedisUrl(
+  raw: string,
+): Partial<{ host: string; port: number; username: string; password: string; db: number; tls: boolean }> | null {
+  const trimmed = raw.trim();
+  if (!/^rediss?:\/\//i.test(trimmed)) return null;
+  const tls = /^rediss:\/\//i.test(trimmed);
+  const normalized = trimmed.replace(/^rediss?:\/\//i, 'http://');
+  try {
+    const u = new URL(normalized);
+    const out: Partial<{ host: string; port: number; username: string; password: string; db: number; tls: boolean }> = { tls };
+    if (u.hostname) out.host = u.hostname;
+    if (u.port) {
+      const p = Number(u.port);
+      if (Number.isInteger(p) && p >= 1 && p <= 65535) out.port = p;
+    }
+    if (u.username) out.username = decodeURIComponent(u.username);
+    if (u.password) out.password = decodeURIComponent(u.password);
+    const dbStr = u.pathname.replace(/^\/+/, '');
+    if (dbStr !== '') {
+      const dbNum = Number.parseInt(dbStr, 10);
+      if (Number.isInteger(dbNum) && dbNum >= 0 && dbNum <= 255) out.db = dbNum;
+    }
+    return out;
+  } catch {
+    return null;
+  }
 }
 
 export function selectRedisDB(db: number): Promise<RedisSessionResponse> {

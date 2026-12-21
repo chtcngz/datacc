@@ -76,6 +76,48 @@ func (s *Server) handleRedisSelectDB(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, info)
 }
 
+func (s *Server) handleRedisTestConnection(w http.ResponseWriter, r *http.Request) {
+	if !s.requireRedis(w) {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
+	var req redis.ConnectParams
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, ErrorDetail{
+			Code:    "BAD_REQUEST",
+			Message: "invalid request body",
+		})
+		return
+	}
+	res, err := s.redis.TestConnection(r.Context(), req)
+	if err != nil {
+		s.writeRedisError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleRedisDeleteByRegex(w http.ResponseWriter, r *http.Request) {
+	if !s.requireRedis(w) {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
+	var req redis.DeleteByRegexRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, ErrorDetail{
+			Code:    "BAD_REQUEST",
+			Message: "invalid request body",
+		})
+		return
+	}
+	res, err := s.redis.DeleteByRegex(r.Context(), req)
+	if err != nil {
+		s.writeRedisError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
 func (s *Server) handleRedisKeys(w http.ResponseWriter, r *http.Request) {
 	if !s.requireRedis(w) {
 		return

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -216,14 +217,57 @@ func (m *Manager) SessionInfo() SessionInfo {
 	}
 }
 
+func (m *Manager) resolveParamsLocked(p ConnectParams) ConnectParams {
+	if p.Password == "" && p.UseCurrentPassword {
+		p.Password = m.params.Password
+	}
+	p.UseCurrentPassword = false
+	return normalizeParams(p)
+}
+
+// TestConnection verifies Redis connectivity with a temporary connection without changing the active session.
+func (m *Manager) TestConnection(ctx context.Context, p ConnectParams) (TestConnectionResult, error) {
+	m.mu.Lock()
+	resolved := m.resolveParamsLocked(p)
+	m.mu.Unlock()
+
+	if resolved.Host == "" {
+		return TestConnectionResult{}, &BadRequestError{Message: "host is required"}
+	}
+
+	testCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+
+	start := time.Now()
+	c, err := dialRedis(testCtx, resolved)
+	if err != nil {
+		return TestConnectionResult{}, err
+	}
+	defer func() { _ = c.close() }()
+
+	if _, err := c.do(testCtx, "PING"); err != nil {
+		return TestConnectionResult{}, err
+	}
+	version := ""
+	if v, err := c.do(testCtx, "INFO", "server"); err == nil && v.Kind == RESPBulkString {
+		version = parseInfoField(v.Str, "redis_version")
+	}
+	dur := float64(time.Since(start).Microseconds()) / 1000.0
+	return TestConnectionResult{
+		OK:            true,
+		ServerVersion: version,
+		DurationMs:    float64(int(dur*10+0.5)) / 10,
+	}, nil
+}
+
 // Connect establishes a new in-memory Redis connection.
 func (m *Manager) Connect(ctx context.Context, p ConnectParams) (SessionInfo, error) {
-	p = normalizeParams(p)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p = m.resolveParamsLocked(p)
 	if p.Host == "" {
 		return SessionInfo{}, &BadRequestError{Message: "host is required"}
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	if err := m.connectLocked(ctx, p); err != nil {
 		return SessionInfo{}, err
 	}
@@ -812,6 +856,170 @@ func (m *Manager) DeleteKeys(ctx context.Context, keys []string) (int64, error) 
 		m.dbSize = v.Int
 	}
 	return res.Int, nil
+}
+
+// DeleteByRegex scans keys non-blockingly using SCAN (never KEYS *), matches them against a Go regexp,
+// and either returns a dry-run preview or deletes matches in batches using non-blocking UNLINK (DEL fallback).
+func (m *Manager) DeleteByRegex(ctx context.Context, req DeleteByRegexRequest) (DeleteByRegexResponse, error) {
+	rawRegex := req.Regex
+	if strings.TrimSpace(rawRegex) == "" {
+		return DeleteByRegexResponse{}, &BadRequestError{Message: "regex pattern is required"}
+	}
+	compilePattern := rawRegex
+	if req.CaseInsensitive && !strings.HasPrefix(compilePattern, "(?i)") {
+		compilePattern = "(?i)" + compilePattern
+	}
+	re, err := regexp.Compile(compilePattern)
+	if err != nil {
+		return DeleteByRegexResponse{}, &BadRequestError{Message: fmt.Sprintf("invalid regex: %v", err)}
+	}
+
+	scanPattern := strings.TrimSpace(req.ScanPattern)
+	if scanPattern == "" {
+		scanPattern = "*"
+	}
+
+	maxKeys := req.MaxKeys
+	if maxKeys <= 0 {
+		maxKeys = 50000
+	} else if maxKeys > 100000 {
+		maxKeys = 100000
+	}
+	const maxScanned = 250000
+	const sampleCap = 100
+	const batchSize = 500
+
+	start := time.Now()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	cursor := "0"
+	visited := make(map[string]struct{})
+	matched := make([]string, 0, 128)
+	scannedCount := 0
+	truncated := false
+
+	for {
+		if err := ctx.Err(); err != nil {
+			return DeleteByRegexResponse{}, err
+		}
+		res, err := m.doLocked(ctx, true, "SCAN", cursor, "MATCH", scanPattern, "COUNT", "500")
+		if err != nil {
+			return DeleteByRegexResponse{}, err
+		}
+		if res.Kind != RESPArray || len(res.Array) < 2 {
+			return DeleteByRegexResponse{}, fmt.Errorf("unexpected SCAN response")
+		}
+		nextCursor := res.Array[0].Str
+		batch := res.Array[1].Array
+		for _, item := range batch {
+			k := item.Str
+			scannedCount++
+			if _, seen := visited[k]; seen {
+				continue
+			}
+			visited[k] = struct{}{}
+			if re.MatchString(k) {
+				matched = append(matched, k)
+				if len(matched) >= maxKeys {
+					truncated = true
+					break
+				}
+			}
+			if scannedCount >= maxScanned {
+				truncated = true
+				break
+			}
+		}
+		if truncated || nextCursor == "0" || nextCursor == "" {
+			break
+		}
+		cursor = nextCursor
+	}
+
+	sort.Strings(matched)
+
+	// Build sample preview (up to 100 keys) with pipelined TYPE + TTL.
+	sampleN := len(matched)
+	if sampleN > sampleCap {
+		sampleN = sampleCap
+	}
+	samples := make([]KeySummary, sampleN)
+	if sampleN > 0 {
+		cmds := make([][]string, 0, sampleN*2)
+		for i := 0; i < sampleN; i++ {
+			samples[i].Key = matched[i]
+			cmds = append(cmds, []string{"TYPE", matched[i]}, []string{"TTL", matched[i]})
+		}
+		if pipeRes, err := m.pipelineLocked(ctx, cmds); err == nil && len(pipeRes) == sampleN*2 {
+			for i := 0; i < sampleN; i++ {
+				tVal := pipeRes[i*2]
+				ttlVal := pipeRes[i*2+1]
+				if tVal.Kind == RESPSimpleString || tVal.Kind == RESPBulkString {
+					samples[i].Type = tVal.Str
+				} else {
+					samples[i].Type = "unknown"
+				}
+				if ttlVal.Kind == RESPInteger {
+					samples[i].TTL = ttlVal.Int
+				} else {
+					samples[i].TTL = -1
+				}
+			}
+		} else {
+			for i := 0; i < sampleN; i++ {
+				samples[i].Type = "unknown"
+				samples[i].TTL = -1
+			}
+		}
+	}
+
+	var deletedCount int64
+	if !req.DryRun && len(matched) > 0 {
+		useDelFallback := false
+		for i := 0; i < len(matched); i += batchSize {
+			if err := ctx.Err(); err != nil {
+				return DeleteByRegexResponse{}, err
+			}
+			end := i + batchSize
+			if end > len(matched) {
+				end = len(matched)
+			}
+			chunk := matched[i:end]
+			cmd := "UNLINK"
+			if useDelFallback {
+				cmd = "DEL"
+			}
+			args := append([]string{cmd}, chunk...)
+			dRes, err := m.doLocked(ctx, false, args...)
+			if err != nil && !useDelFallback && strings.Contains(strings.ToLower(err.Error()), "unknown command") {
+				useDelFallback = true
+				args = append([]string{"DEL"}, chunk...)
+				dRes, err = m.doLocked(ctx, false, args...)
+			}
+			if err != nil {
+				return DeleteByRegexResponse{}, err
+			}
+			deletedCount += dRes.Int
+		}
+		if v, err := m.doLocked(ctx, true, "DBSIZE"); err == nil && v.Kind == RESPInteger {
+			m.dbSize = v.Int
+		}
+	}
+
+	dur := float64(time.Since(start).Microseconds()) / 1000.0
+	return DeleteByRegexResponse{
+		Regex:        rawRegex,
+		ScanPattern:  scanPattern,
+		DryRun:       req.DryRun,
+		ScannedCount: scannedCount,
+		MatchedCount: len(matched),
+		DeletedCount: deletedCount,
+		Truncated:    truncated,
+		SampleKeys:   samples,
+		DBSize:       m.dbSize,
+		DurationMs:   float64(int(dur*10+0.5)) / 10,
+	}, nil
 }
 
 // ExecuteCommand executes an arbitrary Redis command from the CLI console.

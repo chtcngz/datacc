@@ -1,13 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { RedisKeySummary, RedisKeyType } from '../types';
+import { buildRedisUrl } from '../api';
+import type { RedisDataSourceConfig, RedisKeySummary, RedisKeyType } from '../types';
 import {
   ChevronDownIcon,
   ChevronRightIcon,
+  CloseIcon,
   CopyIcon,
+  DockSwapIcon,
+  DuplicateIcon,
+  FolderIcon,
+  PlayIcon,
   PlusIcon,
+  RedisLogoIcon,
   RefreshIcon,
-  SchemaIcon,
   SearchIcon,
+  SettingsGearIcon,
   TrashIcon,
 } from './Icons';
 
@@ -21,14 +28,27 @@ interface RedisKeyExplorerProps {
   error: string | null;
   pattern: string;
   selectedKey: string | null;
+  dataSources: RedisDataSourceConfig[];
+  activeDataSourceId: string;
+  hasCopiedDataSource: boolean;
+  dockSide: 'left' | 'right';
+  onToggleDockSide: () => void;
   onPatternChange: (pattern: string) => void;
-  onSearch: () => void;
+  onSearch: (overridePattern?: string) => void;
   onLoadMore: () => void;
   onSelectDB: (db: number) => void;
   onSelectKey: (key: string) => void;
   onDeleteKey: (key: string) => void;
   onOpenNewKey: () => void;
+  onOpenBulkDelete: (initialRegex?: string, initialScanPattern?: string, autoPreview?: boolean) => void;
   onOpenInfo?: () => void;
+  onOpenProperties: (dsId?: string) => void;
+  onAddDataSource: () => void;
+  onActivateDataSource: (ds: RedisDataSourceConfig) => void;
+  onCopyDataSource: (dsId: string) => string | null;
+  onPasteDataSource: () => string | null;
+  onDuplicateDataSource: (dsId: string) => string | null;
+  onRemoveDataSource: (dsId: string) => void;
 }
 
 interface TreeNode {
@@ -39,22 +59,34 @@ interface TreeNode {
   count: number;
 }
 
+type CtxMenuState =
+  | { kind: 'key'; x: number; y: number; keyName: string }
+  | { kind: 'folder'; x: number; y: number; folderPath: string; count: number }
+  | { kind: 'ds'; x: number; y: number; ds: RedisDataSourceConfig };
+
+const TYPE_CHIPS: Array<{ value: RedisKeyType | 'all'; label: string }> = [
+  { value: 'all', label: 'All' },
+  { value: 'string', label: 'STR' },
+  { value: 'hash', label: 'HASH' },
+  { value: 'list', label: 'LIST' },
+  { value: 'set', label: 'SET' },
+  { value: 'zset', label: 'ZSET' },
+  { value: 'stream', label: 'STRM' },
+];
+
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function keyTypeShort(t: RedisKeyType): string {
   switch (t) {
-    case 'string':
-      return 'STR';
-    case 'hash':
-      return 'HASH';
-    case 'list':
-      return 'LIST';
-    case 'set':
-      return 'SET';
-    case 'zset':
-      return 'ZSET';
-    case 'stream':
-      return 'STRM';
-    default:
-      return t.toUpperCase().slice(0, 4);
+    case 'string': return 'STR';
+    case 'hash': return 'HASH';
+    case 'list': return 'LIST';
+    case 'set': return 'SET';
+    case 'zset': return 'ZSET';
+    case 'stream': return 'STRM';
+    default: return t.toUpperCase().slice(0, 4);
   }
 }
 
@@ -79,16 +111,14 @@ function buildKeyTree(keys: RedisKeySummary[]): TreeNode {
       if (!next) {
         next = {
           path: isLast ? item.key : parts.slice(0, i + 1).join(':'),
-          label: isLast ? seg : seg,
+          label: seg,
           children: new Map(),
           count: 0,
         };
         cur.children.set(nodeKey, next);
       }
       next.count += 1;
-      if (isLast) {
-        next.leaf = item;
-      }
+      if (isLast) next.leaf = item;
       cur = next;
     }
   }
@@ -105,6 +135,11 @@ export function RedisKeyExplorer({
   error,
   pattern,
   selectedKey,
+  dataSources,
+  activeDataSourceId,
+  hasCopiedDataSource,
+  dockSide,
+  onToggleDockSide,
   onPatternChange,
   onSearch,
   onLoadMore,
@@ -112,12 +147,51 @@ export function RedisKeyExplorer({
   onSelectKey,
   onDeleteKey,
   onOpenNewKey,
+  onOpenBulkDelete,
   onOpenInfo,
+  onOpenProperties,
+  onAddDataSource,
+  onActivateDataSource,
+  onCopyDataSource,
+  onPasteDataSource,
+  onDuplicateDataSource,
+  onRemoveDataSource,
 }: RedisKeyExplorerProps) {
   const [viewMode, setViewMode] = useState<'tree' | 'flat'>('tree');
+  const [typeFilter, setTypeFilter] = useState<RedisKeyType | 'all'>('all');
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; keyName: string } | null>(null);
+  const [selectedDsId, setSelectedDsId] = useState<string>(activeDataSourceId);
+  const [ctxMenu, setCtxMenu] = useState<CtxMenuState | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const ctxRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const flashToast = (msg: string) => {
+    setToast(msg);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 1800);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeDataSourceId) {
+      setSelectedDsId(activeDataSourceId);
+      setExpanded((prev) => {
+        const next = new Set(prev);
+        next.add(`ds:${activeDataSourceId}`);
+        return next;
+      });
+    }
+  }, [activeDataSourceId]);
 
   useEffect(() => {
     if (!ctxMenu) return;
@@ -135,21 +209,39 @@ export function RedisKeyExplorer({
     };
   }, [ctxMenu]);
 
-  const tree = useMemo(() => buildKeyTree(keys), [keys]);
+  const typeCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: keys.length };
+    for (const k of keys) {
+      counts[k.type] = (counts[k.type] ?? 0) + 1;
+    }
+    return counts;
+  }, [keys]);
+
+  const filteredKeys = useMemo(() => {
+    if (typeFilter === 'all') return keys;
+    return keys.filter((k) => k.type === typeFilter);
+  }, [keys, typeFilter]);
+
+  const tree = useMemo(() => buildKeyTree(filteredKeys), [filteredKeys]);
 
   // Auto-expand top-level namespaces when first keys arrive.
   useEffect(() => {
-    if (expanded.size > 0 || keys.length === 0) return;
-    const next = new Set<string>();
-    for (const [k, node] of tree.children.entries()) {
-      if (k.startsWith('dir:')) {
-        next.add(node.path);
+    if (keys.length === 0) return;
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (activeDataSourceId) next.add(`ds:${activeDataSourceId}`);
+      if (prev.size <= 1) {
+        const topDirs: string[] = [];
+        for (const [k, node] of tree.children.entries()) {
+          if (k.startsWith('dir:')) topDirs.push(node.path);
+        }
+        if (topDirs.length <= 12) {
+          for (const d of topDirs) next.add(d);
+        }
       }
-    }
-    if (next.size > 0 && next.size <= 12) {
-      setExpanded(next);
-    }
-  }, [keys.length, tree, expanded.size]);
+      return next;
+    });
+  }, [keys.length, tree, activeDataSourceId]);
 
   const toggleFolder = (path: string) => {
     setExpanded((prev) => {
@@ -160,12 +252,60 @@ export function RedisKeyExplorer({
     });
   };
 
-  const handleContextMenu = (e: React.MouseEvent, keyName: string) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const x = Math.min(Math.max(8, e.clientX), window.innerWidth - 220);
-    const y = Math.min(Math.max(8, e.clientY), window.innerHeight - 130);
-    setCtxMenu({ x, y, keyName });
+  const clampMenu = (x: number, y: number, w = 232, h = 210) => ({
+    x: Math.min(Math.max(8, x), window.innerWidth - w - 8),
+    y: Math.min(Math.max(8, y), window.innerHeight - h - 8),
+  });
+
+  const handleExplorerKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    const tag = (e.target as HTMLElement).tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+    const mod = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+    const targetDsId = selectedDsId || activeDataSourceId;
+
+    if (mod && key === 'f') {
+      e.preventDefault();
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+      return;
+    }
+
+    if (mod && key === 'c' && targetDsId && !selectedKey) {
+      const selText = window.getSelection()?.toString() ?? '';
+      if (!selText) {
+        e.preventDefault();
+        const name = onCopyDataSource(targetDsId);
+        if (name) flashToast(`Copied '${name}'`);
+      }
+      return;
+    }
+
+    if (mod && key === 'v' && hasCopiedDataSource) {
+      e.preventDefault();
+      const name = onPasteDataSource();
+      if (name) flashToast(`Created '${name}'`);
+      return;
+    }
+
+    if (mod && key === 'd' && targetDsId && !selectedKey) {
+      e.preventDefault();
+      const name = onDuplicateDataSource(targetDsId);
+      if (name) flashToast(`Created '${name}'`);
+      return;
+    }
+
+    if ((e.shiftKey || e.altKey) && e.key === 'Enter' && targetDsId) {
+      e.preventDefault();
+      onOpenProperties(targetDsId);
+      return;
+    }
+
+    if (e.key === 'Delete' && selectedKey) {
+      e.preventDefault();
+      onDeleteKey(selectedKey);
+    }
   };
 
   const renderNode = (node: TreeNode, depth: number) => {
@@ -185,9 +325,13 @@ export function RedisKeyExplorer({
           <div
             key={nodeKey}
             className={`tree-row redis-key-row${active ? ' active' : ''}`}
-            style={{ paddingLeft: 6 }}
             onClick={() => onSelectKey(item.key)}
-            onContextMenu={(e) => handleContextMenu(e, item.key)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              const pos = clampMenu(e.clientX, e.clientY, 224, 168);
+              setCtxMenu({ kind: 'key', x: pos.x, y: pos.y, keyName: item.key });
+            }}
             title={`${item.key} (${item.type}${item.ttl >= 0 ? `, TTL ${item.ttl}s` : ', persistent'})`}
           >
             <span className={`redis-type-badge redis-t-${item.type}`}>
@@ -203,9 +347,15 @@ export function RedisKeyExplorer({
       return (
         <div key={nodeKey}>
           <div
-            className="tree-row tree-row-schema"
+            className="tree-row tree-row-section"
             onClick={() => toggleFolder(child.path)}
-            title={`${child.path}:* (${child.count} keys)`}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              const pos = clampMenu(e.clientX, e.clientY, 232, 136);
+              setCtxMenu({ kind: 'folder', x: pos.x, y: pos.y, folderPath: child.path, count: child.count });
+            }}
+            title={`${child.path}:* (${child.count} keys) — Right-click to delete by regex`}
           >
             <button
               type="button"
@@ -215,16 +365,16 @@ export function RedisKeyExplorer({
                 toggleFolder(child.path);
               }}
             >
-              {isOpen ? <ChevronDownIcon /> : <ChevronRightIcon />}
+              {isOpen ? <ChevronDownIcon size={11} /> : <ChevronRightIcon size={11} />}
             </button>
-            <span className="tree-icon schema">
-              <SchemaIcon size={13} />
+            <span className="tree-icon folder">
+              <FolderIcon size={13} />
             </span>
             <span className="tree-label">{child.label}</span>
-            <span className="tree-meta">{child.count}</span>
+            <span className="tree-count">{child.count}</span>
           </div>
           {isOpen && (
-            <div className={depth === 0 ? 'tree-children-db' : 'tree-children-schema'}>
+            <div className="tree-children-indent" data-depth={depth}>
               {renderNode(child, depth + 1)}
             </div>
           )}
@@ -236,16 +386,81 @@ export function RedisKeyExplorer({
   const dbOptions = Array.from({ length: Math.max(16, databases) }, (_, i) => i);
 
   return (
-    <aside className="explorer" aria-label="Redis Key Explorer">
+    <aside
+      className="explorer dg-explorer"
+      aria-label="Redis Key Explorer"
+      tabIndex={0}
+      onKeyDown={handleExplorerKeyDown}
+    >
       <div className="explorer-header">
-        <span>Redis Keys</span>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+        <span>Redis</span>
+        <button
+          type="button"
+          className="btn btn-icon btn-ghost dg-tb-btn"
+          onClick={onToggleDockSide}
+          title={`Dock explorer to ${dockSide === 'right' ? 'left' : 'right'}`}
+          aria-label="Swap explorer dock side"
+        >
+          <DockSwapIcon size={13} />
+        </button>
+      </div>
+
+      {/* DataGrip-style 30px toolbar */}
+      <div className="dg-explorer-toolbar">
+        <button
+          type="button"
+          className="btn btn-icon btn-ghost dg-tb-btn"
+          onClick={onOpenNewKey}
+          title="Create new Redis key"
+          aria-label="New Key"
+        >
+          <PlusIcon size={13} />
+        </button>
+        <button
+          type="button"
+          className="btn btn-icon btn-ghost dg-tb-btn"
+          onClick={() => onOpenProperties(selectedDsId || activeDataSourceId)}
+          title="Redis Data Source Properties (Shift+Enter)"
+          aria-label="Redis Properties"
+        >
+          <SettingsGearIcon size={13} />
+        </button>
+        <button
+          type="button"
+          className="btn btn-icon btn-ghost dg-tb-btn"
+          onClick={() => onSearch()}
+          title="Refresh keys (SCAN)"
+          disabled={loading}
+        >
+          <RefreshIcon size={13} />
+        </button>
+        <span className="toolbar-sep" />
+        <button
+          type="button"
+          className="btn btn-icon btn-ghost dg-tb-btn redis-bulk-tb-btn"
+          onClick={() => onOpenBulkDelete('', pattern && pattern !== '*' ? pattern : '*', false)}
+          title="Bulk Delete Keys by Regex (SCAN + UNLINK)"
+          aria-label="Bulk Delete by Regex"
+        >
+          <TrashIcon size={13} />
+        </button>
+        {onOpenInfo && (
+          <button
+            type="button"
+            className="btn btn-ghost dg-text-btn"
+            onClick={onOpenInfo}
+            title="View live Redis server INFO"
+          >
+            INFO
+          </button>
+        )}
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 3 }}>
           <select
             className="limit-select"
-            style={{ height: 21, padding: '0 4px', fontSize: 10.5 }}
+            style={{ height: 22, padding: '0 4px', fontSize: 11.5 }}
             value={db}
             onChange={(e) => onSelectDB(Number(e.target.value))}
-            title="Select Redis database index"
+            title="Select Redis logical DB index"
             aria-label="Redis database"
           >
             {dbOptions.map((idx) => (
@@ -254,37 +469,6 @@ export function RedisKeyExplorer({
               </option>
             ))}
           </select>
-          <button
-            type="button"
-            className="btn btn-icon btn-ghost"
-            style={{ width: 22, height: 22 }}
-            onClick={onOpenNewKey}
-            title="Create new Redis key"
-            aria-label="New Key"
-          >
-            <PlusIcon size={12} />
-          </button>
-          {onOpenInfo && (
-            <button
-              type="button"
-              className="btn btn-ghost"
-              style={{ height: 22, padding: '0 5px', fontSize: 10.5 }}
-              onClick={onOpenInfo}
-              title="View live Redis server INFO"
-            >
-              Info
-            </button>
-          )}
-          <button
-            type="button"
-            className="btn btn-icon btn-ghost"
-            style={{ width: 22, height: 22 }}
-            onClick={onSearch}
-            title="Refresh keys (SCAN)"
-            disabled={loading}
-          >
-            <RefreshIcon size={12} />
-          </button>
         </div>
       </div>
 
@@ -299,21 +483,60 @@ export function RedisKeyExplorer({
           <div className="search-box" style={{ flex: 1, minWidth: 0 }}>
             <SearchIcon size={12} />
             <input
+              ref={searchInputRef}
               type="text"
               className="input"
-              placeholder="Pattern (e.g. user:*)"
+              placeholder="SCAN glob (e.g. user:*)"
               value={pattern}
               onChange={(e) => onPatternChange(e.target.value)}
             />
+            {pattern && pattern !== '*' && (
+              <button
+                type="button"
+                className="grid-filter-clear"
+                onClick={() => {
+                  onPatternChange('*');
+                  onSearch('*');
+                }}
+                aria-label="Clear pattern"
+              >
+                <CloseIcon size={10} />
+              </button>
+            )}
           </div>
-          <button type="submit" className="btn" style={{ height: 25, padding: '0 7px' }} disabled={loading}>
+          <button
+            type="submit"
+            className="btn"
+            style={{ height: 26, padding: '0 8px', fontSize: 12 }}
+            disabled={loading}
+          >
             Scan
           </button>
         </form>
 
+        {/* Quick type filter chips */}
+        <div className="redis-type-chips">
+          {TYPE_CHIPS.map((chip) => {
+            const cnt = typeCounts[chip.value] ?? 0;
+            if (chip.value !== 'all' && cnt === 0) return null;
+            const active = typeFilter === chip.value;
+            return (
+              <button
+                key={chip.value}
+                type="button"
+                className={`redis-type-chip${active ? ' active' : ''}`}
+                onClick={() => setTypeFilter(chip.value)}
+              >
+                <span>{chip.label}</span>
+                <span className="redis-chip-cnt">{cnt}</span>
+              </button>
+            );
+          })}
+        </div>
+
         <div className="redis-explorer-meta">
           <span className="status-mono">
-            {keys.length} shown · {dbSize} total
+            {filteredKeys.length} shown · {dbSize} total
           </span>
           <div className="redis-view-toggle">
             <button
@@ -334,53 +557,316 @@ export function RedisKeyExplorer({
         </div>
       </div>
 
+      {toast && <div className="explorer-toast">{toast}</div>}
+
       <div className="explorer-tree">
         {error && <div className="explorer-error">{error}</div>}
-        {!error && loading && keys.length === 0 && (
-          <div className="explorer-message">Scanning keys…</div>
-        )}
-        {!error && !loading && keys.length === 0 && (
-          <div className="explorer-message">No keys match pattern.</div>
-        )}
 
-        {viewMode === 'tree'
-          ? renderNode(tree, 0)
-          : keys.map((item) => {
-              const active = selectedKey === item.key;
-              const ttlText = formatRedisTTL(item.ttl);
-              return (
-                <div
-                  key={item.key}
-                  className={`tree-row redis-key-row${active ? ' active' : ''}`}
-                  onClick={() => onSelectKey(item.key)}
-                  onContextMenu={(e) => handleContextMenu(e, item.key)}
-                  title={`${item.key} (${item.type})`}
+        {/* Multi-Redis Data Source roots */}
+        {dataSources.map((ds) => {
+          const isActive = ds.id === activeDataSourceId;
+          const isSelectedDs = !selectedKey && selectedDsId === ds.id;
+          const dsKey = `ds:${ds.id}`;
+          const dsOpen = isActive && expanded.has(dsKey);
+
+          return (
+            <div key={ds.id}>
+              <div
+                className={`tree-row tree-row-ds${isSelectedDs ? ' selected-node' : ''}${isActive ? ' active-ds' : ' inactive-ds'}`}
+                tabIndex={0}
+                onClick={() => {
+                  setSelectedDsId(ds.id);
+                }}
+                onDoubleClick={() => {
+                  if (!isActive) onActivateDataSource(ds);
+                  else toggleFolder(dsKey);
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setSelectedDsId(ds.id);
+                  const pos = clampMenu(e.clientX, e.clientY, 236, 285);
+                  setCtxMenu({ kind: 'ds', x: pos.x, y: pos.y, ds });
+                }}
+                title={`${ds.name} (${buildRedisUrl(ds)}) — Right-click for Properties, Ctrl+C/V to duplicate`}
+              >
+                <button
+                  type="button"
+                  className="chevron-btn"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (!isActive) onActivateDataSource(ds);
+                    else toggleFolder(dsKey);
+                  }}
                 >
-                  <span className={`redis-type-badge redis-t-${item.type}`}>
-                    {keyTypeShort(item.type)}
-                  </span>
-                  <span className="tree-label">{item.key}</span>
-                  {ttlText && <span className="redis-ttl-pill">{ttlText}</span>}
-                </div>
-              );
-            })}
+                  {dsOpen ? <ChevronDownIcon size={11} /> : <ChevronRightIcon size={11} />}
+                </button>
+                <span className="tree-icon">
+                  <RedisLogoIcon size={14} />
+                </span>
+                {ds.color !== 'none' && <span className={`ds-color-dot c-${ds.color}`} />}
+                <span className="tree-label">{ds.name}</span>
+                {isActive && <span className="tree-pill-muted">db{db}</span>}
+                {!isActive && (
+                  <button
+                    type="button"
+                    className="tree-hover-action tree-connect-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onActivateDataSource(ds);
+                    }}
+                  >
+                    Connect
+                  </button>
+                )}
+              </div>
 
-        {hasMore && (
-          <div style={{ padding: '6px 8px' }}>
-            <button
-              type="button"
-              className="btn"
-              style={{ width: '100%' }}
-              onClick={onLoadMore}
-              disabled={loading}
-            >
-              {loading ? 'Loading…' : 'Load More Keys (SCAN)'}
-            </button>
-          </div>
-        )}
+              {dsOpen && (
+                <div className="tree-children-indent">
+                  {!error && loading && keys.length === 0 && (
+                    <div className="explorer-message">Scanning keys…</div>
+                  )}
+                  {!error && !loading && filteredKeys.length === 0 && (
+                    <div className="explorer-message">No keys match filter.</div>
+                  )}
+
+                  {viewMode === 'tree'
+                    ? renderNode(tree, 0)
+                    : filteredKeys.map((item) => {
+                        const active = selectedKey === item.key;
+                        const ttlText = formatRedisTTL(item.ttl);
+                        return (
+                          <div
+                            key={item.key}
+                            className={`tree-row redis-key-row${active ? ' active' : ''}`}
+                            onClick={() => onSelectKey(item.key)}
+                            onContextMenu={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              const pos = clampMenu(e.clientX, e.clientY, 224, 168);
+                              setCtxMenu({ kind: 'key', x: pos.x, y: pos.y, keyName: item.key });
+                            }}
+                            title={`${item.key} (${item.type})`}
+                          >
+                            <span className={`redis-type-badge redis-t-${item.type}`}>
+                              {keyTypeShort(item.type)}
+                            </span>
+                            <span className="tree-label">{item.key}</span>
+                            {ttlText && <span className="redis-ttl-pill">{ttlText}</span>}
+                          </div>
+                        );
+                      })}
+
+                  {hasMore && (
+                    <div style={{ padding: '6px 8px' }}>
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ width: '100%' }}
+                        onClick={onLoadMore}
+                        disabled={loading}
+                      >
+                        {loading ? 'Loading…' : 'Load More Keys (SCAN)'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
 
-      {ctxMenu && (
+      {/* Data Source Context Menu */}
+      {ctxMenu && ctxMenu.kind === 'ds' && (
+        <div
+          ref={ctxRef}
+          className="context-menu"
+          style={{ left: ctxMenu.x, top: ctxMenu.y }}
+          role="menu"
+        >
+          <div className="context-menu-header">{ctxMenu.ds.name}</div>
+          <button
+            type="button"
+            className="context-menu-item"
+            onClick={() => {
+              onOpenProperties(ctxMenu.ds.id);
+              setCtxMenu(null);
+            }}
+          >
+            <SettingsGearIcon size={12} />
+            <span>Properties…</span>
+            <span className="ctx-shortcut">Shift+Enter</span>
+          </button>
+          {ctxMenu.ds.id !== activeDataSourceId && (
+            <button
+              type="button"
+              className="context-menu-item"
+              onClick={() => {
+                onActivateDataSource(ctxMenu.ds);
+                setCtxMenu(null);
+              }}
+            >
+              <PlayIcon size={11} />
+              <span>Connect / Switch Active</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="context-menu-item"
+            onClick={() => {
+              onAddDataSource();
+              setCtxMenu(null);
+            }}
+          >
+            <PlusIcon size={12} />
+            <span>New Redis Data Source…</span>
+          </button>
+          <button
+            type="button"
+            className="context-menu-item"
+            onClick={() => {
+              onOpenBulkDelete('', '*', false);
+              setCtxMenu(null);
+            }}
+          >
+            <TrashIcon size={12} />
+            <span>Delete by Regex…</span>
+          </button>
+          <button
+            type="button"
+            className="context-menu-item"
+            onClick={() => {
+              onSearch();
+              setCtxMenu(null);
+            }}
+          >
+            <RefreshIcon size={12} />
+            <span>Refresh</span>
+          </button>
+          <div className="context-menu-divider" />
+          <button
+            type="button"
+            className="context-menu-item"
+            onClick={() => {
+              const name = onDuplicateDataSource(ctxMenu.ds.id);
+              if (name) flashToast(`Created '${name}'`);
+              setCtxMenu(null);
+            }}
+          >
+            <DuplicateIcon size={12} />
+            <span>Duplicate</span>
+            <span className="ctx-shortcut">Ctrl+D</span>
+          </button>
+          <button
+            type="button"
+            className="context-menu-item"
+            onClick={() => {
+              const name = onCopyDataSource(ctxMenu.ds.id);
+              if (name) flashToast(`Copied '${name}'`);
+              setCtxMenu(null);
+            }}
+          >
+            <CopyIcon size={12} />
+            <span>Copy</span>
+            <span className="ctx-shortcut">Ctrl+C</span>
+          </button>
+          <button
+            type="button"
+            className="context-menu-item"
+            disabled={!hasCopiedDataSource}
+            onClick={() => {
+              const name = onPasteDataSource();
+              if (name) flashToast(`Created '${name}'`);
+              setCtxMenu(null);
+            }}
+          >
+            <DuplicateIcon size={12} />
+            <span>Paste</span>
+            <span className="ctx-shortcut">Ctrl+V</span>
+          </button>
+          <button
+            type="button"
+            className="context-menu-item"
+            onClick={() => {
+              void navigator.clipboard?.writeText(buildRedisUrl(ctxMenu.ds)).catch(() => {});
+              flashToast('Copied Redis URL');
+              setCtxMenu(null);
+            }}
+          >
+            <CopyIcon size={12} />
+            <span>Copy Redis URL</span>
+          </button>
+          <div className="context-menu-divider" />
+          <button
+            type="button"
+            className="context-menu-item"
+            disabled={dataSources.length <= 1}
+            onClick={() => {
+              onRemoveDataSource(ctxMenu.ds.id);
+              setCtxMenu(null);
+            }}
+          >
+            <TrashIcon size={12} />
+            <span>Remove</span>
+            <span className="ctx-shortcut">Delete</span>
+          </button>
+        </div>
+      )}
+
+      {/* Namespace Folder Context Menu */}
+      {ctxMenu && ctxMenu.kind === 'folder' && (
+        <div
+          ref={ctxRef}
+          className="context-menu"
+          style={{ left: ctxMenu.x, top: ctxMenu.y }}
+          role="menu"
+        >
+          <div className="context-menu-header">
+            {ctxMenu.folderPath}:* ({ctxMenu.count})
+          </div>
+          <button
+            type="button"
+            className="context-menu-item"
+            onClick={() => {
+              const glob = `${ctxMenu.folderPath}:*`;
+              onPatternChange(glob);
+              onSearch(glob);
+              setCtxMenu(null);
+            }}
+          >
+            <SearchIcon size={12} />
+            <span>Filter to {ctxMenu.folderPath}:*</span>
+          </button>
+          <button
+            type="button"
+            className="context-menu-item"
+            onClick={() => {
+              void navigator.clipboard?.writeText(ctxMenu.folderPath).catch(() => {});
+              flashToast('Copied namespace');
+              setCtxMenu(null);
+            }}
+          >
+            <CopyIcon size={12} />
+            <span>Copy Namespace</span>
+          </button>
+          <div className="context-menu-divider" />
+          <button
+            type="button"
+            className="context-menu-item"
+            onClick={() => {
+              onOpenBulkDelete(`^${escapeRegex(ctxMenu.folderPath)}:`, `${ctxMenu.folderPath}:*`, true);
+              setCtxMenu(null);
+            }}
+          >
+            <TrashIcon size={12} />
+            <span>Delete by Regex…</span>
+          </button>
+        </div>
+      )}
+
+      {/* Key Context Menu */}
+      {ctxMenu && ctxMenu.kind === 'key' && (
         <div
           ref={ctxRef}
           className="context-menu"
@@ -392,7 +878,19 @@ export function RedisKeyExplorer({
             type="button"
             className="context-menu-item"
             onClick={() => {
+              onSelectKey(ctxMenu.keyName);
+              setCtxMenu(null);
+            }}
+          >
+            <RefreshIcon size={12} />
+            <span>Inspect Key</span>
+          </button>
+          <button
+            type="button"
+            className="context-menu-item"
+            onClick={() => {
               void navigator.clipboard?.writeText(ctxMenu.keyName).catch(() => {});
+              flashToast('Copied key name');
               setCtxMenu(null);
             }}
           >
@@ -403,12 +901,15 @@ export function RedisKeyExplorer({
             type="button"
             className="context-menu-item"
             onClick={() => {
-              onSelectKey(ctxMenu.keyName);
+              void navigator.clipboard
+                ?.writeText(`GET "${ctxMenu.keyName.replace(/"/g, '\\"')}"`)
+                .catch(() => {});
+              flashToast('Copied GET command');
               setCtxMenu(null);
             }}
           >
-            <RefreshIcon size={12} />
-            <span>Inspect Key</span>
+            <CopyIcon size={12} />
+            <span>Copy CLI GET Command</span>
           </button>
           <div className="context-menu-divider" />
           <button
@@ -421,6 +922,7 @@ export function RedisKeyExplorer({
           >
             <TrashIcon size={12} />
             <span>Delete Key</span>
+            <span className="ctx-shortcut">Delete</span>
           </button>
         </div>
       )}

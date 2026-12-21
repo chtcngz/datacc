@@ -42,11 +42,13 @@ type RedisDB interface {
 	IsAutoConnected() bool
 	SessionInfo() redis.SessionInfo
 	Connect(ctx context.Context, params redis.ConnectParams) (redis.SessionInfo, error)
+	TestConnection(ctx context.Context, params redis.ConnectParams) (redis.TestConnectionResult, error)
 	SelectDB(ctx context.Context, dbIndex int) (redis.SessionInfo, error)
 	ScanKeys(ctx context.Context, pattern, cursor string, count int) (redis.KeysResponse, error)
 	GetKey(ctx context.Context, key string) (redis.KeyDetailResponse, error)
 	MutateKey(ctx context.Context, req redis.MutateKeyRequest) (redis.KeyDetailResponse, error)
 	DeleteKeys(ctx context.Context, keys []string) (int64, error)
+	DeleteByRegex(ctx context.Context, req redis.DeleteByRegexRequest) (redis.DeleteByRegexResponse, error)
 	ExecuteCommand(ctx context.Context, rawCommand string, explicitArgs []string) (redis.CommandResponse, error)
 	GetInfo(ctx context.Context) (redis.InfoResponse, error)
 }
@@ -226,6 +228,12 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, apiPath string
 			return
 		}
 		s.handleRedisConnect(w, r)
+	case "/api/redis/session/test":
+		if r.Method != http.MethodPost {
+			writeMethodNotAllowed(w)
+			return
+		}
+		s.handleRedisTestConnection(w, r)
 	case "/api/redis/db":
 		if r.Method != http.MethodPost {
 			writeMethodNotAllowed(w)
@@ -238,6 +246,12 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, apiPath string
 			return
 		}
 		s.handleRedisKeys(w, r)
+	case "/api/redis/keys/delete-regex":
+		if r.Method != http.MethodPost {
+			writeMethodNotAllowed(w)
+			return
+		}
+		s.handleRedisDeleteByRegex(w, r)
 	case "/api/redis/key":
 		switch r.Method {
 		case http.MethodGet:

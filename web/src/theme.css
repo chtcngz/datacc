@@ -4051,3 +4051,304 @@ textarea {
   font-size: 11px;
   color: var(--text-muted);
 }
+
+/* =====================================================================
+   Redis IDE DataGrip 1:1 Overhaul (Islands Dark & Light)
+   ===================================================================== */
+
+.redis-bulk-tb-btn:hover {
+  color: var(--danger) !important;
+  background: var(--danger-soft) !important;
+}
+
+.redis-type-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.redis-type-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.redis-type-chip:hover {
+  background: var(--bg-button-hover);
+  color: var(--text-primary);
+}
+
+.redis-type-chip.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+.redis-chip-cnt {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.dg-explorer .redis-key-row {
+  height: 24px;
+  font-size: 13px;
+  padding-left: 6px;
+}
+
+.redis-key-breadcrumb {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.redis-key-ns {
+  color: var(--text-secondary);
+}
+
+.redis-key-sep {
+  color: var(--text-muted);
+  padding: 0 1px;
+}
+
+.redis-key-leaf {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* TTL Quick Presets Popover */
+.redis-ttl-wrap {
+  position: relative;
+}
+
+.redis-ttl-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 240px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--dg-popup-bg);
+  border: 1px solid var(--dg-popup-border);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.56);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.redis-ttl-presets {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+
+.redis-ttl-custom {
+  display: flex;
+  gap: 6px;
+}
+
+/* Collection Inline Filter Bar & DataGrip 13px/26px Tables */
+.redis-coll-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-editor);
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.redis-coll-filter-bar:focus-within {
+  box-shadow: inset 0 -1.5px 0 var(--border-focus);
+}
+
+.dg-redis-table {
+  font-size: 13px;
+}
+
+.dg-redis-table thead th {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.dg-redis-table tbody td {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 13px;
+  line-height: 25px;
+  box-sizing: border-box;
+}
+
+.dg-redis-table .dg-rn {
+  text-align: right;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  background: var(--bg-header);
+  user-select: none;
+}
+
+/* Bulk Delete by Regex Modal */
+.redis-bulk-modal {
+  max-width: 640px;
+  width: 94vw;
+  max-height: 84vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.redis-bulk-body {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.redis-bulk-grid {
+  display: grid;
+  grid-template-columns: 108px 1fr;
+  align-items: center;
+  gap: 10px 12px;
+}
+
+.redis-bulk-ci {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.redis-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.redis-preset-chip {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel-alt);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.redis-preset-chip:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
+  background: var(--accent-soft);
+}
+
+.redis-bulk-preview {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--bg-editor);
+}
+
+.redis-bulk-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  font-size: 12px;
+  background: var(--bg-panel-alt);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.redis-stale-pill {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.redis-bulk-table-wrap {
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.redis-bulk-hint {
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel-alt);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+/* Redis CLI 13px + Command Autocomplete */
+.redis-cli-output {
+  font-size: 13px;
+}
+
+.redis-cli-input {
+  font-size: 13px;
+}
+
+.redis-cli-input-wrap {
+  position: relative;
+}
+
+.redis-cli-ac {
+  position: absolute;
+  bottom: calc(100% + 2px);
+  left: 96px;
+  min-width: 180px;
+  padding: 4px 0;
+  border-radius: 7px;
+  background: var(--dg-popup-bg);
+  border: 1px solid var(--dg-popup-border);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+}
+
+.redis-cli-ac-item {
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  text-align: left;
+  padding: 4px 12px;
+  cursor: pointer;
+}
+
+.redis-cli-ac-item:hover,
+.redis-cli-ac-item.active {
+  background: var(--dg-popup-hover);
+}

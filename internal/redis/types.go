@@ -25,12 +25,43 @@ func (e *RedisCommandError) Error() string { return e.Message }
 
 // ConnectParams holds in-memory Redis connection parameters.
 type ConnectParams struct {
-	Host     string `json:"host"`
-	Port     int    `json:"port"`
-	Username string `json:"username"`
-	Password string `json:"password"`
-	DB       int    `json:"db"`
-	TLS      bool   `json:"tls"`
+	Host               string `json:"host"`
+	Port               int    `json:"port"`
+	Username           string `json:"username"`
+	Password           string `json:"password"`
+	UseCurrentPassword bool   `json:"useCurrentPassword,omitempty"`
+	DB                 int    `json:"db"`
+	TLS                bool   `json:"tls"`
+}
+
+// TestConnectionResult is returned by POST /api/redis/session/test.
+type TestConnectionResult struct {
+	OK            bool    `json:"ok"`
+	ServerVersion string  `json:"serverVersion,omitempty"`
+	DurationMs    float64 `json:"durationMs"`
+}
+
+// DeleteByRegexRequest describes a production-safe SCAN + regexp dry-run or UNLINK bulk deletion.
+type DeleteByRegexRequest struct {
+	Regex           string `json:"regex"`
+	ScanPattern     string `json:"scanPattern,omitempty"`
+	CaseInsensitive bool   `json:"caseInsensitive,omitempty"`
+	DryRun          bool   `json:"dryRun"`
+	MaxKeys         int    `json:"maxKeys,omitempty"`
+}
+
+// DeleteByRegexResponse is returned by POST /api/redis/keys/delete-regex.
+type DeleteByRegexResponse struct {
+	Regex        string       `json:"regex"`
+	ScanPattern  string       `json:"scanPattern"`
+	DryRun       bool         `json:"dryRun"`
+	ScannedCount int          `json:"scannedCount"`
+	MatchedCount int          `json:"matchedCount"`
+	DeletedCount int64        `json:"deletedCount"`
+	Truncated    bool         `json:"truncated"`
+	SampleKeys   []KeySummary `json:"sampleKeys"`
+	DBSize       int64        `json:"dbSize"`
+	DurationMs   float64      `json:"durationMs"`
 }
 
 // SessionInfo describes the active Redis connection and lightweight server stats.
