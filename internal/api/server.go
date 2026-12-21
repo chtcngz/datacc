@@ -28,6 +28,7 @@ type DB interface {
 	SessionInfo() db.SessionInfo
 	Connect(ctx context.Context, params db.ConnectParams) (db.SessionInfo, error)
 	GetSchema(ctx context.Context, includeSystem bool) (db.SchemaResponse, error)
+	GetTableDDL(ctx context.Context, schemaName, tableName string) (db.TableDDLResponse, error)
 	ExecuteQuery(ctx context.Context, queryID, sqlText string, limit int) (db.QueryResponse, error)
 	Cancel(ctx context.Context, queryID string) (bool, error)
 	MutateData(ctx context.Context, req db.MutateRequest) (db.MutateResponse, error)
@@ -46,6 +47,7 @@ type RedisDB interface {
 	MutateKey(ctx context.Context, req redis.MutateKeyRequest) (redis.KeyDetailResponse, error)
 	DeleteKeys(ctx context.Context, keys []string) (int64, error)
 	ExecuteCommand(ctx context.Context, rawCommand string, explicitArgs []string) (redis.CommandResponse, error)
+	GetInfo(ctx context.Context) (redis.InfoResponse, error)
 }
 
 // Config configures the HTTP API server.
@@ -174,6 +176,12 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, apiPath string
 			return
 		}
 		s.handleSchema(w, r)
+	case "/api/table/ddl":
+		if r.Method != http.MethodGet {
+			writeMethodNotAllowed(w)
+			return
+		}
+		s.handleTableDDL(w, r)
 	case "/api/query":
 		if r.Method != http.MethodPost {
 			writeMethodNotAllowed(w)
@@ -233,6 +241,12 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, apiPath string
 			return
 		}
 		s.handleRedisCommand(w, r)
+	case "/api/redis/info":
+		if r.Method != http.MethodGet {
+			writeMethodNotAllowed(w)
+			return
+		}
+		s.handleRedisInfo(w, r)
 	default:
 		if queryID, ok := matchCancelPath(apiPath); ok {
 			if r.Method != http.MethodPost {

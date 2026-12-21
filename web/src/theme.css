@@ -2489,3 +2489,215 @@ textarea {
 .redis-cli-input:focus {
   border-color: var(--border-focus);
 }
+
+/* Phase 4: Visual EXPLAIN Plan, Query History, Pagination, Redis Rename & INFO */
+.explain-plan {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-editor);
+}
+.explain-summary {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 12px;
+  background: var(--bg-panel-alt);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+.explain-stat strong {
+  color: var(--text-primary);
+}
+.explain-tree {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.explain-node-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.explain-node {
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.explain-node-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.explain-node-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.explain-node-type {
+  font-weight: 600;
+  color: var(--accent);
+  font-size: 12px;
+}
+.explain-chip {
+  font-size: 10px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--bg-badge);
+  color: var(--text-secondary);
+}
+.explain-node-rel {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--type-text);
+  font-weight: 500;
+}
+.explain-node-alias {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+.explain-node-metrics {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.explain-bar-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bg-panel-alt);
+  overflow: hidden;
+}
+.explain-bar-fill {
+  height: 100%;
+  background: var(--execute);
+  border-radius: 2px;
+}
+.explain-node-detail {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pagination-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.history-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.history-item {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel-alt);
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.history-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10.5px;
+  color: var(--text-secondary);
+}
+.history-status {
+  font-weight: 700;
+  font-size: 9.5px;
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+.history-status.ok {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.history-status.error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.history-status.cancelled {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.history-sql {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text-primary);
+  max-height: 90px;
+  overflow: auto;
+}
+.history-err {
+  font-size: 11px;
+  color: var(--danger);
+}
+
+.redis-rename-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.redis-info-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  background: var(--bg-panel-alt);
+  border-bottom: 1px solid var(--border-subtle);
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+.redis-info-tab {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.redis-info-tab:hover {
+  background: var(--bg-row-hover);
+  color: var(--text-primary);
+}
+.redis-info-tab.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.redis-info-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}

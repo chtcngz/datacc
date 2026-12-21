@@ -56,6 +56,14 @@ func (f *fakeDB) GetSchema(_ context.Context, includeSystem bool) (db.SchemaResp
 	f.lastInclude = includeSystem
 	return f.schemaResp, f.schemaErr
 }
+func (f *fakeDB) GetTableDDL(_ context.Context, schemaName, tableName string) (db.TableDDLResponse, error) {
+	return db.TableDDLResponse{
+		Schema: schemaName,
+		Table:  tableName,
+		Kind:   "table",
+		DDL:    `CREATE TABLE "public"."users" ("id" uuid NOT NULL);`,
+	}, nil
+}
 func (f *fakeDB) ExecuteQuery(_ context.Context, queryID, _ string, limit int) (db.QueryResponse, error) {
 	if f.queryErr != nil {
 		return db.QueryResponse{}, f.queryErr
@@ -549,6 +557,12 @@ func (f *fakeRedis) DeleteKeys(_ context.Context, keys []string) (int64, error) 
 func (f *fakeRedis) ExecuteCommand(_ context.Context, _ string, _ []string) (redis.CommandResponse, error) {
 	return f.cmdResp, nil
 }
+func (f *fakeRedis) GetInfo(_ context.Context) (redis.InfoResponse, error) {
+	return redis.InfoResponse{
+		Sections: map[string]map[string]string{"server": {"redis_version": "7.2.4"}},
+		Raw:      "# Server\r\nredis_version:7.2.4\r\n",
+	}, nil
+}
 
 func TestRedisEndpointsAndSubpathAuth(t *testing.T) {
 	val := "hello"
@@ -627,5 +641,23 @@ func TestRedisEndpointsAndSubpathAuth(t *testing.T) {
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"PONG"`) {
 		t.Fatalf("command failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// GET /api/redis/info
+	req = httptest.NewRequest(http.MethodGet, "/explorer/r1/api/redis/info", nil)
+	req.Header.Set("X-Auth-Token", "sec")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"7.2.4"`) {
+		t.Fatalf("redis info failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// GET /api/table/ddl
+	req = httptest.NewRequest(http.MethodGet, "/explorer/r1/api/table/ddl?schema=public&table=users", nil)
+	req.Header.Set("X-Auth-Token", "sec")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "CREATE TABLE") {
+		t.Fatalf("table ddl failed: %d %s", rec.Code, rec.Body.String())
 	}
 }

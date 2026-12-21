@@ -181,10 +181,28 @@ export interface ConsoleTab {
   result: QueryResponse | null;
   error: ApiErrorInfo | null;
   limit: number;
+  page?: number;
   pendingChanges: PendingChanges;
   applying: boolean;
   mutateError: ApiErrorInfo | null;
   applyNotice: string | null;
+}
+
+export interface TableDDLResponse {
+  schema: string;
+  table: string;
+  kind: string;
+  ddl: string;
+}
+
+export interface QueryHistoryEntry {
+  id: string;
+  sql: string;
+  executedAt: number;
+  durationMs: number;
+  rowCount: number | null;
+  status: 'ok' | 'error' | 'cancelled';
+  errorMessage?: string;
 }
 
 /* Faz 3: Redis types */
@@ -280,7 +298,9 @@ export interface RedisMutateKeyPayload {
     | 'sadd'
     | 'srem'
     | 'zadd'
-    | 'zrem';
+    | 'zrem'
+    | 'xadd'
+    | 'xdel';
   value?: string;
   field?: string;
   newKey?: string;
@@ -298,4 +318,9 @@ export interface RedisCommandResponse {
   result: unknown;
   formatted: string;
   durationMs: number;
+}
+
+export interface RedisInfoResponse {
+  sections: Record<string, Record<string, string>>;
+  raw: string;
 }

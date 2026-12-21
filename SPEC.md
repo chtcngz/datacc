@@ -419,6 +419,11 @@ Tüm `/api/redis/*` uç noktaları `AUTH_TOKEN` doğrulaması ve subpath (`/expl
 - `DELETE /api/redis/key` — Tek veya çoklu anahtar silme (`?key=...` veya JSON gövdede `{ "keys": [...] }`).
 - `POST /api/redis/command` — Ham Redis komutu çalıştırma (`{ "command": "PING" }` veya `{ "args": ["GET", "foo"] }`).
 - Hata kodları: `NOT_CONNECTED` (`503`), `KEY_NOT_FOUND` (`404`), `BAD_REQUEST` (`400`), `REDIS_ERROR` (`400`).
+- **Faz 4 Eklemeleri (PostgreSQL + Redis):**
+  - `GET /api/table/ddl?schema=...&table=...` — Tablo/view/materialized view için `CREATE TABLE` / `CREATE VIEW` / kısıt ve ikincil indeks DDL üretimi.
+  - `GET /api/redis/info` — Ayrıştırılmış Redis `INFO` bölümleri ve ham çıktı.
+  - `PUT /api/redis/key` için `op: "xadd"` ve `op: "xdel"` (Redis Stream ekleme/silme).
+  - UI: Görsel `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` yürütme planı ağacı, bellek-içi Query History, sunucu tarafı tablo sayfalama (`LIMIT`/`OFFSET`), Redis inline `Rename`, Stream `XADD`/`XDEL`, canlı `INFO` modalı ve çalışma zamanında ikinci motor bağlama modalı.
 
 ---
 

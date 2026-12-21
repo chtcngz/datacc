@@ -11,6 +11,7 @@ import {
   fetchRedisSession,
   fetchSchema,
   fetchSession,
+  fetchTableDDL,
   generateQueryId,
   mutateData,
   quoteIdent,
@@ -19,6 +20,8 @@ import {
 import { ConsolePane } from './components/ConsolePane';
 import { ConnectScreen } from './components/ConnectScreen';
 import {
+  CloseIcon,
+  CopyIcon,
   DatabaseIcon,
   MoonIcon,
   PlusIcon,
@@ -42,10 +45,12 @@ import type {
   ConnectPayload,
   ConsoleTab,
   EngineMode,
+  QueryHistoryEntry,
   RedisConnectPayload,
   RedisSessionResponse,
   SchemaResponse,
   SessionResponse,
+  TableDDLResponse,
   ThemeMode,
 } from './types';
 
@@ -125,6 +130,11 @@ export default function App() {
   const [cursorPos, setCursorPos] = useState<CursorPosition>({ line: 1, col: 1, selectedChars: 0 });
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [queryHistory, setQueryHistory] = useState<QueryHistoryEntry[]>([]);
+  const [ddlModal, setDdlModal] = useState<TableDDLResponse | null>(null);
+  const [ddlLoading, setDdlLoading] = useState(false);
+  const [ddlError, setDdlError] = useState<string | null>(null);
+  const [showConnectModal, setShowConnectModal] = useState(false);
 
   const [tabs, setTabs] = useState<ConsoleTab[]>(() => [createTab('Console 1', '')]);
   const [activeTabId, setActiveTabId] = useState<string>(() => tabs[0].id);
@@ -266,6 +276,7 @@ export default function App() {
       setSession(sess);
       applyDefaultTheme(sess.defaultTheme);
       setActiveEngine('postgres');
+      setShowConnectModal(false);
       setStage('ide');
       void loadSchema(includeSystem);
     } catch (err) {
@@ -283,6 +294,7 @@ export default function App() {
       const sess = await connectRedisSession(payload);
       setRedisSession(sess);
       setActiveEngine('redis');
+      setShowConnectModal(false);
       setStage('ide');
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -310,6 +322,7 @@ export default function App() {
       sqlText: string,
       options?: {
         limitOverride?: number;
+        pageOverride?: number;
         keepNotice?: string | null;
         sourcePreview?: { schema: string; table: string } | null;
       },
@@ -321,6 +334,7 @@ export default function App() {
       const startedAt = Date.now();
       const currentTab = tabsRef.current.find((t) => t.id === tabId);
       const effectiveLimit = options?.limitOverride ?? currentTab?.limit ?? 500;
+      const effectivePage = options?.pageOverride ?? currentTab?.page ?? 0;
       const keepSourcePreview =
         options?.sourcePreview !== undefined
           ? options.sourcePreview
@@ -336,6 +350,7 @@ export default function App() {
             activeQueryId: queryId,
             startedAt,
             elapsedMs: 0,
+            page: effectivePage,
             error: null,
             mutateError: null,
             applyNotice: options?.keepNotice ?? null,
@@ -363,6 +378,17 @@ export default function App() {
             };
           }),
         );
+        setQueryHistory((prev) => [
+          {
+            id: queryId,
+            sql: trimmed,
+            executedAt: startedAt,
+            durationMs: res.durationMs,
+            rowCount: res.rowCount,
+            status: 'ok',
+          },
+          ...prev.slice(0, 99),
+        ]);
         setSession((prev) => (prev ? { ...prev, connected: true } : prev));
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
@@ -377,6 +403,7 @@ export default function App() {
                 code: 'INTERNAL_ERROR',
                 message: err instanceof Error ? err.message : 'Query failed.',
               };
+        const dur = Date.now() - startedAt;
         setTabs((prev) =>
           prev.map((tab) => {
             if (tab.id !== tabId || tab.activeQueryId !== queryId) return tab;
@@ -386,15 +413,77 @@ export default function App() {
               cancelling: false,
               activeQueryId: null,
               startedAt: null,
-              elapsedMs: Date.now() - startedAt,
+              elapsedMs: dur,
               error: info,
             };
           }),
         );
+        setQueryHistory((prev) => [
+          {
+            id: queryId,
+            sql: trimmed,
+            executedAt: startedAt,
+            durationMs: dur,
+            rowCount: null,
+            status: info.code === 'QUERY_CANCELLED' ? 'cancelled' : 'error',
+            errorMessage: info.message,
+          },
+          ...prev.slice(0, 99),
+        ]);
       }
     },
     [],
   );
+
+  const handleExplainSQL = useCallback(
+    (tabId: string, sqlText: string) => {
+      const cleaned = sqlText.trim().replace(/;+\s*$/, '');
+      if (!cleaned) return;
+      void handleRunSQL(tabId, `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${cleaned}`, {
+        limitOverride: 50,
+        sourcePreview: null,
+      });
+    },
+    [handleRunSQL],
+  );
+
+  const handleChangePage = useCallback(
+    (tabId: string, nextPage: number) => {
+      const tab = tabsRef.current.find((t) => t.id === tabId);
+      if (!tab?.sourceTablePreview) return;
+      const { schema: s, table: t } = tab.sourceTablePreview;
+      const lim = tab.limit || 500;
+      const offset = Math.max(0, nextPage) * lim;
+      const sql = `SELECT * FROM ${quoteIdent(s)}.${quoteIdent(t)} LIMIT ${lim}${offset > 0 ? ` OFFSET ${offset}` : ''};`;
+      setTabs((prev) => prev.map((x) => (x.id === tabId ? { ...x, sql, page: nextPage } : x)));
+      void handleRunSQL(tabId, sql, {
+        limitOverride: lim,
+        pageOverride: nextPage,
+        sourcePreview: tab.sourceTablePreview,
+      });
+    },
+    [handleRunSQL],
+  );
+
+  const handleViewDDL = useCallback(async (schemaName: string, tableName: string) => {
+    setDdlLoading(true);
+    setDdlError(null);
+    setDdlModal({ schema: schemaName, table: tableName, kind: 'table', ddl: '' });
+    try {
+      const res = await fetchTableDDL(schemaName, tableName);
+      setDdlModal(res);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setAuthError('Authentication token rejected.');
+        setStage('auth');
+        setDdlModal(null);
+        return;
+      }
+      setDdlError(err instanceof Error ? err.message : 'Failed to load DDL.');
+    } finally {
+      setDdlLoading(false);
+    }
+  }, []);
 
   const handleCancelTab = useCallback(async (tabId: string) => {
     const currentTab = tabsRef.current.find((t) => t.id === tabId);
@@ -834,38 +923,40 @@ export default function App() {
           >
             <DatabaseIcon size={15} />
           </button>
-          {(pgReady || redisReady) && (
-            <>
-              <div className="rail-divider" />
-              {pgReady && (
-                <button
-                  type="button"
-                  className={`rail-btn${activeEngine === 'postgres' ? ' active' : ''}`}
-                  onClick={() => {
-                    setActiveEngine('postgres');
-                    if (!schema) void loadSchema(includeSystem);
-                  }}
-                  title="PostgreSQL IDE"
-                  aria-label="Switch to PostgreSQL"
-                  aria-pressed={activeEngine === 'postgres'}
-                >
-                  <PostgresLogoIcon size={16} />
-                </button>
-              )}
-              {redisReady && (
-                <button
-                  type="button"
-                  className={`rail-btn${activeEngine === 'redis' ? ' active' : ''}`}
-                  onClick={() => setActiveEngine('redis')}
-                  title="Redis Explorer"
-                  aria-label="Switch to Redis"
-                  aria-pressed={activeEngine === 'redis'}
-                >
-                  <RedisLogoIcon size={16} />
-                </button>
-              )}
-            </>
-          )}
+          <div className="rail-divider" />
+          <button
+            type="button"
+            className={`rail-btn${activeEngine === 'postgres' ? ' active' : ''}`}
+            onClick={() => {
+              if (!pgReady) {
+                setShowConnectModal(true);
+                return;
+              }
+              setActiveEngine('postgres');
+              if (!schema) void loadSchema(includeSystem);
+            }}
+            title={pgReady ? 'PostgreSQL IDE' : 'Connect PostgreSQL'}
+            aria-label="Switch to PostgreSQL"
+            aria-pressed={activeEngine === 'postgres'}
+          >
+            <PostgresLogoIcon size={16} />
+          </button>
+          <button
+            type="button"
+            className={`rail-btn${activeEngine === 'redis' ? ' active' : ''}`}
+            onClick={() => {
+              if (!redisReady) {
+                setShowConnectModal(true);
+                return;
+              }
+              setActiveEngine('redis');
+            }}
+            title={redisReady ? 'Redis Explorer' : 'Connect Redis'}
+            aria-label="Switch to Redis"
+            aria-pressed={activeEngine === 'redis'}
+          >
+            <RedisLogoIcon size={16} />
+          </button>
         </nav>
 
         <main className="ide-body">
@@ -894,6 +985,7 @@ export default function App() {
                         onRefresh={() => void loadSchema(includeSystem)}
                         onOpenTable={handleOpenTable}
                         onOpenCustomSQL={handleOpenCustomSQL}
+                        onViewDDL={(s, t) => void handleViewDDL(s, t)}
                       />
                     </div>
                   </Panel>
@@ -939,6 +1031,10 @@ export default function App() {
                   onDismissExportError={() => setExportError(null)}
                   onFullExport={(tabId, format) => void handleFullExport(tabId, format)}
                   onOpenCustomSQL={handleOpenCustomSQL}
+                  onExplainSQL={handleExplainSQL}
+                  onChangePage={handleChangePage}
+                  history={queryHistory}
+                  onClearHistory={() => setQueryHistory([])}
                 />
               </Panel>
             </PanelGroup>
@@ -1008,6 +1104,79 @@ export default function App() {
           </>
         )}
       </footer>
+
+      {ddlModal && (
+        <div className="modal-backdrop" onClick={() => setDdlModal(null)}>
+          <div
+            className="modal-card"
+            style={{ maxWidth: 720, maxHeight: '82vh' }}
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+          >
+            <div className="modal-header">
+              <span>
+                DDL: {ddlModal.schema}.{ddlModal.table} ({ddlModal.kind})
+              </span>
+              <button
+                type="button"
+                className="btn btn-icon btn-ghost"
+                onClick={() => setDdlModal(null)}
+                aria-label="Close DDL"
+              >
+                <CloseIcon size={12} />
+              </button>
+            </div>
+            {ddlLoading ? (
+              <div className="results-empty" style={{ minHeight: 160 }}>
+                <span className="spinner" />
+                <span>Generating DDL…</span>
+              </div>
+            ) : ddlError ? (
+              <div className="inline-banner error">{ddlError}</div>
+            ) : (
+              <pre className="modal-sql-body">{ddlModal.ddl}</pre>
+            )}
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn"
+                disabled={!ddlModal.ddl}
+                onClick={() => void navigator.clipboard?.writeText(ddlModal.ddl).catch(() => {})}
+              >
+                <CopyIcon size={11} />
+                <span>Copy DDL</span>
+              </button>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button type="button" className="btn" onClick={() => setDdlModal(null)}>
+                  Close
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={!ddlModal.ddl}
+                  onClick={() => {
+                    handleOpenCustomSQL(`DDL ${ddlModal.table}`, ddlModal.ddl, false);
+                    setDdlModal(null);
+                  }}
+                >
+                  Open in Console
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showConnectModal && (
+        <div className="modal-backdrop" onClick={() => setShowConnectModal(false)}>
+          <ConnectScreen
+            onConnect={handleConnect}
+            onConnectRedis={handleConnectRedis}
+            onClose={() => setShowConnectModal(false)}
+          />
+        </div>
+      )}
     </div>
   );
 }

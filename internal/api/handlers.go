@@ -102,6 +102,24 @@ func (s *Server) handleSchema(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, schema)
 }
 
+func (s *Server) handleTableDDL(w http.ResponseWriter, r *http.Request) {
+	schemaName := strings.TrimSpace(r.URL.Query().Get("schema"))
+	tableName := strings.TrimSpace(r.URL.Query().Get("table"))
+	if schemaName == "" || tableName == "" {
+		writeError(w, http.StatusBadRequest, ErrorDetail{
+			Code:    "BAD_REQUEST",
+			Message: "schema and table query parameters are required",
+		})
+		return
+	}
+	ddl, err := s.db.GetTableDDL(r.Context(), schemaName, tableName)
+	if err != nil {
+		s.writeDBError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ddl)
+}
+
 func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
 	var req queryRequest

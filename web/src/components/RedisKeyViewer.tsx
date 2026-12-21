@@ -5,6 +5,7 @@ import {
   ClockIcon,
   CloseIcon,
   CopyIcon,
+  EditIcon,
   PlusIcon,
   RefreshIcon,
   TrashIcon,
@@ -49,6 +50,12 @@ export function RedisKeyViewer({
   const [strDraft, setStrDraft] = useState('');
   const [ttlDraft, setTtlDraft] = useState('');
   const [editingTTL, setEditingTTL] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [renameDraft, setRenameDraft] = useState('');
+
+  // Stream XADD state
+  const [streamField, setStreamField] = useState('');
+  const [streamValue, setStreamValue] = useState('');
 
   // Hash add/edit state
   const [newHashField, setNewHashField] = useState('');
@@ -72,6 +79,8 @@ export function RedisKeyViewer({
     setStrDraft(detail?.stringValue ?? '');
     setTtlDraft(detail && detail.ttl >= 0 ? String(detail.ttl) : '');
     setEditingTTL(false);
+    setRenaming(false);
+    setRenameDraft(detail?.key ?? '');
     setEditHashField(null);
     setEditListIdx(null);
   }, [detail?.key, detail?.stringValue, detail?.ttl]);
@@ -126,18 +135,75 @@ export function RedisKeyViewer({
           <span className={`redis-type-badge redis-t-${detail.type}`}>
             {detail.type.toUpperCase()}
           </span>
-          <span className="redis-key-name" title={detail.key}>
-            {detail.key}
-          </span>
-          <button
-            type="button"
-            className="btn btn-icon btn-ghost"
-            style={{ width: 22, height: 22 }}
-            title="Copy key name"
-            onClick={() => void navigator.clipboard?.writeText(detail.key).catch(() => {})}
-          >
-            <CopyIcon size={11} />
-          </button>
+          {renaming ? (
+            <form
+              className="redis-rename-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const next = renameDraft.trim();
+                if (!next || next === detail.key) {
+                  setRenaming(false);
+                  return;
+                }
+                void onMutate({ key: detail.key, op: 'rename', newKey: next }).then(() =>
+                  setRenaming(false),
+                );
+              }}
+            >
+              <input
+                type="text"
+                className="input"
+                style={{ width: 220, height: 22, fontSize: 11.5, fontFamily: 'var(--font-mono)' }}
+                value={renameDraft}
+                onChange={(e) => setRenameDraft(e.target.value)}
+                autoFocus
+              />
+              <button
+                type="submit"
+                className="btn btn-primary"
+                style={{ height: 22, padding: '0 6px', fontSize: 10.5 }}
+                disabled={saving}
+              >
+                Rename
+              </button>
+              <button
+                type="button"
+                className="btn btn-icon btn-ghost"
+                style={{ width: 20, height: 20 }}
+                onClick={() => setRenaming(false)}
+              >
+                <CloseIcon size={10} />
+              </button>
+            </form>
+          ) : (
+            <>
+              <span className="redis-key-name" title={detail.key}>
+                {detail.key}
+              </span>
+              <button
+                type="button"
+                className="btn btn-icon btn-ghost"
+                style={{ width: 22, height: 22 }}
+                title="Rename key"
+                aria-label="Rename key"
+                onClick={() => {
+                  setRenameDraft(detail.key);
+                  setRenaming(true);
+                }}
+              >
+                <EditIcon size={11} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-icon btn-ghost"
+                style={{ width: 22, height: 22 }}
+                title="Copy key name"
+                onClick={() => void navigator.clipboard?.writeText(detail.key).catch(() => {})}
+              >
+                <CopyIcon size={11} />
+              </button>
+            </>
+          )}
         </div>
 
         <div className="redis-viewer-actions">
@@ -652,27 +718,81 @@ export function RedisKeyViewer({
         )}
 
         {detail.type === 'stream' && (
-          <div className="redis-table-wrap">
-            <table className="redis-kv-table">
-              <thead>
-                <tr>
-                  <th style={{ width: 180 }}>Entry ID</th>
-                  <th>Fields (JSON)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(detail.streamEntries ?? []).map((entry) => (
-                  <tr key={entry.id}>
-                    <td className="status-mono" style={{ color: 'var(--syntax-type)' }}>
-                      {entry.id}
-                    </td>
-                    <td className="status-mono" style={{ color: 'var(--syntax-string)' }}>
-                      {JSON.stringify(entry.fields)}
-                    </td>
+          <div className="redis-collection">
+            <form
+              className="redis-add-bar"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!streamField.trim()) return;
+                void onMutate({
+                  key: detail.key,
+                  op: 'xadd',
+                  hashEntries: [{ field: streamField.trim(), value: streamValue }],
+                }).then(() => {
+                  setStreamField('');
+                  setStreamValue('');
+                });
+              }}
+            >
+              <input
+                className="input"
+                style={{ maxWidth: 180, height: 24 }}
+                placeholder="Field (e.g. action)"
+                value={streamField}
+                onChange={(e) => setStreamField(e.target.value)}
+              />
+              <input
+                className="input"
+                style={{ flex: 1, height: 24 }}
+                placeholder="Value"
+                value={streamValue}
+                onChange={(e) => setStreamValue(e.target.value)}
+              />
+              <button
+                type="submit"
+                className="btn btn-execute"
+                disabled={saving || !streamField.trim()}
+              >
+                <PlusIcon size={11} />
+                <span>XADD</span>
+              </button>
+            </form>
+            <div className="redis-table-wrap">
+              <table className="redis-kv-table">
+                <thead>
+                  <tr>
+                    <th style={{ width: 180 }}>Entry ID</th>
+                    <th>Fields (JSON)</th>
+                    <th style={{ width: 56 }}>Del</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {(detail.streamEntries ?? []).map((entry) => (
+                    <tr key={entry.id}>
+                      <td className="status-mono" style={{ color: 'var(--syntax-type)' }}>
+                        {entry.id}
+                      </td>
+                      <td className="status-mono" style={{ color: 'var(--syntax-string)' }}>
+                        {JSON.stringify(entry.fields)}
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn btn-icon btn-danger"
+                          style={{ width: 20, height: 20 }}
+                          title="Delete stream entry (XDEL)"
+                          onClick={() =>
+                            void onMutate({ key: detail.key, op: 'xdel', field: entry.id })
+                          }
+                        >
+                          <TrashIcon size={10} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </div>

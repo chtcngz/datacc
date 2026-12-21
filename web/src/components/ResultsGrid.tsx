@@ -22,6 +22,7 @@ import {
   countPendingChanges,
   triggerBlobDownload,
 } from '../sqlPreview';
+import { detectExplainPlan, ExplainPlanView } from './ExplainPlan';
 import type {
   ApiErrorInfo,
   PendingChanges,
@@ -80,6 +81,9 @@ interface ResultsGridProps {
   onDismissExportError: () => void;
   onFullExport: (format: 'csv' | 'json') => void;
   onOpenCustomSQL?: (title: string, sql: string, autoRun: boolean) => void;
+  canPaginate?: boolean;
+  page?: number;
+  onChangePage?: (page: number) => void;
 }
 
 type SelectedCellTarget =
@@ -382,6 +386,9 @@ export function ResultsGrid({
   onDismissExportError,
   onFullExport,
   onOpenCustomSQL,
+  canPaginate = false,
+  page = 0,
+  onChangePage,
 }: ResultsGridProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -410,6 +417,7 @@ export function ResultsGrid({
   const [copyToast, setCopyToast] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [previewCopied, setPreviewCopied] = useState(false);
+  const [planMode, setPlanMode] = useState<'tree' | 'grid'>('tree');
 
   const flashCopyToast = useCallback((label: string) => {
     setCopyToast(label);
@@ -493,6 +501,7 @@ export function ResultsGrid({
     setShowPreviewModal(false);
     setGridCtxMenu(null);
     setValueError(null);
+    setPlanMode('tree');
   }, [result?.queryId]);
 
   const colMetaMap = useMemo(() => {
@@ -507,6 +516,7 @@ export function ResultsGrid({
 
   const pendingCounts = useMemo(() => countPendingChanges(pendingChanges), [pendingChanges]);
   const isEditableTable = Boolean(result?.table?.editable);
+  const explainPlan = useMemo(() => detectExplainPlan(result), [result]);
 
   const columns = useMemo<ColumnDef<unknown[]>[]>(() => {
     if (!result) return [];
@@ -1082,7 +1092,32 @@ export function ResultsGrid({
 
   return (
     <div className="results-pane" ref={rootRef} tabIndex={-1} onKeyDown={handleGridKeyDown}>
-      {!isNonRowStatement && (
+      {explainPlan && (
+        <div className="grid-toolbar">
+          <div className="grid-toolbar-left">
+            <span className="edit-badge editable">Visual Execution Plan</span>
+          </div>
+          <div className="grid-toolbar-right">
+            <div className="redis-view-toggle">
+              <button
+                type="button"
+                className={`redis-view-btn${planMode === 'tree' ? ' active' : ''}`}
+                onClick={() => setPlanMode('tree')}
+              >
+                Plan Tree
+              </button>
+              <button
+                type="button"
+                className={`redis-view-btn${planMode === 'grid' ? ' active' : ''}`}
+                onClick={() => setPlanMode('grid')}
+              >
+                Raw JSON
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {!isNonRowStatement && !explainPlan && (
         <div className="grid-toolbar">
           <div className="grid-toolbar-left">
             {isEditableTable && result.table ? (
@@ -1355,7 +1390,9 @@ export function ResultsGrid({
         </div>
       )}
 
-      {isNonRowStatement ? (
+      {explainPlan && planMode === 'tree' ? (
+        <ExplainPlanView plan={explainPlan} />
+      ) : isNonRowStatement ? (
         <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
           <div className="results-dml-box">
             <div className="results-dml-title">{result.commandTag || 'Statement executed'}</div>
@@ -2129,6 +2166,31 @@ export function ResultsGrid({
           {copyToast && <span className="copy-toast">{copyToast}</span>}
         </div>
         <div className="status-group">
+          {canPaginate && onChangePage && (
+            <div className="pagination-controls">
+              <button
+                type="button"
+                className="btn"
+                style={{ height: 20, padding: '0 6px', fontSize: 10.5 }}
+                disabled={running || page <= 0}
+                onClick={() => onChangePage(Math.max(0, page - 1))}
+              >
+                ◀ Prev
+              </button>
+              <span className="status-mono" style={{ fontSize: 10.5 }}>
+                Page {page + 1}
+              </span>
+              <button
+                type="button"
+                className="btn"
+                style={{ height: 20, padding: '0 6px', fontSize: 10.5 }}
+                disabled={running || result.rowCount < result.limit}
+                onClick={() => onChangePage(page + 1)}
+              >
+                Next ▶
+              </button>
+            </div>
+          )}
           {running && <span className="spinner" />}
           <span className="status-mono">{formatDuration(result.durationMs)}</span>
         </div>

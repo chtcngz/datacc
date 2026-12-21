@@ -193,6 +193,18 @@ func (s *Server) handleRedisCommand(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+func (s *Server) handleRedisInfo(w http.ResponseWriter, r *http.Request) {
+	if !s.requireRedis(w) {
+		return
+	}
+	resp, err := s.redis.GetInfo(r.Context())
+	if err != nil {
+		s.writeRedisError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
 func (s *Server) writeRedisError(w http.ResponseWriter, err error) {
 	if errors.Is(err, redis.ErrNotConnected) {
 		writeError(w, http.StatusServiceUnavailable, ErrorDetail{

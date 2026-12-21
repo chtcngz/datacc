@@ -736,6 +736,29 @@ func (m *Manager) MutateKey(ctx context.Context, req MutateKeyRequest) (KeyDetai
 			return KeyDetailResponse{}, err
 		}
 
+	case "xadd":
+		if len(req.HashEntries) == 0 {
+			return KeyDetailResponse{}, &BadRequestError{Message: "hashEntries (field/value pairs) required for xadd"}
+		}
+		args := []string{"XADD", req.Key, "*"}
+		for _, e := range req.HashEntries {
+			if e.Field == "" {
+				return KeyDetailResponse{}, &BadRequestError{Message: "stream field name must not be empty"}
+			}
+			args = append(args, e.Field, e.Value)
+		}
+		if _, err := m.doLocked(ctx, false, args...); err != nil {
+			return KeyDetailResponse{}, err
+		}
+
+	case "xdel":
+		if strings.TrimSpace(req.Field) == "" {
+			return KeyDetailResponse{}, &BadRequestError{Message: "field (entry ID) is required for xdel"}
+		}
+		if _, err := m.doLocked(ctx, false, "XDEL", req.Key, strings.TrimSpace(req.Field)); err != nil {
+			return KeyDetailResponse{}, err
+		}
+
 	default:
 		return KeyDetailResponse{}, &BadRequestError{Message: fmt.Sprintf("unsupported op %q", op)}
 	}
@@ -842,6 +865,44 @@ func (m *Manager) ExecuteCommand(ctx context.Context, rawCommand string, explici
 		Formatted:  FormatRESP(val),
 		DurationMs: dur,
 	}, nil
+}
+
+// GetInfo executes INFO and returns parsed sections alongside the raw text.
+func (m *Manager) GetInfo(ctx context.Context) (InfoResponse, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	res, err := m.doLocked(ctx, true, "INFO")
+	if err != nil {
+		return InfoResponse{}, err
+	}
+	raw := res.Str
+	sections := make(map[string]map[string]string)
+	current := "default"
+	for _, line := range strings.Split(raw, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "#") {
+			name := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(line, "#")))
+			if name != "" {
+				current = name
+				if _, ok := sections[current]; !ok {
+					sections[current] = make(map[string]string)
+				}
+			}
+			continue
+		}
+		idx := strings.IndexByte(line, ':')
+		if idx <= 0 {
+			continue
+		}
+		if _, ok := sections[current]; !ok {
+			sections[current] = make(map[string]string)
+		}
+		sections[current][line[:idx]] = line[idx+1:]
+	}
+	return InfoResponse{Sections: sections, Raw: raw}, nil
 }
 
 func respKindName(k RESPKind) string {

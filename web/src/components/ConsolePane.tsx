@@ -1,9 +1,13 @@
+import { useState } from 'react';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
-import type { ConsoleTab, SchemaResponse, ThemeMode } from '../types';
+import type { ConsoleTab, QueryHistoryEntry, SchemaResponse, ThemeMode } from '../types';
 import {
+  ClockIcon,
   CloseIcon,
   ConsoleIcon,
+  CopyIcon,
   DatabaseIcon,
+  EyeIcon,
   FormatSqlIcon,
   PlayIcon,
   PlusIcon,
@@ -43,6 +47,10 @@ interface ConsolePaneProps {
   onDismissExportError: () => void;
   onFullExport: (tabId: string, format: 'csv' | 'json') => void;
   onOpenCustomSQL: (title: string, sql: string, autoRun: boolean) => void;
+  onExplainSQL: (tabId: string, sql: string) => void;
+  onChangePage: (tabId: string, page: number) => void;
+  history: QueryHistoryEntry[];
+  onClearHistory: () => void;
 }
 
 const LIMIT_OPTIONS = [100, 500, 1000, 5000, 10000];
@@ -80,8 +88,14 @@ export function ConsolePane({
   onDismissExportError,
   onFullExport,
   onOpenCustomSQL,
+  onExplainSQL,
+  onChangePage,
+  history,
+  onClearHistory,
 }: ConsolePaneProps) {
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
+  const [showHistory, setShowHistory] = useState(false);
+  const [histFilter, setHistFilter] = useState('');
 
   const handleRunButton = () => {
     if (!activeTab || activeTab.running) return;
@@ -209,6 +223,31 @@ export function ConsolePane({
                   <span>Format SQL</span>
                 </button>
 
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    if (!activeTab.running && activeTab.sql.trim()) {
+                      onExplainSQL(activeTab.id, activeTab.sql);
+                    }
+                  }}
+                  disabled={activeTab.running || !activeTab.sql.trim()}
+                  title="Run EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)"
+                >
+                  <EyeIcon size={12} />
+                  <span>Explain</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => setShowHistory(true)}
+                  title="Open in-memory query history"
+                >
+                  <ClockIcon size={12} />
+                  <span>History{history.length > 0 ? ` (${history.length})` : ''}</span>
+                </button>
+
                 {activeTab.running ? (
                   <span className="running-timer">
                     <span className="spinner" />
@@ -302,9 +341,106 @@ export function ConsolePane({
             onDismissExportError={onDismissExportError}
             onFullExport={(format) => onFullExport(activeTab.id, format)}
             onOpenCustomSQL={onOpenCustomSQL}
+            canPaginate={Boolean(activeTab.sourceTablePreview)}
+            page={activeTab.page ?? 0}
+            onChangePage={(p) => onChangePage(activeTab.id, p)}
           />
         </div>
       </Panel>
+
+      {showHistory && (
+        <div className="modal-backdrop" onClick={() => setShowHistory(false)}>
+          <div
+            className="modal-card"
+            style={{ maxWidth: 740, maxHeight: '82vh' }}
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+          >
+            <div className="modal-header">
+              <span>Query History ({history.length}, in-memory)</span>
+              <button
+                type="button"
+                className="btn btn-icon btn-ghost"
+                onClick={() => setShowHistory(false)}
+                aria-label="Close history"
+              >
+                <CloseIcon size={12} />
+              </button>
+            </div>
+            <div style={{ padding: '8px 12px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', gap: 8 }}>
+              <input
+                type="text"
+                className="input"
+                placeholder="Filter executed SQL…"
+                value={histFilter}
+                onChange={(e) => setHistFilter(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={onClearHistory}
+                disabled={history.length === 0}
+              >
+                Clear
+              </button>
+            </div>
+            <div className="history-list">
+              {history
+                .filter((h) => !histFilter.trim() || h.sql.toLowerCase().includes(histFilter.trim().toLowerCase()))
+                .map((h) => (
+                  <div key={h.id} className="history-item">
+                    <div className="history-meta status-mono">
+                      <span className={`history-status ${h.status}`}>{h.status.toUpperCase()}</span>
+                      <span>{new Date(h.executedAt).toLocaleTimeString()}</span>
+                      <span>{h.durationMs.toFixed(1)} ms</span>
+                      {h.rowCount !== null && <span>{h.rowCount} rows</span>}
+                      <div style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ height: 20, padding: '0 6px', fontSize: 10.5 }}
+                          onClick={() => {
+                            onUpdateSQL(activeTab.id, h.sql);
+                            setShowHistory(false);
+                          }}
+                        >
+                          Load
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-execute"
+                          style={{ height: 20, padding: '0 6px', fontSize: 10.5 }}
+                          onClick={() => {
+                            onUpdateSQL(activeTab.id, h.sql);
+                            setShowHistory(false);
+                            onRunSQL(activeTab.id, h.sql);
+                          }}
+                        >
+                          Run
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-icon"
+                          style={{ width: 22, height: 20 }}
+                          title="Copy SQL"
+                          onClick={() => void navigator.clipboard?.writeText(h.sql).catch(() => {})}
+                        >
+                          <CopyIcon size={10} />
+                        </button>
+                      </div>
+                    </div>
+                    <pre className="history-sql">{h.sql}</pre>
+                    {h.errorMessage && <div className="history-err">{h.errorMessage}</div>}
+                  </div>
+                ))}
+              {history.length === 0 && (
+                <div className="results-empty">No queries executed in this session yet.</div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </PanelGroup>
   );
 }

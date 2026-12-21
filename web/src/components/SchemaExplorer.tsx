@@ -35,6 +35,7 @@ interface SchemaExplorerProps {
   onRefresh: () => void;
   onOpenTable: (schemaName: string, tableName: string) => void;
   onOpenCustomSQL: (title: string, sql: string, autoRun: boolean) => void;
+  onViewDDL?: (schemaName: string, tableName: string) => void;
 }
 
 interface ContextMenuState {
@@ -180,6 +181,7 @@ export function SchemaExplorer({
   onRefresh,
   onOpenTable,
   onOpenCustomSQL,
+  onViewDDL,
 }: SchemaExplorerProps) {
   const [filter, setFilter] = useState('');
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(['db']));
@@ -253,7 +255,7 @@ export function SchemaExplorer({
     e.preventDefault();
     e.stopPropagation();
     const menuW = 236;
-    const menuH = table.kind === 'table' ? 232 : 136;
+    const menuH = table.kind === 'table' ? 264 : 168;
     const x = Math.min(Math.max(8, e.clientX), window.innerWidth - menuW - 8);
     const y = Math.min(Math.max(8, e.clientY), window.innerHeight - menuH - 8);
     setCtxMenu({ x, y, schemaName, table });
@@ -638,6 +640,21 @@ export function SchemaExplorer({
             </>
           )}
           <div className="context-menu-divider" />
+          {onViewDDL && (
+            <button
+              type="button"
+              className="context-menu-item"
+              onClick={() => {
+                onViewDDL(ctxMenu.schemaName, ctxMenu.table.name);
+                setCtxMenu(null);
+              }}
+            >
+              <ConsoleIcon size={12} />
+              <span>
+                {ctxMenu.table.kind === 'table' ? 'View DDL (CREATE TABLE)' : 'View DDL'}
+              </span>
+            </button>
+          )}
           <button
             type="button"
             className="context-menu-item"

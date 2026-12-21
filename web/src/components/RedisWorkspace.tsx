@@ -3,12 +3,14 @@ import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import {
   ApiError,
   deleteRedisKey,
+  fetchRedisInfo,
   fetchRedisKey,
   mutateRedisKey,
   scanRedisKeys,
   selectRedisDB,
 } from '../api';
 import type {
+  RedisInfoResponse,
   RedisKeyDetail,
   RedisKeySummary,
   RedisMutateKeyPayload,
@@ -56,6 +58,30 @@ export function RedisWorkspace({
   const [nkField, setNkField] = useState('');
   const [nkScore, setNkScore] = useState('0');
   const [nkError, setNkError] = useState('');
+
+  // Server INFO modal state
+  const [showInfoModal, setShowInfoModal] = useState(false);
+  const [infoData, setInfoData] = useState<RedisInfoResponse | null>(null);
+  const [infoSection, setInfoSection] = useState('server');
+  const [infoLoading, setInfoLoading] = useState(false);
+
+  const loadInfo = useCallback(async () => {
+    setInfoLoading(true);
+    try {
+      const data = await fetchRedisInfo();
+      setInfoData(data);
+      const sections = Object.keys(data.sections);
+      if (sections.length > 0 && !data.sections[infoSection]) {
+        setInfoSection(sections[0]);
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        onAuthError();
+      }
+    } finally {
+      setInfoLoading(false);
+    }
+  }, [infoSection, onAuthError]);
 
   const sessionRef = useRef(session);
   sessionRef.current = session;
@@ -258,6 +284,10 @@ export function RedisWorkspace({
                   setNkError('');
                   setShowNewModal(true);
                 }}
+                onOpenInfo={() => {
+                  setShowInfoModal(true);
+                  void loadInfo();
+                }}
               />
             </div>
           </Panel>
@@ -301,6 +331,76 @@ export function RedisWorkspace({
           </Panel>
         </PanelGroup>
       </Panel>
+
+      {showInfoModal && (
+        <div className="modal-backdrop" onClick={() => setShowInfoModal(false)}>
+          <div
+            className="modal-card"
+            style={{ maxWidth: 680, maxHeight: '80vh' }}
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+          >
+            <div className="modal-header">
+              <span>Redis Server INFO</span>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ height: 22, padding: '0 8px' }}
+                  onClick={() => void loadInfo()}
+                  disabled={infoLoading}
+                >
+                  {infoLoading ? 'Refreshing…' : 'Refresh'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-icon btn-ghost"
+                  onClick={() => setShowInfoModal(false)}
+                >
+                  <CloseIcon size={12} />
+                </button>
+              </div>
+            </div>
+            <div className="redis-info-tabs">
+              {Object.keys(infoData?.sections ?? {}).map((sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  className={`redis-info-tab${infoSection === sec ? ' active' : ''}`}
+                  onClick={() => setInfoSection(sec)}
+                >
+                  {sec}
+                </button>
+              ))}
+            </div>
+            <div className="redis-info-body">
+              {infoLoading && !infoData ? (
+                <div className="results-empty">Loading INFO…</div>
+              ) : (
+                <table className="redis-kv-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: '42%' }}>Metric</th>
+                      <th>Value</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {Object.entries(infoData?.sections[infoSection] ?? {}).map(([k, v]) => (
+                      <tr key={k}>
+                        <td className="status-mono" style={{ color: 'var(--text-secondary)' }}>
+                          {k}
+                        </td>
+                        <td className="status-mono">{v}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {showNewModal && (
         <div className="modal-backdrop" onClick={() => setShowNewModal(false)}>

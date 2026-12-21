@@ -1,15 +1,16 @@
 import { useState, type FormEvent } from 'react';
 import type { ConnectPayload, EngineMode, RedisConnectPayload } from '../types';
-import { PostgresLogoIcon, RedisLogoIcon } from './Icons';
+import { CloseIcon, PostgresLogoIcon, RedisLogoIcon } from './Icons';
 
 interface ConnectScreenProps {
   onConnect: (payload: ConnectPayload) => Promise<void>;
   onConnectRedis: (payload: RedisConnectPayload) => Promise<void>;
+  onClose?: () => void;
 }
 
 const SSL_MODES = ['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'] as const;
 
-export function ConnectScreen({ onConnect, onConnectRedis }: ConnectScreenProps) {
+export function ConnectScreen({ onConnect, onConnectRedis, onClose }: ConnectScreenProps) {
   const [engine, setEngine] = useState<EngineMode>('postgres');
 
   // PostgreSQL fields
@@ -92,14 +93,20 @@ export function ConnectScreen({ onConnect, onConnectRedis }: ConnectScreenProps)
     }
   };
 
-  return (
-    <div className="gate-screen">
-      <form className="gate-card" onSubmit={handleSubmit}>
-        <div className="gate-header">
-          {engine === 'postgres' ? <PostgresLogoIcon size={20} /> : <RedisLogoIcon size={20} />}
-          <h1 className="gate-title">
-            Connect to {engine === 'postgres' ? 'PostgreSQL' : 'Redis'}
-          </h1>
+  const card = (
+      <form className="gate-card" onSubmit={handleSubmit} onClick={(e) => e.stopPropagation()}>
+        <div className="gate-header" style={{ justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {engine === 'postgres' ? <PostgresLogoIcon size={20} /> : <RedisLogoIcon size={20} />}
+            <h1 className="gate-title">
+              Connect to {engine === 'postgres' ? 'PostgreSQL' : 'Redis'}
+            </h1>
+          </div>
+          {onClose && (
+            <button type="button" className="btn btn-icon btn-ghost" onClick={onClose} aria-label="Close">
+              <CloseIcon size={12} />
+            </button>
+          )}
         </div>
         <p className="gate-subtitle">
           In-memory session only — connection credentials are never persisted to disk.
@@ -306,6 +313,10 @@ export function ConnectScreen({ onConnect, onConnectRedis }: ConnectScreenProps)
           </div>
         )}
       </form>
-    </div>
   );
+
+  if (onClose) {
+    return card;
+  }
+  return <div className="gate-screen">{card}</div>;
 }

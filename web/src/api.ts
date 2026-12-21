@@ -8,12 +8,14 @@ import type {
   QueryResponse,
   RedisCommandResponse,
   RedisConnectPayload,
+  RedisInfoResponse,
   RedisKeyDetail,
   RedisKeysResponse,
   RedisMutateKeyPayload,
   RedisSessionResponse,
   SchemaResponse,
   SessionResponse,
+  TableDDLResponse,
 } from './types';
 
 let inMemoryAuthToken = '';
@@ -124,6 +126,11 @@ export function connectSession(payload: ConnectPayload): Promise<SessionResponse
 export function fetchSchema(includeSystem: boolean): Promise<SchemaResponse> {
   const qs = includeSystem ? '?includeSystem=true' : '?includeSystem=false';
   return apiFetch<SchemaResponse>(`./api/schema${qs}`);
+}
+
+export function fetchTableDDL(schema: string, table: string): Promise<TableDDLResponse> {
+  const qs = new URLSearchParams({ schema, table });
+  return apiFetch<TableDDLResponse>(`./api/table/ddl?${qs.toString()}`);
 }
 
 export function executeQuery(
@@ -255,4 +262,8 @@ export function executeRedisCommand(command: string): Promise<RedisCommandRespon
     method: 'POST',
     body: JSON.stringify({ command }),
   });
+}
+
+export function fetchRedisInfo(): Promise<RedisInfoResponse> {
+  return apiFetch<RedisInfoResponse>('./api/redis/info');
 }

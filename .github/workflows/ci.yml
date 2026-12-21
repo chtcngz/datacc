@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: true
+      - run: go vet ./...
+      - run: go test -race -v ./...
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: [web, go]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build FROM scratch image
+        run: docker build -t ccdb:ci .
+      - name: Enforce < 20 MB image size limit
+        run: |
+          SIZE=$(docker image inspect ccdb:ci --format '{{.Size}}')
+          echo "Image size: ${SIZE} bytes"
+          test "${SIZE}" -lt 20971520

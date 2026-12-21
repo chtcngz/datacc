@@ -130,3 +130,9 @@ type CommandResponse struct {
 	Formatted  string   `json:"formatted"`
 	DurationMs float64  `json:"durationMs"`
 }
+
+// InfoResponse is returned by GET /api/redis/info.
+type InfoResponse struct {
+	Sections map[string]map[string]string `json:"sections"`
+	Raw      string                       `json:"raw"`
+}

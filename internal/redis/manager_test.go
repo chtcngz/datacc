@@ -20,6 +20,7 @@ type mockRedisServer struct {
 	lists    map[string][]string
 	sets     map[string]map[string]bool
 	zsets    map[string][]ZSetEntry
+	streams  map[string][]StreamEntry
 	ttls     map[string]int64
 	authed   bool
 	password string
@@ -39,6 +40,7 @@ func startMockRedis(t *testing.T, password string) (*mockRedisServer, string, in
 		lists:    map[string][]string{"queue:jobs": {"job1", "job2"}},
 		sets:     map[string]map[string]bool{"tags:go": {"fast": true, "typed": true}},
 		zsets:    map[string][]ZSetEntry{"scores:top": {{Member: "ada", Score: "100"}}},
+		streams:  map[string][]StreamEntry{},
 		ttls:     map[string]int64{"app:name": 120},
 		password: password,
 	}
@@ -94,6 +96,9 @@ func (ms *mockRedisServer) keyTypeLocked(k string) string {
 	if _, ok := ms.zsets[k]; ok {
 		return "zset"
 	}
+	if _, ok := ms.streams[k]; ok {
+		return "stream"
+	}
 	return "none"
 }
 
@@ -116,7 +121,7 @@ func (ms *mockRedisServer) dispatch(args []string) string {
 	case "PING":
 		return "+PONG\r\n"
 	case "INFO":
-		return bulk("redis_version:7.2.4\r\nused_memory_human:1.25M\r\n")
+		return bulk("# Server\r\nredis_version:7.2.4\r\n# Memory\r\nused_memory_human:1.25M\r\n")
 	case "CONFIG":
 		return "*2\r\n" + bulk("databases") + bulk("16")
 	case "DBSIZE":
@@ -251,6 +256,61 @@ func (ms *mockRedisServer) dispatch(args []string) string {
 			b.WriteString(bulk(e.Member) + bulk(e.Score))
 		}
 		return b.String()
+	case "RENAMENX":
+		oldKey, newKey := args[1], args[2]
+		if ms.keyTypeLocked(newKey) != "none" {
+			return ":0\r\n"
+		}
+		if v, ok := ms.strings[oldKey]; ok {
+			ms.strings[newKey] = v
+			delete(ms.strings, oldKey)
+		}
+		if t, ok := ms.ttls[oldKey]; ok {
+			ms.ttls[newKey] = t
+			delete(ms.ttls, oldKey)
+		}
+		return ":1\r\n"
+	case "XLEN":
+		return fmt.Sprintf(":%d\r\n", len(ms.streams[args[1]]))
+	case "XADD":
+		id := fmt.Sprintf("1000-%d", len(ms.streams[args[1]])+1)
+		fields := map[string]string{}
+		for i := 3; i+1 < len(args); i += 2 {
+			fields[args[i]] = args[i+1]
+		}
+		ms.streams[args[1]] = append(ms.streams[args[1]], StreamEntry{ID: id, Fields: fields})
+		return bulk(id)
+	case "XDEL":
+		target := args[2]
+		list := ms.streams[args[1]]
+		out := make([]StreamEntry, 0, len(list))
+		var removed int64
+		for _, e := range list {
+			if e.ID == target {
+				removed++
+				continue
+			}
+			out = append(out, e)
+		}
+		if len(out) == 0 {
+			delete(ms.streams, args[1])
+		} else {
+			ms.streams[args[1]] = out
+		}
+		return fmt.Sprintf(":%d\r\n", removed)
+	case "XREVRANGE":
+		list := ms.streams[args[1]]
+		var b strings.Builder
+		fmt.Fprintf(&b, "*%d\r\n", len(list))
+		for i := len(list) - 1; i >= 0; i-- {
+			e := list[i]
+			b.WriteString("*2\r\n" + bulk(e.ID))
+			fmt.Fprintf(&b, "*%d\r\n", len(e.Fields)*2)
+			for k, v := range e.Fields {
+				b.WriteString(bulk(k) + bulk(v))
+			}
+		}
+		return b.String()
 	default:
 		return "-ERR unknown command\r\n"
 	}
@@ -338,8 +398,43 @@ func TestManagerLifecycleAndOperations(t *testing.T) {
 		t.Fatalf("unexpected ExecuteCommand: %+v err=%v", cmdRes, err)
 	}
 
+	// Rename key
+	renamed, err := mgr.MutateKey(ctx, MutateKeyRequest{
+		Key:    "app:new",
+		Op:     "rename",
+		NewKey: "app:renamed",
+	})
+	if err != nil || renamed.Key != "app:renamed" || renamed.TTL != 300 {
+		t.Fatalf("unexpected rename result: %+v err=%v", renamed, err)
+	}
+
+	// Stream XADD & XDEL
+	sDet, err := mgr.MutateKey(ctx, MutateKeyRequest{
+		Key:         "events:test",
+		Op:          "xadd",
+		HashEntries: []HashEntry{{Field: "msg", Value: "hi"}},
+	})
+	if err != nil || sDet.Type != "stream" || len(sDet.StreamEntries) != 1 {
+		t.Fatalf("unexpected xadd result: %+v err=%v", sDet, err)
+	}
+	entryID := sDet.StreamEntries[0].ID
+	sAfterDel, err := mgr.MutateKey(ctx, MutateKeyRequest{
+		Key:   "events:test",
+		Op:    "xdel",
+		Field: entryID,
+	})
+	if err != nil || sAfterDel.Type != "none" {
+		t.Fatalf("expected stream auto-deleted after xdel last entry, got %+v err=%v", sAfterDel, err)
+	}
+
+	// GetInfo
+	infoResp, err := mgr.GetInfo(ctx)
+	if err != nil || infoResp.Sections["server"]["redis_version"] != "7.2.4" || infoResp.Sections["memory"]["used_memory_human"] != "1.25M" {
+		t.Fatalf("unexpected GetInfo: %+v err=%v", infoResp, err)
+	}
+
 	// Delete key
-	delCount, err := mgr.DeleteKeys(ctx, []string{"app:new"})
+	delCount, err := mgr.DeleteKeys(ctx, []string{"app:renamed"})
 	if err != nil || delCount != 1 {
 		t.Fatalf("unexpected DeleteKeys: %d err=%v", delCount, err)
 	}

@@ -28,6 +28,7 @@ interface RedisKeyExplorerProps {
   onSelectKey: (key: string) => void;
   onDeleteKey: (key: string) => void;
   onOpenNewKey: () => void;
+  onOpenInfo?: () => void;
 }
 
 interface TreeNode {
@@ -111,6 +112,7 @@ export function RedisKeyExplorer({
   onSelectKey,
   onDeleteKey,
   onOpenNewKey,
+  onOpenInfo,
 }: RedisKeyExplorerProps) {
   const [viewMode, setViewMode] = useState<'tree' | 'flat'>('tree');
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -262,6 +264,17 @@ export function RedisKeyExplorer({
           >
             <PlusIcon size={12} />
           </button>
+          {onOpenInfo && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              style={{ height: 22, padding: '0 5px', fontSize: 10.5 }}
+              onClick={onOpenInfo}
+              title="View live Redis server INFO"
+            >
+              Info
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-icon btn-ghost"
