@@ -3,10 +3,12 @@ import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import {
   ApiError,
   cancelQuery,
+  connectRedisSession,
   connectSession,
   executeQuery,
   exportQueryBlob,
   fetchHealth,
+  fetchRedisSession,
   fetchSchema,
   fetchSession,
   generateQueryId,
@@ -21,9 +23,11 @@ import {
   MoonIcon,
   PlusIcon,
   PostgresLogoIcon,
+  RedisLogoIcon,
   RefreshIcon,
   SunIcon,
 } from './components/Icons';
+import { RedisWorkspace } from './components/RedisWorkspace';
 import { SchemaExplorer } from './components/SchemaExplorer';
 import type { CursorPosition } from './components/SqlEditor';
 import { TokenScreen } from './components/TokenScreen';
@@ -37,6 +41,9 @@ import {
 import type {
   ConnectPayload,
   ConsoleTab,
+  EngineMode,
+  RedisConnectPayload,
+  RedisSessionResponse,
   SchemaResponse,
   SessionResponse,
   ThemeMode,
@@ -107,7 +114,9 @@ export default function App() {
   const [stage, setStage] = useState<AppStage>('loading');
   const [authError, setAuthError] = useState('');
   const [theme, setTheme] = useState<ThemeMode>(initialBootstrap.urlTheme ?? 'dark');
+  const [activeEngine, setActiveEngine] = useState<EngineMode>('postgres');
   const [session, setSession] = useState<SessionResponse | null>(null);
+  const [redisSession, setRedisSession] = useState<RedisSessionResponse | null>(null);
   const [schema, setSchema] = useState<SchemaResponse | null>(null);
   const [schemaLoading, setSchemaLoading] = useState(false);
   const [schemaError, setSchemaError] = useState<string | null>(null);
@@ -132,6 +141,10 @@ export default function App() {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 
+  useEffect(() => {
+    document.title = activeEngine === 'redis' ? 'ccdb — Redis Explorer' : 'ccdb — PostgreSQL Explorer';
+  }, [activeEngine]);
+
   const loadSchema = useCallback(async (withSystem: boolean) => {
     setSchemaLoading(true);
     setSchemaError(null);
@@ -155,13 +168,24 @@ export default function App() {
     }
   }, []);
 
-  const enterSession = useCallback(
-    async (sess: SessionResponse) => {
-      setSession(sess);
-      applyDefaultTheme(sess.defaultTheme);
-      if (sess.autoConnected || sess.connected) {
+  const enterSessions = useCallback(
+    async (pgSess: SessionResponse | null, rSess: RedisSessionResponse | null) => {
+      if (pgSess) {
+        setSession(pgSess);
+        applyDefaultTheme(pgSess.defaultTheme);
+      }
+      if (rSess) {
+        setRedisSession(rSess);
+      }
+      const pgReady = Boolean(pgSess && (pgSess.autoConnected || pgSess.connected));
+      const redisReady = Boolean(rSess && (rSess.autoConnected || rSess.connected));
+      if (pgReady) {
+        setActiveEngine('postgres');
         setStage('ide');
         void loadSchema(false);
+      } else if (redisReady) {
+        setActiveEngine('redis');
+        setStage('ide');
       } else {
         setStage('connect');
       }
@@ -181,9 +205,12 @@ export default function App() {
       }
 
       try {
-        const sess = await fetchSession();
+        const [pgSess, rSess] = await Promise.all([
+          fetchSession(),
+          fetchRedisSession().catch(() => null),
+        ]);
         if (cancelled) return;
-        await enterSession(sess);
+        await enterSessions(pgSess, rSess);
       } catch (err) {
         if (cancelled) return;
         if (err instanceof ApiError && err.status === 401) {
@@ -197,7 +224,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [applyDefaultTheme, enterSession]);
+  }, [applyDefaultTheme, enterSessions]);
 
   const anyRunning = tabs.some((t) => t.running);
   useEffect(() => {
@@ -219,8 +246,11 @@ export default function App() {
     setAuthToken(token);
     setAuthError('');
     try {
-      const sess = await fetchSession();
-      await enterSession(sess);
+      const [pgSess, rSess] = await Promise.all([
+        fetchSession(),
+        fetchRedisSession().catch(() => null),
+      ]);
+      await enterSessions(pgSess, rSess);
     } catch (err) {
       setAuthToken('');
       if (err instanceof ApiError && err.status === 401) {
@@ -235,8 +265,25 @@ export default function App() {
       const sess = await connectSession(payload);
       setSession(sess);
       applyDefaultTheme(sess.defaultTheme);
+      setActiveEngine('postgres');
       setStage('ide');
       void loadSchema(includeSystem);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setAuthError('Authentication token required.');
+        setStage('auth');
+        return;
+      }
+      throw err;
+    }
+  };
+
+  const handleConnectRedis = async (payload: RedisConnectPayload) => {
+    try {
+      const sess = await connectRedisSession(payload);
+      setRedisSession(sess);
+      setActiveEngine('redis');
+      setStage('ide');
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setAuthError('Authentication token required.');
@@ -686,11 +733,15 @@ export default function App() {
   }
 
   if (stage === 'connect') {
-    return <ConnectScreen onConnect={handleConnect} />;
+    return <ConnectScreen onConnect={handleConnect} onConnectRedis={handleConnectRedis} />;
   }
+
+  const pgReady = Boolean(session && (session.autoConnected || session.connected));
+  const redisReady = Boolean(redisSession && (redisSession.autoConnected || redisSession.connected));
 
   const hostPart = session?.host ? `${session.user}@${session.host}:${session.port}` : 'PostgreSQL';
   const dbPart = session?.database || schema?.database || '';
+  const redisHostPart = redisSession?.host ? `${redisSession.host}:${redisSession.port}` : 'Redis';
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
   const activeSchema =
     activeTab?.sourceTablePreview?.schema ||
@@ -704,44 +755,60 @@ export default function App() {
       <header className="ide-toolbar">
         <div className="toolbar-left">
           <div className="brand">
-            <PostgresLogoIcon size={18} />
+            {activeEngine === 'redis' ? <RedisLogoIcon size={18} /> : <PostgresLogoIcon size={18} />}
             <span>ccdb</span>
           </div>
-          <div className="conn-breadcrumb" title={`${hostPart}/${dbPart}`}>
-            <span className={`status-dot ${session?.connected ? 'ok' : 'err'}`} />
-            <span className="conn-breadcrumb-host">{hostPart}</span>
-            {dbPart && (
-              <>
-                <span className="conn-breadcrumb-sep">▸</span>
-                <span className="conn-breadcrumb-db">{dbPart}</span>
-              </>
-            )}
-            {session?.serverVersion && (
-              <span className="version-tag">PG {session.serverVersion}</span>
-            )}
-          </div>
+          {activeEngine === 'postgres' ? (
+            <div className="conn-breadcrumb" title={`${hostPart}/${dbPart}`}>
+              <span className={`status-dot ${session?.connected ? 'ok' : 'err'}`} />
+              <span className="conn-breadcrumb-host">{hostPart}</span>
+              {dbPart && (
+                <>
+                  <span className="conn-breadcrumb-sep">▸</span>
+                  <span className="conn-breadcrumb-db">{dbPart}</span>
+                </>
+              )}
+              {session?.serverVersion && (
+                <span className="version-tag">PG {session.serverVersion}</span>
+              )}
+            </div>
+          ) : (
+            <div className="conn-breadcrumb" title={`${redisHostPart}/db${redisSession?.db ?? 0}`}>
+              <span className={`status-dot ${redisSession?.connected ? 'ok' : 'err'}`} />
+              <span className="conn-breadcrumb-host">{redisHostPart}</span>
+              <span className="conn-breadcrumb-sep">▸</span>
+              <span className="conn-breadcrumb-db">db{redisSession?.db ?? 0}</span>
+              {redisSession?.serverVersion && (
+                <span className="version-tag">Redis {redisSession.serverVersion}</span>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="toolbar-right">
-          <button
-            type="button"
-            className="btn"
-            onClick={handleAddTab}
-            title="Open a new SQL console tab"
-          >
-            <PlusIcon size={12} />
-            <span>New Console</span>
-          </button>
-          <span className="toolbar-sep" />
-          <button
-            type="button"
-            className="btn btn-icon btn-ghost"
-            onClick={() => void loadSchema(includeSystem)}
-            title="Refresh database schema"
-            disabled={schemaLoading}
-          >
-            <RefreshIcon size={13} />
-          </button>
+          {activeEngine === 'postgres' && (
+            <>
+              <button
+                type="button"
+                className="btn"
+                onClick={handleAddTab}
+                title="Open a new SQL console tab"
+              >
+                <PlusIcon size={12} />
+                <span>New Console</span>
+              </button>
+              <span className="toolbar-sep" />
+              <button
+                type="button"
+                className="btn btn-icon btn-ghost"
+                onClick={() => void loadSchema(includeSystem)}
+                title="Refresh database schema"
+                disabled={schemaLoading}
+              >
+                <RefreshIcon size={13} />
+              </button>
+            </>
+          )}
           <button
             type="button"
             className="btn btn-icon btn-ghost"
@@ -761,112 +828,185 @@ export default function App() {
             type="button"
             className={`rail-btn${showExplorer ? ' active' : ''}`}
             onClick={() => setShowExplorer((v) => !v)}
-            title={showExplorer ? 'Hide Database Explorer' : 'Show Database Explorer'}
-            aria-label="Toggle Database Explorer"
+            title={showExplorer ? 'Hide Explorer' : 'Show Explorer'}
+            aria-label="Toggle Explorer"
             aria-pressed={showExplorer}
           >
             <DatabaseIcon size={15} />
           </button>
+          {(pgReady || redisReady) && (
+            <>
+              <div className="rail-divider" />
+              {pgReady && (
+                <button
+                  type="button"
+                  className={`rail-btn${activeEngine === 'postgres' ? ' active' : ''}`}
+                  onClick={() => {
+                    setActiveEngine('postgres');
+                    if (!schema) void loadSchema(includeSystem);
+                  }}
+                  title="PostgreSQL IDE"
+                  aria-label="Switch to PostgreSQL"
+                  aria-pressed={activeEngine === 'postgres'}
+                >
+                  <PostgresLogoIcon size={16} />
+                </button>
+              )}
+              {redisReady && (
+                <button
+                  type="button"
+                  className={`rail-btn${activeEngine === 'redis' ? ' active' : ''}`}
+                  onClick={() => setActiveEngine('redis')}
+                  title="Redis Explorer"
+                  aria-label="Switch to Redis"
+                  aria-pressed={activeEngine === 'redis'}
+                >
+                  <RedisLogoIcon size={16} />
+                </button>
+              )}
+            </>
+          )}
         </nav>
 
         <main className="ide-body">
-          <PanelGroup direction="horizontal" style={{ height: '100%', width: '100%' }}>
-            {showExplorer && (
-              <>
-                <Panel defaultSize={22} minSize={14} maxSize={45} order={1}>
-                  <div className="island-panel">
-                    <SchemaExplorer
-                      schema={schema}
-                      loading={schemaLoading}
-                      error={schemaError}
-                      includeSystem={includeSystem}
-                      onToggleSystem={handleToggleSystem}
-                      onRefresh={() => void loadSchema(includeSystem)}
-                      onOpenTable={handleOpenTable}
-                      onOpenCustomSQL={handleOpenCustomSQL}
-                    />
-                  </div>
-                </Panel>
+          {activeEngine === 'redis' ? (
+            <RedisWorkspace
+              session={redisSession}
+              showExplorer={showExplorer}
+              onSessionChange={setRedisSession}
+              onAuthError={() => {
+                setAuthError('Authentication token rejected.');
+                setStage('auth');
+              }}
+            />
+          ) : (
+            <PanelGroup direction="horizontal" style={{ height: '100%', width: '100%' }}>
+              {showExplorer && (
+                <>
+                  <Panel defaultSize={22} minSize={14} maxSize={45} order={1}>
+                    <div className="island-panel">
+                      <SchemaExplorer
+                        schema={schema}
+                        loading={schemaLoading}
+                        error={schemaError}
+                        includeSystem={includeSystem}
+                        onToggleSystem={handleToggleSystem}
+                        onRefresh={() => void loadSchema(includeSystem)}
+                        onOpenTable={handleOpenTable}
+                        onOpenCustomSQL={handleOpenCustomSQL}
+                      />
+                    </div>
+                  </Panel>
 
-                <PanelResizeHandle className="resize-handle-h" />
-              </>
-            )}
+                  <PanelResizeHandle className="resize-handle-h" />
+                </>
+              )}
 
-            <Panel defaultSize={showExplorer ? 78 : 100} minSize={40} order={2}>
-              <ConsolePane
-                tabs={tabs}
-                activeTabId={activeTabId}
-                theme={theme}
-                schema={schema}
-                dbName={dbPart}
-                exporting={exporting}
-                exportError={exportError}
-                onSelectTab={setActiveTabId}
-                onAddTab={handleAddTab}
-                onCloseTab={handleCloseTab}
-                onUpdateSQL={handleUpdateSQL}
-                onUpdateLimit={handleUpdateLimit}
-                onRunSQL={(tabId, sql) => void handleRunSQL(tabId, sql)}
-                onCancelTab={(tabId) => void handleCancelTab(tabId)}
-                onCursorChange={setCursorPos}
-                onAddRow={handleAddRow}
-                onToggleDeleteRow={handleToggleDeleteRow}
-                onRemoveInsertRow={handleRemoveInsertRow}
-                onUpdateCell={handleUpdateCell}
-                onUpdateInsertCell={handleUpdateInsertCell}
-                onRevertChanges={handleRevertChanges}
-                onApplyChanges={(tabId) => void handleApplyChanges(tabId)}
-                onDismissMutateError={(tabId) =>
-                  setTabs((prev) =>
-                    prev.map((t) => (t.id === tabId ? { ...t, mutateError: null } : t)),
-                  )
-                }
-                onDismissApplyNotice={(tabId) =>
-                  setTabs((prev) =>
-                    prev.map((t) => (t.id === tabId ? { ...t, applyNotice: null } : t)),
-                  )
-                }
-                onDismissExportError={() => setExportError(null)}
-                onFullExport={(tabId, format) => void handleFullExport(tabId, format)}
-                onOpenCustomSQL={handleOpenCustomSQL}
-              />
-            </Panel>
-          </PanelGroup>
+              <Panel defaultSize={showExplorer ? 78 : 100} minSize={40} order={2}>
+                <ConsolePane
+                  tabs={tabs}
+                  activeTabId={activeTabId}
+                  theme={theme}
+                  schema={schema}
+                  dbName={dbPart}
+                  exporting={exporting}
+                  exportError={exportError}
+                  onSelectTab={setActiveTabId}
+                  onAddTab={handleAddTab}
+                  onCloseTab={handleCloseTab}
+                  onUpdateSQL={handleUpdateSQL}
+                  onUpdateLimit={handleUpdateLimit}
+                  onRunSQL={(tabId, sql) => void handleRunSQL(tabId, sql)}
+                  onCancelTab={(tabId) => void handleCancelTab(tabId)}
+                  onCursorChange={setCursorPos}
+                  onAddRow={handleAddRow}
+                  onToggleDeleteRow={handleToggleDeleteRow}
+                  onRemoveInsertRow={handleRemoveInsertRow}
+                  onUpdateCell={handleUpdateCell}
+                  onUpdateInsertCell={handleUpdateInsertCell}
+                  onRevertChanges={handleRevertChanges}
+                  onApplyChanges={(tabId) => void handleApplyChanges(tabId)}
+                  onDismissMutateError={(tabId) =>
+                    setTabs((prev) =>
+                      prev.map((t) => (t.id === tabId ? { ...t, mutateError: null } : t)),
+                    )
+                  }
+                  onDismissApplyNotice={(tabId) =>
+                    setTabs((prev) =>
+                      prev.map((t) => (t.id === tabId ? { ...t, applyNotice: null } : t)),
+                    )
+                  }
+                  onDismissExportError={() => setExportError(null)}
+                  onFullExport={(tabId, format) => void handleFullExport(tabId, format)}
+                  onOpenCustomSQL={handleOpenCustomSQL}
+                />
+              </Panel>
+            </PanelGroup>
+          )}
         </main>
       </div>
 
       {/* Unified Bottom IDE Status Bar (24px) */}
       <footer className="ide-statusbar">
-        <div className="ide-statusbar-group">
-          <span className="ide-statusbar-item">
-            <span className={`status-dot ${session?.connected ? 'ok' : 'err'}`} />
-            <span>
-              {session?.connected ? 'Connected' : 'Disconnected'} · {session?.host}:{session?.port}/
-              {dbPart}
-            </span>
-          </span>
-          {activeSchema && (
-            <span className="ide-statusbar-item status-mono" style={{ color: 'var(--text-muted)' }}>
-              schema: {activeSchema}
-            </span>
-          )}
-        </div>
-
-        <div className="ide-statusbar-group status-mono">
-          {activeTab?.result && (
-            <span className="ide-statusbar-item" style={{ color: 'var(--text-muted)' }}>
-              <span>
-                {activeTab.result.rowCount} {activeTab.result.rowCount === 1 ? 'row' : 'rows'}
+        {activeEngine === 'postgres' ? (
+          <>
+            <div className="ide-statusbar-group">
+              <span className="ide-statusbar-item">
+                <span className={`status-dot ${session?.connected ? 'ok' : 'err'}`} />
+                <span>
+                  {session?.connected ? 'Connected' : 'Disconnected'} · {session?.host}:{session?.port}/
+                  {dbPart}
+                </span>
               </span>
-              {activeTab.result.commandTag && <span>· {activeTab.result.commandTag}</span>}
-              <span>· {formatStatusDuration(activeTab.result.durationMs)}</span>
-            </span>
-          )}
-          <span className="ide-statusbar-item">
-            Ln {cursorPos.line}, Col {cursorPos.col}
-            {cursorPos.selectedChars > 0 ? ` · ${cursorPos.selectedChars} chars` : ''}
-          </span>
-        </div>
+              {activeSchema && (
+                <span className="ide-statusbar-item status-mono" style={{ color: 'var(--text-muted)' }}>
+                  schema: {activeSchema}
+                </span>
+              )}
+            </div>
+
+            <div className="ide-statusbar-group status-mono">
+              {activeTab?.result && (
+                <span className="ide-statusbar-item" style={{ color: 'var(--text-muted)' }}>
+                  <span>
+                    {activeTab.result.rowCount} {activeTab.result.rowCount === 1 ? 'row' : 'rows'}
+                  </span>
+                  {activeTab.result.commandTag && <span>· {activeTab.result.commandTag}</span>}
+                  <span>· {formatStatusDuration(activeTab.result.durationMs)}</span>
+                </span>
+              )}
+              <span className="ide-statusbar-item">
+                Ln {cursorPos.line}, Col {cursorPos.col}
+                {cursorPos.selectedChars > 0 ? ` · ${cursorPos.selectedChars} chars` : ''}
+              </span>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="ide-statusbar-group">
+              <span className="ide-statusbar-item">
+                <span className={`status-dot ${redisSession?.connected ? 'ok' : 'err'}`} />
+                <span>
+                  {redisSession?.connected ? 'Connected' : 'Disconnected'} · {redisHostPart}/db
+                  {redisSession?.db ?? 0}
+                </span>
+              </span>
+              {redisSession?.usedMemoryHuman && (
+                <span className="ide-statusbar-item status-mono" style={{ color: 'var(--text-muted)' }}>
+                  mem: {redisSession.usedMemoryHuman}
+                </span>
+              )}
+            </div>
+            <div className="ide-statusbar-group status-mono">
+              <span className="ide-statusbar-item" style={{ color: 'var(--text-muted)' }}>
+                {redisSession?.dbSize ?? 0} keys
+              </span>
+              {redisSession?.serverVersion && (
+                <span className="ide-statusbar-item">Redis {redisSession.serverVersion}</span>
+              )}
+            </div>
+          </>
+        )}
       </footer>
     </div>
   );

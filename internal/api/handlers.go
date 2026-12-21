@@ -13,11 +13,13 @@ import (
 )
 
 type healthResponse struct {
-	Status        string `json:"status"`
-	DBConnected   bool   `json:"dbConnected"`
-	AutoConnected bool   `json:"autoConnected"`
-	AuthRequired  bool   `json:"authRequired"`
-	DefaultTheme  string `json:"defaultTheme"`
+	Status             string `json:"status"`
+	DBConnected        bool   `json:"dbConnected"`
+	AutoConnected      bool   `json:"autoConnected"`
+	RedisConnected     bool   `json:"redisConnected"`
+	RedisAutoConnected bool   `json:"redisAutoConnected"`
+	AuthRequired       bool   `json:"authRequired"`
+	DefaultTheme       string `json:"defaultTheme"`
 }
 
 type sessionResponse struct {
@@ -44,12 +46,20 @@ type cancelResponse struct {
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	redisConn := false
+	redisAuto := false
+	if s.redis != nil {
+		redisConn = s.redis.IsConnected()
+		redisAuto = s.redis.IsAutoConnected()
+	}
 	writeJSON(w, http.StatusOK, healthResponse{
-		Status:        "ok",
-		DBConnected:   s.db.IsConnected(),
-		AutoConnected: s.db.IsAutoConnected(),
-		AuthRequired:  s.authToken != "",
-		DefaultTheme:  s.defaultTheme,
+		Status:             "ok",
+		DBConnected:        s.db.IsConnected(),
+		AutoConnected:      s.db.IsAutoConnected(),
+		RedisConnected:     redisConn,
+		RedisAutoConnected: redisAuto,
+		AuthRequired:       s.authToken != "",
+		DefaultTheme:       s.defaultTheme,
 	})
 }
 

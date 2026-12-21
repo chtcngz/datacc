@@ -1,0 +1,864 @@
+package redis
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"log"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+const (
+	defaultScanCount    = 200
+	maxScanCount        = 500
+	maxCollectionItems  = 500
+	maxStreamEntries    = 100
+)
+
+// Manager manages an in-memory Redis connection and all Phase 3 operations.
+type Manager struct {
+	mu            sync.Mutex
+	params        ConnectParams
+	conn          *conn
+	connected     bool
+	autoConnected bool
+	serverVersion string
+	dbSize        int64
+	usedMemory    string
+	databases     int
+}
+
+// NewManager constructs a Redis Manager. If cfg.Host is non-empty, it marks
+// autoConnected=true and performs a non-fatal initial connection attempt.
+func NewManager(ctx context.Context, cfg ConnectParams) *Manager {
+	cfg = normalizeParams(cfg)
+	m := &Manager{
+		params:        cfg,
+		autoConnected: cfg.Host != "",
+		databases:     16,
+	}
+	if cfg.Host != "" {
+		initCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		if err := m.connectLocked(initCtx, cfg); err != nil {
+			log.Printf("redis: initial connection to %s:%d failed (will retry on request): %v", cfg.Host, cfg.Port, err)
+		} else {
+			log.Printf("redis: connected to Redis at %s:%d/db%d", cfg.Host, cfg.Port, cfg.DB)
+		}
+	}
+	return m
+}
+
+func normalizeParams(p ConnectParams) ConnectParams {
+	p.Host = strings.TrimSpace(p.Host)
+	if p.Port <= 0 || p.Port > 65535 {
+		p.Port = 6379
+	}
+	p.Username = strings.TrimSpace(p.Username)
+	if p.DB < 0 {
+		p.DB = 0
+	}
+	return p
+}
+
+func (m *Manager) connectLocked(ctx context.Context, p ConnectParams) error {
+	c, err := dialRedis(ctx, p)
+	if err != nil {
+		return err
+	}
+	if m.conn != nil {
+		_ = m.conn.close()
+	}
+	m.conn = c
+	m.params = p
+	m.connected = true
+	m.refreshStatsLocked(ctx)
+	return nil
+}
+
+func (m *Manager) ensureConnLocked(ctx context.Context) (*conn, error) {
+	if m.conn != nil && m.connected {
+		return m.conn, nil
+	}
+	if m.params.Host == "" {
+		return nil, ErrNotConnected
+	}
+	if err := m.connectLocked(ctx, m.params); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrNotConnected, err)
+	}
+	return m.conn, nil
+}
+
+func (m *Manager) doLocked(ctx context.Context, retryable bool, args ...string) (RESPValue, error) {
+	c, err := m.ensureConnLocked(ctx)
+	if err != nil {
+		return RESPValue{}, err
+	}
+	val, err := c.do(ctx, args...)
+	if err != nil && isTransportError(err) {
+		_ = c.close()
+		m.conn = nil
+		m.connected = false
+		if retryable && m.params.Host != "" {
+			if cerr := m.connectLocked(ctx, m.params); cerr != nil {
+				return RESPValue{}, err
+			}
+			val, err = m.conn.do(ctx, args...)
+			if err != nil && isTransportError(err) {
+				_ = m.conn.close()
+				m.conn = nil
+				m.connected = false
+			}
+		}
+	}
+	return val, err
+}
+
+func (m *Manager) pipelineLocked(ctx context.Context, cmds [][]string) ([]RESPValue, error) {
+	c, err := m.ensureConnLocked(ctx)
+	if err != nil {
+		return nil, err
+	}
+	res, err := c.pipeline(ctx, cmds)
+	if err != nil && isTransportError(err) {
+		_ = c.close()
+		m.conn = nil
+		m.connected = false
+		if m.params.Host != "" {
+			if cerr := m.connectLocked(ctx, m.params); cerr != nil {
+				return nil, err
+			}
+			res, err = m.conn.pipeline(ctx, cmds)
+			if err != nil && isTransportError(err) {
+				_ = m.conn.close()
+				m.conn = nil
+				m.connected = false
+			}
+		}
+	}
+	return res, err
+}
+
+func (m *Manager) refreshStatsLocked(ctx context.Context) {
+	if m.conn == nil {
+		return
+	}
+	if v, err := m.conn.do(ctx, "INFO", "server"); err == nil && v.Kind == RESPBulkString {
+		if ver := parseInfoField(v.Str, "redis_version"); ver != "" {
+			m.serverVersion = ver
+		}
+	}
+	if v, err := m.conn.do(ctx, "INFO", "memory"); err == nil && v.Kind == RESPBulkString {
+		if mem := parseInfoField(v.Str, "used_memory_human"); mem != "" {
+			m.usedMemory = mem
+		}
+	}
+	if v, err := m.conn.do(ctx, "CONFIG", "GET", "databases"); err == nil && v.Kind == RESPArray && len(v.Array) >= 2 {
+		if n, err := strconv.Atoi(v.Array[1].Str); err == nil && n > 0 && n <= 256 {
+			m.databases = n
+		}
+	}
+	if v, err := m.conn.do(ctx, "DBSIZE"); err == nil && v.Kind == RESPInteger {
+		m.dbSize = v.Int
+	}
+	if m.databases <= 0 {
+		m.databases = 16
+	}
+}
+
+func parseInfoField(infoText, key string) string {
+	prefix := key + ":"
+	for _, line := range strings.Split(infoText, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, prefix) {
+			return strings.TrimSpace(strings.TrimPrefix(line, prefix))
+		}
+	}
+	return ""
+}
+
+// IsConnected reports whether a live Redis connection is currently open.
+func (m *Manager) IsConnected() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.connected
+}
+
+// IsAutoConnected reports whether REDIS_HOST was supplied via ENV.
+func (m *Manager) IsAutoConnected() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.autoConnected
+}
+
+// SessionInfo returns the current Redis session snapshot.
+func (m *Manager) SessionInfo() SessionInfo {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return SessionInfo{
+		Connected:       m.connected,
+		AutoConnected:   m.autoConnected,
+		Host:            m.params.Host,
+		Port:            m.params.Port,
+		DB:              m.params.DB,
+		Username:        m.params.Username,
+		TLS:             m.params.TLS,
+		ServerVersion:   m.serverVersion,
+		DBSize:          m.dbSize,
+		UsedMemoryHuman: m.usedMemory,
+		Databases:       m.databases,
+	}
+}
+
+// Connect establishes a new in-memory Redis connection.
+func (m *Manager) Connect(ctx context.Context, p ConnectParams) (SessionInfo, error) {
+	p = normalizeParams(p)
+	if p.Host == "" {
+		return SessionInfo{}, &BadRequestError{Message: "host is required"}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.connectLocked(ctx, p); err != nil {
+		return SessionInfo{}, err
+	}
+	return SessionInfo{
+		Connected:       m.connected,
+		AutoConnected:   m.autoConnected,
+		Host:            m.params.Host,
+		Port:            m.params.Port,
+		DB:              m.params.DB,
+		Username:        m.params.Username,
+		TLS:             m.params.TLS,
+		ServerVersion:   m.serverVersion,
+		DBSize:          m.dbSize,
+		UsedMemoryHuman: m.usedMemory,
+		Databases:       m.databases,
+	}, nil
+}
+
+// SelectDB switches the active logical Redis database index.
+func (m *Manager) SelectDB(ctx context.Context, dbIndex int) (SessionInfo, error) {
+	if dbIndex < 0 || dbIndex > 255 {
+		return SessionInfo{}, &BadRequestError{Message: "invalid database index"}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, err := m.doLocked(ctx, true, "SELECT", strconv.Itoa(dbIndex)); err != nil {
+		return SessionInfo{}, err
+	}
+	m.params.DB = dbIndex
+	if v, err := m.doLocked(ctx, true, "DBSIZE"); err == nil && v.Kind == RESPInteger {
+		m.dbSize = v.Int
+	}
+	return SessionInfo{
+		Connected:       m.connected,
+		AutoConnected:   m.autoConnected,
+		Host:            m.params.Host,
+		Port:            m.params.Port,
+		DB:              m.params.DB,
+		Username:        m.params.Username,
+		TLS:             m.params.TLS,
+		ServerVersion:   m.serverVersion,
+		DBSize:          m.dbSize,
+		UsedMemoryHuman: m.usedMemory,
+		Databases:       m.databases,
+	}, nil
+}
+
+// Close closes the underlying Redis connection cleanly.
+func (m *Manager) Close() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.conn != nil {
+		_ = m.conn.close()
+		m.conn = nil
+	}
+	m.connected = false
+}
+
+// ScanKeys runs SCAN (never KEYS *) and pipelines TYPE + TTL for every returned key.
+func (m *Manager) ScanKeys(ctx context.Context, pattern, cursor string, count int) (KeysResponse, error) {
+	pattern = strings.TrimSpace(pattern)
+	if pattern == "" {
+		pattern = "*"
+	}
+	cursor = strings.TrimSpace(cursor)
+	if cursor == "" {
+		cursor = "0"
+	}
+	if count <= 0 {
+		count = defaultScanCount
+	}
+	if count > maxScanCount {
+		count = maxScanCount
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	scanRes, err := m.doLocked(ctx, true, "SCAN", cursor, "MATCH", pattern, "COUNT", strconv.Itoa(count))
+	if err != nil {
+		return KeysResponse{}, err
+	}
+	if scanRes.Kind != RESPArray || len(scanRes.Array) < 2 {
+		return KeysResponse{}, fmt.Errorf("unexpected SCAN response")
+	}
+
+	nextCursor := scanRes.Array[0].Str
+	rawKeys := scanRes.Array[1].Array
+	keys := make([]KeySummary, 0, len(rawKeys))
+
+	if len(rawKeys) > 0 {
+		cmds := make([][]string, 0, len(rawKeys)*2)
+		for _, k := range rawKeys {
+			cmds = append(cmds, []string{"TYPE", k.Str}, []string{"TTL", k.Str})
+		}
+		metaRes, err := m.pipelineLocked(ctx, cmds)
+		if err != nil {
+			return KeysResponse{}, err
+		}
+		for i, k := range rawKeys {
+			typ := "unknown"
+			ttl := int64(-1)
+			if i*2+1 < len(metaRes) {
+				if metaRes[i*2].Kind == RESPSimpleString || metaRes[i*2].Kind == RESPBulkString {
+					typ = metaRes[i*2].Str
+				}
+				if metaRes[i*2+1].Kind == RESPInteger {
+					ttl = metaRes[i*2+1].Int
+				}
+			}
+			if typ == "none" {
+				continue
+			}
+			keys = append(keys, KeySummary{
+				Key:  k.Str,
+				Type: typ,
+				TTL:  ttl,
+			})
+		}
+	}
+
+	dbSize := m.dbSize
+	if v, err := m.doLocked(ctx, true, "DBSIZE"); err == nil && v.Kind == RESPInteger {
+		dbSize = v.Int
+		m.dbSize = v.Int
+	}
+
+	sort.Slice(keys, func(i, j int) bool { return keys[i].Key < keys[j].Key })
+
+	return KeysResponse{
+		Cursor:  nextCursor,
+		HasMore: nextCursor != "0",
+		DB:      m.params.DB,
+		DBSize:  dbSize,
+		Keys:    keys,
+	}, nil
+}
+
+// GetKey fetches full metadata and safely capped value payload for a Redis key.
+func (m *Manager) GetKey(ctx context.Context, key string) (KeyDetailResponse, error) {
+	if key == "" {
+		return KeyDetailResponse{}, &BadRequestError{Message: "key must not be empty"}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.getKeyLocked(ctx, key)
+}
+
+func (m *Manager) getKeyLocked(ctx context.Context, key string) (KeyDetailResponse, error) {
+	metaRes, err := m.pipelineLocked(ctx, [][]string{
+		{"TYPE", key},
+		{"TTL", key},
+		{"OBJECT", "ENCODING", key},
+	})
+	if err != nil {
+		return KeyDetailResponse{}, err
+	}
+
+	keyType := "none"
+	if len(metaRes) > 0 && (metaRes[0].Kind == RESPSimpleString || metaRes[0].Kind == RESPBulkString) {
+		keyType = metaRes[0].Str
+	}
+	if keyType == "none" {
+		return KeyDetailResponse{}, ErrKeyNotFound
+	}
+
+	ttl := int64(-1)
+	if len(metaRes) > 1 && metaRes[1].Kind == RESPInteger {
+		ttl = metaRes[1].Int
+	}
+	encoding := ""
+	if len(metaRes) > 2 && (metaRes[2].Kind == RESPSimpleString || metaRes[2].Kind == RESPBulkString) {
+		encoding = metaRes[2].Str
+	}
+
+	detail := KeyDetailResponse{
+		Key:      key,
+		Type:     keyType,
+		TTL:      ttl,
+		Encoding: encoding,
+	}
+
+	switch keyType {
+	case "string":
+		v, err := m.doLocked(ctx, true, "GET", key)
+		if err != nil {
+			return KeyDetailResponse{}, err
+		}
+		if v.Kind == RESPNull {
+			return KeyDetailResponse{}, ErrKeyNotFound
+		}
+		raw := v.Str
+		detail.Size = int64(len(raw))
+		if utf8.ValidString(raw) {
+			detail.StringValue = &raw
+		} else {
+			hexPreview := hex.EncodeToString([]byte(raw))
+			detail.IsBinary = true
+			detail.StringValue = &hexPreview
+		}
+
+	case "hash":
+		entries := make([]HashEntry, 0)
+		if v, err := m.doLocked(ctx, true, "HLEN", key); err == nil && v.Kind == RESPInteger {
+			detail.Size = v.Int
+		}
+		cursor := "0"
+		for len(entries) < maxCollectionItems {
+			res, err := m.doLocked(ctx, true, "HSCAN", key, cursor, "COUNT", "200")
+			if err != nil {
+				return KeyDetailResponse{}, err
+			}
+			if res.Kind != RESPArray || len(res.Array) < 2 {
+				break
+			}
+			cursor = res.Array[0].Str
+			items := res.Array[1].Array
+			for i := 0; i+1 < len(items); i += 2 {
+				if len(entries) >= maxCollectionItems {
+					detail.Truncated = true
+					break
+				}
+				entries = append(entries, HashEntry{Field: items[i].Str, Value: items[i+1].Str})
+			}
+			if cursor == "0" || detail.Truncated {
+				break
+			}
+		}
+		if detail.Size > int64(len(entries)) {
+			detail.Truncated = true
+		}
+		sort.Slice(entries, func(i, j int) bool { return entries[i].Field < entries[j].Field })
+		detail.HashEntries = entries
+
+	case "list":
+		if v, err := m.doLocked(ctx, true, "LLEN", key); err == nil && v.Kind == RESPInteger {
+			detail.Size = v.Int
+		}
+		res, err := m.doLocked(ctx, true, "LRANGE", key, "0", strconv.Itoa(maxCollectionItems-1))
+		if err != nil {
+			return KeyDetailResponse{}, err
+		}
+		items := make([]ListEntry, 0, len(res.Array))
+		for i, el := range res.Array {
+			items = append(items, ListEntry{Index: int64(i), Value: el.Str})
+		}
+		if detail.Size > int64(len(items)) {
+			detail.Truncated = true
+		}
+		detail.ListEntries = items
+
+	case "set":
+		if v, err := m.doLocked(ctx, true, "SCARD", key); err == nil && v.Kind == RESPInteger {
+			detail.Size = v.Int
+		}
+		members := make([]string, 0)
+		cursor := "0"
+		for len(members) < maxCollectionItems {
+			res, err := m.doLocked(ctx, true, "SSCAN", key, cursor, "COUNT", "200")
+			if err != nil {
+				return KeyDetailResponse{}, err
+			}
+			if res.Kind != RESPArray || len(res.Array) < 2 {
+				break
+			}
+			cursor = res.Array[0].Str
+			for _, el := range res.Array[1].Array {
+				if len(members) >= maxCollectionItems {
+					detail.Truncated = true
+					break
+				}
+				members = append(members, el.Str)
+			}
+			if cursor == "0" || detail.Truncated {
+				break
+			}
+		}
+		if detail.Size > int64(len(members)) {
+			detail.Truncated = true
+		}
+		sort.Strings(members)
+		detail.SetMembers = members
+
+	case "zset":
+		if v, err := m.doLocked(ctx, true, "ZCARD", key); err == nil && v.Kind == RESPInteger {
+			detail.Size = v.Int
+		}
+		res, err := m.doLocked(ctx, true, "ZRANGE", key, "0", strconv.Itoa(maxCollectionItems-1), "WITHSCORES")
+		if err != nil {
+			return KeyDetailResponse{}, err
+		}
+		entries := make([]ZSetEntry, 0, len(res.Array)/2)
+		for i := 0; i+1 < len(res.Array); i += 2 {
+			entries = append(entries, ZSetEntry{Member: res.Array[i].Str, Score: res.Array[i+1].Str})
+		}
+		if detail.Size > int64(len(entries)) {
+			detail.Truncated = true
+		}
+		detail.ZSetEntries = entries
+
+	case "stream":
+		if v, err := m.doLocked(ctx, true, "XLEN", key); err == nil && v.Kind == RESPInteger {
+			detail.Size = v.Int
+		}
+		res, err := m.doLocked(ctx, true, "XREVRANGE", key, "+", "-", "COUNT", strconv.Itoa(maxStreamEntries))
+		if err != nil {
+			return KeyDetailResponse{}, err
+		}
+		entries := make([]StreamEntry, 0, len(res.Array))
+		for _, rawEntry := range res.Array {
+			if rawEntry.Kind != RESPArray || len(rawEntry.Array) < 2 {
+				continue
+			}
+			fields := make(map[string]string)
+			kvArr := rawEntry.Array[1].Array
+			for j := 0; j+1 < len(kvArr); j += 2 {
+				fields[kvArr[j].Str] = kvArr[j+1].Str
+			}
+			entries = append(entries, StreamEntry{ID: rawEntry.Array[0].Str, Fields: fields})
+		}
+		if detail.Size > int64(len(entries)) {
+			detail.Truncated = true
+		}
+		detail.StreamEntries = entries
+	}
+
+	return detail, nil
+}
+
+// MutateKey creates, updates, renames, changes TTL, or modifies collection elements.
+func (m *Manager) MutateKey(ctx context.Context, req MutateKeyRequest) (KeyDetailResponse, error) {
+	if req.Key == "" {
+		return KeyDetailResponse{}, &BadRequestError{Message: "key must not be empty"}
+	}
+	op := strings.ToLower(strings.TrimSpace(req.Op))
+	if op == "" {
+		op = "set"
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	targetKey := req.Key
+	switch op {
+	case "set":
+		keyType := strings.ToLower(strings.TrimSpace(req.Type))
+		if keyType == "" {
+			keyType = "string"
+		}
+		switch keyType {
+		case "string":
+			if req.TTL != nil && *req.TTL > 0 {
+				if _, err := m.doLocked(ctx, false, "SET", req.Key, req.Value, "EX", strconv.FormatInt(*req.TTL, 10)); err != nil {
+					return KeyDetailResponse{}, err
+				}
+			} else if req.TTL != nil && *req.TTL < 0 {
+				if _, err := m.doLocked(ctx, false, "SET", req.Key, req.Value); err != nil {
+					return KeyDetailResponse{}, err
+				}
+			} else {
+				// Preserve existing TTL when user edits value without specifying TTL.
+				if _, err := m.doLocked(ctx, false, "SET", req.Key, req.Value, "KEEPTTL"); err != nil {
+					return KeyDetailResponse{}, err
+				}
+			}
+		case "hash":
+			if len(req.HashEntries) == 0 {
+				return KeyDetailResponse{}, &BadRequestError{Message: "hashEntries must not be empty"}
+			}
+			args := []string{"HSET", req.Key}
+			for _, e := range req.HashEntries {
+				args = append(args, e.Field, e.Value)
+			}
+			if _, err := m.doLocked(ctx, false, args...); err != nil {
+				return KeyDetailResponse{}, err
+			}
+			if err := m.applyTTLLocked(ctx, req.Key, req.TTL); err != nil {
+				return KeyDetailResponse{}, err
+			}
+		case "list":
+			if len(req.ListItems) == 0 {
+				return KeyDetailResponse{}, &BadRequestError{Message: "listItems must not be empty"}
+			}
+			args := append([]string{"RPUSH", req.Key}, req.ListItems...)
+			if _, err := m.doLocked(ctx, false, args...); err != nil {
+				return KeyDetailResponse{}, err
+			}
+			if err := m.applyTTLLocked(ctx, req.Key, req.TTL); err != nil {
+				return KeyDetailResponse{}, err
+			}
+		case "set":
+			if len(req.Members) == 0 {
+				return KeyDetailResponse{}, &BadRequestError{Message: "members must not be empty"}
+			}
+			args := append([]string{"SADD", req.Key}, req.Members...)
+			if _, err := m.doLocked(ctx, false, args...); err != nil {
+				return KeyDetailResponse{}, err
+			}
+			if err := m.applyTTLLocked(ctx, req.Key, req.TTL); err != nil {
+				return KeyDetailResponse{}, err
+			}
+		case "zset":
+			if len(req.ZSetEntries) == 0 {
+				return KeyDetailResponse{}, &BadRequestError{Message: "zsetEntries must not be empty"}
+			}
+			args := []string{"ZADD", req.Key}
+			for _, e := range req.ZSetEntries {
+				score := strings.TrimSpace(e.Score)
+				if score == "" {
+					score = "0"
+				}
+				args = append(args, score, e.Member)
+			}
+			if _, err := m.doLocked(ctx, false, args...); err != nil {
+				return KeyDetailResponse{}, err
+			}
+			if err := m.applyTTLLocked(ctx, req.Key, req.TTL); err != nil {
+				return KeyDetailResponse{}, err
+			}
+		default:
+			return KeyDetailResponse{}, &BadRequestError{Message: fmt.Sprintf("unsupported key type %q", keyType)}
+		}
+
+	case "set_ttl":
+		if req.TTL == nil {
+			return KeyDetailResponse{}, &BadRequestError{Message: "ttl is required for set_ttl"}
+		}
+		if err := m.applyTTLLocked(ctx, req.Key, req.TTL); err != nil {
+			return KeyDetailResponse{}, err
+		}
+
+	case "rename":
+		newKey := strings.TrimSpace(req.NewKey)
+		if newKey == "" {
+			return KeyDetailResponse{}, &BadRequestError{Message: "newKey is required for rename"}
+		}
+		res, err := m.doLocked(ctx, false, "RENAMENX", req.Key, newKey)
+		if err != nil {
+			return KeyDetailResponse{}, err
+		}
+		if res.Kind == RESPInteger && res.Int == 0 {
+			return KeyDetailResponse{}, &RedisCommandError{Message: "target key already exists"}
+		}
+		targetKey = newKey
+
+	case "hset":
+		if req.Field == "" {
+			return KeyDetailResponse{}, &BadRequestError{Message: "field is required for hset"}
+		}
+		if _, err := m.doLocked(ctx, false, "HSET", req.Key, req.Field, req.Value); err != nil {
+			return KeyDetailResponse{}, err
+		}
+
+	case "hdel":
+		if req.Field == "" {
+			return KeyDetailResponse{}, &BadRequestError{Message: "field is required for hdel"}
+		}
+		if _, err := m.doLocked(ctx, false, "HDEL", req.Key, req.Field); err != nil {
+			return KeyDetailResponse{}, err
+		}
+
+	case "rpush":
+		if _, err := m.doLocked(ctx, false, "RPUSH", req.Key, req.Value); err != nil {
+			return KeyDetailResponse{}, err
+		}
+
+	case "lpush":
+		if _, err := m.doLocked(ctx, false, "LPUSH", req.Key, req.Value); err != nil {
+			return KeyDetailResponse{}, err
+		}
+
+	case "lset":
+		if _, err := m.doLocked(ctx, false, "LSET", req.Key, strconv.FormatInt(req.Index, 10), req.Value); err != nil {
+			return KeyDetailResponse{}, err
+		}
+
+	case "lrem_index":
+		// Safe Lua-free removal by index via unique tombstone.
+		tomb := make([]byte, 16)
+		_, _ = rand.Read(tomb)
+		marker := "__ccdb_del__" + hex.EncodeToString(tomb)
+		if _, err := m.doLocked(ctx, false, "LSET", req.Key, strconv.FormatInt(req.Index, 10), marker); err != nil {
+			return KeyDetailResponse{}, err
+		}
+		if _, err := m.doLocked(ctx, false, "LREM", req.Key, "1", marker); err != nil {
+			return KeyDetailResponse{}, err
+		}
+
+	case "sadd":
+		if _, err := m.doLocked(ctx, false, "SADD", req.Key, req.Value); err != nil {
+			return KeyDetailResponse{}, err
+		}
+
+	case "srem":
+		if _, err := m.doLocked(ctx, false, "SREM", req.Key, req.Value); err != nil {
+			return KeyDetailResponse{}, err
+		}
+
+	case "zadd":
+		score := strings.TrimSpace(req.Score)
+		if score == "" {
+			score = "0"
+		}
+		if _, err := m.doLocked(ctx, false, "ZADD", req.Key, score, req.Value); err != nil {
+			return KeyDetailResponse{}, err
+		}
+
+	case "zrem":
+		if _, err := m.doLocked(ctx, false, "ZREM", req.Key, req.Value); err != nil {
+			return KeyDetailResponse{}, err
+		}
+
+	default:
+		return KeyDetailResponse{}, &BadRequestError{Message: fmt.Sprintf("unsupported op %q", op)}
+	}
+
+	detail, err := m.getKeyLocked(ctx, targetKey)
+	if err == ErrKeyNotFound {
+		// Deleting the last item in a collection causes Redis to auto-remove the key.
+		return KeyDetailResponse{
+			Key:  targetKey,
+			Type: "none",
+			TTL:  -2,
+		}, nil
+	}
+	return detail, err
+}
+
+func (m *Manager) applyTTLLocked(ctx context.Context, key string, ttl *int64) error {
+	if ttl == nil {
+		return nil
+	}
+	if *ttl < 0 {
+		_, err := m.doLocked(ctx, false, "PERSIST", key)
+		return err
+	}
+	if *ttl == 0 {
+		return &BadRequestError{Message: "ttl must be -1 (persist) or > 0 seconds"}
+	}
+	_, err := m.doLocked(ctx, false, "EXPIRE", key, strconv.FormatInt(*ttl, 10))
+	return err
+}
+
+// DeleteKeys deletes one or more keys with DEL.
+func (m *Manager) DeleteKeys(ctx context.Context, keys []string) (int64, error) {
+	clean := make([]string, 0, len(keys))
+	for _, k := range keys {
+		if k != "" {
+			clean = append(clean, k)
+		}
+	}
+	if len(clean) == 0 {
+		return 0, &BadRequestError{Message: "at least one key is required"}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	args := append([]string{"DEL"}, clean...)
+	res, err := m.doLocked(ctx, false, args...)
+	if err != nil {
+		return 0, err
+	}
+	if v, err := m.doLocked(ctx, true, "DBSIZE"); err == nil && v.Kind == RESPInteger {
+		m.dbSize = v.Int
+	}
+	return res.Int, nil
+}
+
+// ExecuteCommand executes an arbitrary Redis command from the CLI console.
+func (m *Manager) ExecuteCommand(ctx context.Context, rawCommand string, explicitArgs []string) (CommandResponse, error) {
+	args := explicitArgs
+	if len(args) == 0 {
+		parsed, err := ParseCommandLine(rawCommand)
+		if err != nil {
+			return CommandResponse{}, &BadRequestError{Message: err.Error()}
+		}
+		args = parsed
+	}
+	if len(args) == 0 {
+		return CommandResponse{}, &BadRequestError{Message: "command must not be empty"}
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	start := time.Now()
+	val, err := m.doLocked(ctx, false, args...)
+	dur := float64(time.Since(start).Microseconds()) / 1000.0
+	if err != nil {
+		var cmdErr *RedisCommandError
+		if err != nil && fmt.Sprintf("%T", err) == "*redis.RedisCommandError" {
+			_ = cmdErr
+			return CommandResponse{
+				Args:       args,
+				ResultType: "error",
+				Result:     err.Error(),
+				Formatted:  "(error) " + err.Error(),
+				DurationMs: dur,
+			}, nil
+		}
+		return CommandResponse{}, err
+	}
+
+	if strings.EqualFold(args[0], "SELECT") && len(args) >= 2 {
+		if n, convErr := strconv.Atoi(args[1]); convErr == nil && n >= 0 {
+			m.params.DB = n
+			if v, derr := m.doLocked(ctx, true, "DBSIZE"); derr == nil && v.Kind == RESPInteger {
+				m.dbSize = v.Int
+			}
+		}
+	}
+
+	return CommandResponse{
+		Args:       args,
+		ResultType: respKindName(val.Kind),
+		Result:     respToJSONValue(val),
+		Formatted:  FormatRESP(val),
+		DurationMs: dur,
+	}, nil
+}
+
+func respKindName(k RESPKind) string {
+	switch k {
+	case RESPSimpleString:
+		return "status"
+	case RESPError:
+		return "error"
+	case RESPInteger:
+		return "integer"
+	case RESPBulkString:
+		return "string"
+	case RESPArray:
+		return "array"
+	case RESPNull:
+		return "null"
+	default:
+		return "unknown"
+	}
+}

@@ -2141,3 +2141,351 @@ textarea {
   border-top: 1px solid var(--border-subtle);
   background: var(--bg-header);
 }
+
+/* Faz 3: Redis Explorer, Viewer, CLI Console & Multi-Engine Controls */
+.rail-divider {
+  width: 18px;
+  height: 1px;
+  background: var(--border);
+  margin: 4px 0;
+  flex-shrink: 0;
+}
+
+.engine-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  margin-bottom: 14px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.engine-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+.engine-tab:hover {
+  color: var(--text-primary);
+  background: var(--bg-row-hover);
+}
+.engine-tab.active {
+  background: var(--bg-button);
+  border-color: var(--border);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.redis-search-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.redis-explorer-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+.redis-view-toggle {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.redis-view-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 10px;
+  padding: 1px 6px;
+  cursor: pointer;
+}
+.redis-view-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.redis-key-row.active {
+  background: var(--bg-selected);
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.redis-type-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  padding: 0 4px;
+  height: 15px;
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  flex-shrink: 0;
+  border: 1px solid transparent;
+}
+.redis-t-string {
+  background: var(--success-soft);
+  color: var(--type-text);
+  border-color: rgba(106, 171, 115, 0.35);
+}
+.redis-t-hash {
+  background: var(--accent-soft);
+  color: var(--type-array);
+  border-color: rgba(86, 168, 245, 0.35);
+}
+.redis-t-list {
+  background: var(--warning-soft);
+  color: var(--type-bool);
+  border-color: rgba(224, 169, 67, 0.35);
+}
+.redis-t-set {
+  background: rgba(199, 125, 187, 0.16);
+  color: var(--type-date);
+  border-color: rgba(199, 125, 187, 0.35);
+}
+.redis-t-zset {
+  background: rgba(42, 172, 184, 0.16);
+  color: var(--type-num);
+  border-color: rgba(42, 172, 184, 0.35);
+}
+.redis-t-stream {
+  background: rgba(207, 142, 109, 0.16);
+  color: var(--type-json);
+  border-color: rgba(207, 142, 109, 0.35);
+}
+.redis-t-none,
+.redis-t-unknown {
+  background: var(--bg-badge);
+  color: var(--text-muted);
+}
+
+.redis-ttl-pill {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--text-muted);
+  background: var(--bg-badge);
+  border-radius: 3px;
+  padding: 0 4px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.redis-viewer {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--bg-editor);
+  overflow: hidden;
+}
+.redis-viewer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--bg-header);
+  border-bottom: 1px solid var(--border-subtle);
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+.redis-viewer-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.redis-key-name {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 42vw;
+}
+.redis-viewer-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.redis-ttl-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.redis-viewer-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 10px;
+  overflow: hidden;
+}
+.redis-string-editor,
+.redis-collection {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.redis-subtoolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.redis-add-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.redis-table-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+}
+.redis-kv-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+.redis-kv-table th {
+  position: sticky;
+  top: 0;
+  text-align: left;
+  padding: 5px 8px;
+  background: var(--bg-header);
+  border-bottom: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+.redis-kv-table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  vertical-align: middle;
+  word-break: break-word;
+}
+.redis-kv-table tr:hover td {
+  background: var(--bg-row-hover);
+}
+
+/* Redis CLI Console */
+.redis-cli {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--bg-editor);
+  overflow: hidden;
+}
+.redis-cli-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  background: var(--bg-header);
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+.redis-cli-output {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 10px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.redis-cli-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.redis-cli-cmd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-primary);
+  font-weight: 500;
+}
+.redis-cli-prompt {
+  color: var(--execute);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.redis-cli-time {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 400;
+}
+.redis-cli-result {
+  margin: 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+.redis-cli-result.is-error {
+  border-left-color: var(--danger);
+  color: var(--danger);
+}
+.redis-cli-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+.redis-cli-input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 8px;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  outline: none;
+}
+.redis-cli-input:focus {
+  border-color: var(--border-focus);
+}

@@ -380,3 +380,33 @@ export function MoreVerticalIcon({ size = 13, ...props }: IconProps) {
     </svg>
   );
 }
+
+/* Faz 3 Redis icons */
+export function RedisLogoIcon({ size = 16, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} strokeWidth={1.2}>
+      <rect x="1.5" y="1.5" width="13" height="13" rx="3.2" fill="#dc382c" stroke="none" />
+      <polygon points="8,3.6 12.6,6 8,8.4 3.4,6" fill="#fff" stroke="none" />
+      <polyline points="3.4,8.6 8,11 12.6,8.6" stroke="#fff" strokeWidth={1.3} fill="none" />
+      <polyline points="3.4,11.1 8,13.1 12.6,11.1" stroke="#ffd2ce" strokeWidth={1.2} fill="none" />
+    </svg>
+  );
+}
+
+export function TerminalIcon({ size = 13, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <rect x="1.8" y="2.5" width="12.4" height="11" rx="1.6" />
+      <path d="m4.5 6 2.2 2-2.2 2M8 10h3.5" />
+    </svg>
+  );
+}
+
+export function ClockIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M8 4.8V8l2.2 1.6" />
+    </svg>
+  );
+}

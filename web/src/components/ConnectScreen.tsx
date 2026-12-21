@@ -1,49 +1,94 @@
 import { useState, type FormEvent } from 'react';
-import type { ConnectPayload } from '../types';
-import { DatabaseIcon } from './Icons';
+import type { ConnectPayload, EngineMode, RedisConnectPayload } from '../types';
+import { PostgresLogoIcon, RedisLogoIcon } from './Icons';
 
 interface ConnectScreenProps {
   onConnect: (payload: ConnectPayload) => Promise<void>;
+  onConnectRedis: (payload: RedisConnectPayload) => Promise<void>;
 }
 
 const SSL_MODES = ['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'] as const;
 
-export function ConnectScreen({ onConnect }: ConnectScreenProps) {
+export function ConnectScreen({ onConnect, onConnectRedis }: ConnectScreenProps) {
+  const [engine, setEngine] = useState<EngineMode>('postgres');
+
+  // PostgreSQL fields
   const [host, setHost] = useState('127.0.0.1');
   const [port, setPort] = useState('5432');
   const [user, setUser] = useState('postgres');
   const [password, setPassword] = useState('');
   const [database, setDatabase] = useState('postgres');
   const [sslMode, setSslMode] = useState('prefer');
+
+  // Redis fields
+  const [rHost, setRHost] = useState('127.0.0.1');
+  const [rPort, setRPort] = useState('6379');
+  const [rDB, setRDB] = useState('0');
+  const [rUser, setRUser] = useState('');
+  const [rPassword, setRPassword] = useState('');
+  const [rTLS, setRTLS] = useState(false);
+
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    const parsedPort = Number.parseInt(port, 10);
-    if (!host.trim()) {
-      setError('Host is required.');
-      return;
-    }
-    if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
-      setError('Port must be between 1 and 65535.');
-      return;
-    }
-    setSubmitting(true);
     setError('');
-    try {
-      await onConnect({
-        host: host.trim(),
-        port: parsedPort,
-        user: user.trim() || 'postgres',
-        password,
-        database: database.trim() || 'postgres',
-        sslMode,
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Connection failed.');
-    } finally {
-      setSubmitting(false);
+    if (engine === 'postgres') {
+      const parsedPort = Number.parseInt(port, 10);
+      if (!host.trim()) {
+        setError('Host is required.');
+        return;
+      }
+      if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+        setError('Port must be between 1 and 65535.');
+        return;
+      }
+      setSubmitting(true);
+      try {
+        await onConnect({
+          host: host.trim(),
+          port: parsedPort,
+          user: user.trim() || 'postgres',
+          password,
+          database: database.trim() || 'postgres',
+          sslMode,
+        });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Connection failed.');
+      } finally {
+        setSubmitting(false);
+      }
+    } else {
+      const parsedPort = Number.parseInt(rPort, 10);
+      const parsedDB = Number.parseInt(rDB, 10);
+      if (!rHost.trim()) {
+        setError('Redis host is required.');
+        return;
+      }
+      if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+        setError('Port must be between 1 and 65535.');
+        return;
+      }
+      if (!Number.isInteger(parsedDB) || parsedDB < 0 || parsedDB > 255) {
+        setError('DB index must be between 0 and 255.');
+        return;
+      }
+      setSubmitting(true);
+      try {
+        await onConnectRedis({
+          host: rHost.trim(),
+          port: parsedPort,
+          username: rUser.trim(),
+          password: rPassword,
+          db: parsedDB,
+          tls: rTLS,
+        });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Redis connection failed.');
+      } finally {
+        setSubmitting(false);
+      }
     }
   };
 
@@ -51,99 +96,215 @@ export function ConnectScreen({ onConnect }: ConnectScreenProps) {
     <div className="gate-screen">
       <form className="gate-card" onSubmit={handleSubmit}>
         <div className="gate-header">
-          <DatabaseIcon size={18} />
-          <h1 className="gate-title">Connect to PostgreSQL</h1>
+          {engine === 'postgres' ? <PostgresLogoIcon size={20} /> : <RedisLogoIcon size={20} />}
+          <h1 className="gate-title">
+            Connect to {engine === 'postgres' ? 'PostgreSQL' : 'Redis'}
+          </h1>
         </div>
         <p className="gate-subtitle">
           In-memory session only — connection credentials are never persisted to disk.
         </p>
 
-        <div className="form-grid">
-          <div className="form-row">
+        <div className="engine-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={engine === 'postgres'}
+            className={`engine-tab${engine === 'postgres' ? ' active' : ''}`}
+            onClick={() => {
+              setEngine('postgres');
+              setError('');
+            }}
+          >
+            <PostgresLogoIcon size={14} />
+            <span>PostgreSQL</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={engine === 'redis'}
+            className={`engine-tab${engine === 'redis' ? ' active' : ''}`}
+            onClick={() => {
+              setEngine('redis');
+              setError('');
+            }}
+          >
+            <RedisLogoIcon size={14} />
+            <span>Redis</span>
+          </button>
+        </div>
+
+        {engine === 'postgres' ? (
+          <div className="form-grid">
+            <div className="form-row">
+              <div className="form-field">
+                <label htmlFor="pg-host">Host</label>
+                <input
+                  id="pg-host"
+                  className="input"
+                  type="text"
+                  value={host}
+                  onChange={(e) => setHost(e.target.value)}
+                  autoFocus
+                  autoComplete="off"
+                />
+              </div>
+              <div className="form-field">
+                <label htmlFor="pg-port">Port</label>
+                <input
+                  id="pg-port"
+                  className="input"
+                  type="number"
+                  min={1}
+                  max={65535}
+                  value={port}
+                  onChange={(e) => setPort(e.target.value)}
+                />
+              </div>
+            </div>
+
             <div className="form-field">
-              <label htmlFor="pg-host">Host</label>
+              <label htmlFor="pg-db">Database</label>
               <input
-                id="pg-host"
+                id="pg-db"
                 className="input"
                 type="text"
-                value={host}
-                onChange={(e) => setHost(e.target.value)}
-                autoFocus
+                value={database}
+                onChange={(e) => setDatabase(e.target.value)}
                 autoComplete="off"
               />
             </div>
+
             <div className="form-field">
-              <label htmlFor="pg-port">Port</label>
+              <label htmlFor="pg-user">User</label>
               <input
-                id="pg-port"
+                id="pg-user"
                 className="input"
-                type="number"
-                min={1}
-                max={65535}
-                value={port}
-                onChange={(e) => setPort(e.target.value)}
+                type="text"
+                value={user}
+                onChange={(e) => setUser(e.target.value)}
+                autoComplete="off"
               />
             </div>
+
+            <div className="form-field">
+              <label htmlFor="pg-password">Password</label>
+              <input
+                id="pg-password"
+                className="input"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="off"
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="pg-ssl">SSL Mode</label>
+              <select
+                id="pg-ssl"
+                className="input"
+                value={sslMode}
+                onChange={(e) => setSslMode(e.target.value)}
+              >
+                {SSL_MODES.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {error && <div className="form-error">{error}</div>}
+
+            <button className="btn btn-primary" style={{ height: 32 }} type="submit" disabled={submitting}>
+              {submitting ? 'Connecting…' : 'Connect'}
+            </button>
           </div>
+        ) : (
+          <div className="form-grid">
+            <div className="form-row">
+              <div className="form-field">
+                <label htmlFor="redis-host">Host</label>
+                <input
+                  id="redis-host"
+                  className="input"
+                  type="text"
+                  value={rHost}
+                  onChange={(e) => setRHost(e.target.value)}
+                  autoFocus
+                  autoComplete="off"
+                />
+              </div>
+              <div className="form-field">
+                <label htmlFor="redis-port">Port</label>
+                <input
+                  id="redis-port"
+                  className="input"
+                  type="number"
+                  min={1}
+                  max={65535}
+                  value={rPort}
+                  onChange={(e) => setRPort(e.target.value)}
+                />
+              </div>
+            </div>
 
-          <div className="form-field">
-            <label htmlFor="pg-db">Database</label>
-            <input
-              id="pg-db"
-              className="input"
-              type="text"
-              value={database}
-              onChange={(e) => setDatabase(e.target.value)}
-              autoComplete="off"
-            />
+            <div className="form-row">
+              <div className="form-field">
+                <label htmlFor="redis-user">Username (ACL optional)</label>
+                <input
+                  id="redis-user"
+                  className="input"
+                  type="text"
+                  value={rUser}
+                  onChange={(e) => setRUser(e.target.value)}
+                  placeholder="default"
+                  autoComplete="off"
+                />
+              </div>
+              <div className="form-field">
+                <label htmlFor="redis-db">DB</label>
+                <input
+                  id="redis-db"
+                  className="input"
+                  type="number"
+                  min={0}
+                  max={255}
+                  value={rDB}
+                  onChange={(e) => setRDB(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="redis-password">Password</label>
+              <input
+                id="redis-password"
+                className="input"
+                type="password"
+                value={rPassword}
+                onChange={(e) => setRPassword(e.target.value)}
+                autoComplete="off"
+              />
+            </div>
+
+            <label className="system-toggle">
+              <input
+                type="checkbox"
+                checked={rTLS}
+                onChange={(e) => setRTLS(e.target.checked)}
+              />
+              <span>Use TLS</span>
+            </label>
+
+            {error && <div className="form-error">{error}</div>}
+
+            <button className="btn btn-primary" style={{ height: 32 }} type="submit" disabled={submitting}>
+              {submitting ? 'Connecting…' : 'Connect to Redis'}
+            </button>
           </div>
-
-          <div className="form-field">
-            <label htmlFor="pg-user">User</label>
-            <input
-              id="pg-user"
-              className="input"
-              type="text"
-              value={user}
-              onChange={(e) => setUser(e.target.value)}
-              autoComplete="off"
-            />
-          </div>
-
-          <div className="form-field">
-            <label htmlFor="pg-password">Password</label>
-            <input
-              id="pg-password"
-              className="input"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete="off"
-            />
-          </div>
-
-          <div className="form-field">
-            <label htmlFor="pg-ssl">SSL Mode</label>
-            <select
-              id="pg-ssl"
-              className="input"
-              value={sslMode}
-              onChange={(e) => setSslMode(e.target.value)}
-            >
-              {SSL_MODES.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {error && <div className="form-error">{error}</div>}
-
-          <button className="btn btn-primary" style={{ height: 32 }} type="submit" disabled={submitting}>
-            {submitting ? 'Connecting…' : 'Connect'}
-          </button>
-        </div>
+        )}
       </form>
     </div>
   );

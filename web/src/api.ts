@@ -6,6 +6,12 @@ import type {
   MutateRequest,
   MutateResponse,
   QueryResponse,
+  RedisCommandResponse,
+  RedisConnectPayload,
+  RedisKeyDetail,
+  RedisKeysResponse,
+  RedisMutateKeyPayload,
+  RedisSessionResponse,
   SchemaResponse,
   SessionResponse,
 } from './types';
@@ -195,4 +201,58 @@ export function generateQueryId(): string {
 /** Safely double-quotes a PostgreSQL identifier, escaping embedded quotes. */
 export function quoteIdent(ident: string): string {
   return `"${ident.replace(/"/g, '""')}"`;
+}
+
+/* Faz 3: Redis API helpers (strictly relative ./api/... paths, cookie-less X-Auth-Token) */
+export function fetchRedisSession(): Promise<RedisSessionResponse> {
+  return apiFetch<RedisSessionResponse>('./api/redis/session');
+}
+
+export function connectRedisSession(payload: RedisConnectPayload): Promise<RedisSessionResponse> {
+  return apiFetch<RedisSessionResponse>('./api/redis/session/connect', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function selectRedisDB(db: number): Promise<RedisSessionResponse> {
+  return apiFetch<RedisSessionResponse>('./api/redis/db', {
+    method: 'POST',
+    body: JSON.stringify({ db }),
+  });
+}
+
+export function scanRedisKeys(
+  pattern = '*',
+  cursor = '0',
+  count = 200,
+): Promise<RedisKeysResponse> {
+  const qs = new URLSearchParams({ pattern: pattern || '*', cursor: cursor || '0', count: String(count) });
+  return apiFetch<RedisKeysResponse>(`./api/redis/keys?${qs.toString()}`);
+}
+
+export function fetchRedisKey(key: string): Promise<RedisKeyDetail> {
+  const qs = new URLSearchParams({ key });
+  return apiFetch<RedisKeyDetail>(`./api/redis/key?${qs.toString()}`);
+}
+
+export function mutateRedisKey(payload: RedisMutateKeyPayload): Promise<RedisKeyDetail> {
+  return apiFetch<RedisKeyDetail>('./api/redis/key', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteRedisKey(key: string): Promise<{ deleted: number }> {
+  const qs = new URLSearchParams({ key });
+  return apiFetch<{ deleted: number }>(`./api/redis/key?${qs.toString()}`, {
+    method: 'DELETE',
+  });
+}
+
+export function executeRedisCommand(command: string): Promise<RedisCommandResponse> {
+  return apiFetch<RedisCommandResponse>('./api/redis/command', {
+    method: 'POST',
+    body: JSON.stringify({ command }),
+  });
 }

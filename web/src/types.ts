@@ -1,4 +1,5 @@
 export type ThemeMode = 'dark' | 'light';
+export type EngineMode = 'postgres' | 'redis';
 
 export interface ApiErrorInfo {
   code: string;
@@ -13,6 +14,8 @@ export interface HealthResponse {
   status: string;
   dbConnected: boolean;
   autoConnected: boolean;
+  redisConnected?: boolean;
+  redisAutoConnected?: boolean;
   authRequired: boolean;
   defaultTheme: ThemeMode;
 }
@@ -182,4 +185,117 @@ export interface ConsoleTab {
   applying: boolean;
   mutateError: ApiErrorInfo | null;
   applyNotice: string | null;
+}
+
+/* Faz 3: Redis types */
+export type RedisKeyType = 'string' | 'hash' | 'list' | 'set' | 'zset' | 'stream' | 'none' | 'unknown';
+
+export interface RedisSessionResponse {
+  connected: boolean;
+  autoConnected: boolean;
+  host: string;
+  port: number;
+  db: number;
+  username: string;
+  tls: boolean;
+  serverVersion: string;
+  dbSize: number;
+  usedMemoryHuman: string;
+  databases: number;
+}
+
+export interface RedisConnectPayload {
+  host: string;
+  port: number;
+  username: string;
+  password: string;
+  db: number;
+  tls: boolean;
+}
+
+export interface RedisKeySummary {
+  key: string;
+  type: RedisKeyType;
+  ttl: number;
+}
+
+export interface RedisKeysResponse {
+  cursor: string;
+  hasMore: boolean;
+  db: number;
+  dbSize: number;
+  keys: RedisKeySummary[];
+}
+
+export interface RedisHashEntry {
+  field: string;
+  value: string;
+}
+
+export interface RedisListEntry {
+  index: number;
+  value: string;
+}
+
+export interface RedisZSetEntry {
+  member: string;
+  score: string;
+}
+
+export interface RedisStreamEntry {
+  id: string;
+  fields: Record<string, string>;
+}
+
+export interface RedisKeyDetail {
+  key: string;
+  type: RedisKeyType;
+  ttl: number;
+  encoding: string;
+  size: number;
+  truncated: boolean;
+  stringValue?: string;
+  isBinary?: boolean;
+  hashEntries?: RedisHashEntry[];
+  listEntries?: RedisListEntry[];
+  setMembers?: string[];
+  zsetEntries?: RedisZSetEntry[];
+  streamEntries?: RedisStreamEntry[];
+}
+
+export interface RedisMutateKeyPayload {
+  key: string;
+  type?: string;
+  ttl?: number;
+  op:
+    | 'set'
+    | 'set_ttl'
+    | 'rename'
+    | 'hset'
+    | 'hdel'
+    | 'rpush'
+    | 'lpush'
+    | 'lset'
+    | 'lrem_index'
+    | 'sadd'
+    | 'srem'
+    | 'zadd'
+    | 'zrem';
+  value?: string;
+  field?: string;
+  newKey?: string;
+  index?: number;
+  score?: string;
+  members?: string[];
+  hashEntries?: RedisHashEntry[];
+  zsetEntries?: RedisZSetEntry[];
+  listItems?: string[];
+}
+
+export interface RedisCommandResponse {
+  args: string[];
+  resultType: string;
+  result: unknown;
+  formatted: string;
+  durationMs: number;
 }

@@ -17,8 +17,14 @@ Bu doküman, `FROM scratch` tabanlı, tek binary çalışan, DataGrip benzeri ID
 - Primary Key tabanlı atomik transaction ile görsel/inline CRUD: `POST /api/data/mutate` (`DELETE` → `UPDATE` → `INSERT`, `ROW_CONFLICT` koruması, `DEFAULT` değer desteği, SQL önizleme).
 - Akışlı (streaming) CSV ve JSON dışa aktarma: `POST /api/export` (`csv` / `json`, `100000` satıra kadar) + mevcut grid anlık indirme.
 
-**Kapsam Dışı (Bu fazda yapılmayacak):**
-- Redis veya diğer veritabanı motorları (Faz 3). `internal/redis` gibi yer tutucu paketler bırakılmaz.
+**Faz 3 (Redis) Dahil:**
+- `ENV` (`REDIS_HOST` vb.) ile otomatik veya bellek-içi manuel Redis bağlantısı (`internal/redis`, sıfır harici Go bağımlılığı — saf Go RESP2 TCP/TLS istemcisi).
+- `SCAN` tabanlı (asla `KEYS *` kullanmayan) `:` ayırıcılı hiyerarşik anahtar ağacı ve düz liste görünümü, pattern filtresi ve veritabanı (`db0..db15`) seçici.
+- Veri tiplerine özel görüntüleme ve düzenleme: `STRING` (JSON otomatik tanıma + Format/Minify), `HASH`, `LIST`, `SET`, `ZSET` ve `STREAM` (salt-okunur); TTL ayarlama / `PERSIST`, yeniden adlandırma ve silme.
+- Etkileşimli Redis CLI konsolu (`POST /api/redis/command`, komut geçmişi, `redis-cli` biçimli çıktı).
+- Çoklu motor yan çubuk geçişi (**PostgreSQL** ↔ **Redis**) ve tek `< 20 MB` `FROM scratch` imaj.
+
+**Kapsam Dışı:**
 - Kullanıcı yönetimi veya kalıcı bağlantı kaydetme (diske hiçbir bağlantı bilgisi yazılmaz).
 
 ---
@@ -62,6 +68,12 @@ ccdb/
 | `PORT` | `8080` | HTTP dinleme portu. `LISTEN_ADDR` tanımlıysa önceliklidir (varsayılan `:8080`). |
 | `AUTH_TOKEN` | `""` | Boşsa kimlik doğrulama kapalıdır. Tanımlıysa `/api/health` ve statik UI dosyaları (`/`, `/assets/*`) hariç tüm `/api/*` uç noktaları doğrulama zorunlu tutar. |
 | `DEFAULT_THEME` | `dark` | `dark` veya `light`. İstemcide `?theme=dark|light` URL query parametresi varsa `DEFAULT_THEME` değerini ezer. |
+| `REDIS_HOST` | `""` | Boş değilse uygulama başlangıçta Redis'e otomatik bağlanmayı dener (`redisAutoConnected: true`). |
+| `REDIS_PORT` | `6379` | Redis port numarası (`1–65535`). |
+| `REDIS_USERNAME` | `""` | Redis 6+ ACL kullanıcı adı (opsiyonel). |
+| `REDIS_PASSWORD` | `""` | Redis parolası (opsiyonel). |
+| `REDIS_DB` | `0` | Başlangıç Redis mantıksal veritabanı indeksi. |
+| `REDIS_TLS` | `false` | `true` / `1` ise TLS bağlantısı kullanılır. |
 
 ### `AUTH_TOKEN` Kuralları (Cookie'siz)
 - **`Set-Cookie` / `document.cookie` / `localStorage` / `sessionStorage` kesinlikle kullanılmaz.**
@@ -128,6 +140,8 @@ Tüm API yanıtları `Content-Type: application/json; charset=utf-8` döner.
   "status": "ok",
   "dbConnected": true,
   "autoConnected": true,
+  "redisConnected": true,
+  "redisAutoConnected": true,
   "authRequired": false,
   "defaultTheme": "dark"
 }
@@ -394,6 +408,20 @@ Tüm API yanıtları `Content-Type: application/json; charset=utf-8` döner.
 
 ---
 
+### 5.8 Faz 3 — Redis API Uç Noktaları (`/api/redis/*`)
+Tüm `/api/redis/*` uç noktaları `AUTH_TOKEN` doğrulaması ve subpath (`/explorer/<id>/api/redis/...`) kurallarına tabidir.
+- `GET /api/redis/session` — Mevcut Redis bağlantı durumu, sürüm, `dbSize`, `usedMemoryHuman`, `databases`.
+- `POST /api/redis/session/connect` — Bellek-içi Redis bağlantısı (`host`, `port`, `username`, `password`, `db`, `tls`).
+- `POST /api/redis/db` — Aktif Redis DB değiştirme (`{ "db": 1 }`).
+- `GET /api/redis/keys?pattern=*&cursor=0&count=200` — `SCAN` + pipeline `TYPE`/`TTL` (asla `KEYS *` değil).
+- `GET /api/redis/key?key=...` — Tipine göre anahtar detayı (`string`, `hash`, `list`, `set`, `zset`, `stream`).
+- `PUT /api/redis/key` — Anahtar oluşturma/güncelleme, TTL (`set_ttl`), yeniden adlandırma (`rename`) ve koleksiyon mutasyonları (`hset`, `hdel`, `rpush`, `lpush`, `lset`, `lrem_index`, `sadd`, `srem`, `zadd`, `zrem`).
+- `DELETE /api/redis/key` — Tek veya çoklu anahtar silme (`?key=...` veya JSON gövdede `{ "keys": [...] }`).
+- `POST /api/redis/command` — Ham Redis komutu çalıştırma (`{ "command": "PING" }` veya `{ "args": ["GET", "foo"] }`).
+- Hata kodları: `NOT_CONNECTED` (`503`), `KEY_NOT_FOUND` (`404`), `BAD_REQUEST` (`400`), `REDIS_ERROR` (`400`).
+
+---
+
 ## 6. PostgreSQL Tip Dönüşüm Kuralları (Kayıpsız & Bozulmasız)
 
 Backend, her hücreyi `rows.RawValues()[i]` ve sütunun `pg_type` bilgisi (`OID`, `typname`, `typcategory`, `typelem`) üzerinden dönüştürür:
@@ -433,6 +461,11 @@ Backend, her hücreyi `rows.RawValues()[i]` ve sütunun `pg_type` bilgisi (`OID`
   - **Veritabanı Gezgini:** Dikey ağaç kılavuz çizgileri, veri tipine duyarlı renkli kolon ikonları (`PK`, `#`, `T`, `{}`, `[]`, tarih/saat, `bool`, `01`, `uuid`), hover mikro aksiyonu ve ekran sınırına duyarlı sağ tık bağlam menüsü (`Open Data`, `SELECT columns`, `INSERT template`, `Copy Quoted Name`).
   - **SQL Konsolu:** Tablo vs konsol sekme ikonları, orta tıkla sekme kapatma, DataGrip imzalı yeşil `Execute` düğmesi, güvenli hafif `Format SQL` (literal/yorum/`$$` bloklarını bozmadan) ve CodeMirror 6 imleç/seçim bildirimi.
   - **Data Editor Grid & Sağ `Value Editor`:** Sürüklenebilir sütun boyutlandırma, başlığa tıklayınca sıralama (`ASC`/`DESC`), anlık `Filter rows...` araması (`row.index` orijinal satır eşlemesiyle güvenli CRUD), crosshair satır/sütun vurgusu, klavye ok tuşlarıyla gezinme, **doğrudan `<td>` hücre-içi düzenleme** (`Tab`/`Shift+Tab`, `Enter`, `Escape`, `Space`, sağ-üst kehribar dirty üçgeni) ve sağ kenarda açılıp kapanabilen **`Value Editor`** (`Format JSON` / `Minify`, `Apply Cell`, `Set NULL`, `Set DEFAULT`).
+- **Faz 3 Redis IDE Kabul Kriterleri:**
+  - `ConnectScreen` üzerinde **PostgreSQL | Redis** motor sekmeleri; her iki motor bağlıysa sol dikey rayda motor geçiş düğmeleri.
+  - Redis anahtar gezgini: `db0..dbN` seçici, pattern filtresi (`*`, `user:*`), `:` ayırıcılı ağaç / düz görünüm geçişi, tip rozetleri (`STR`, `HASH`, `LIST`, `SET`, `ZSET`, `STRM`), TTL rozeti, `Load More` (`SCAN` cursor) ve sağ tık bağlam menüsü.
+  - Tip duyarlı görüntüleyici/editör (`string` JSON formatlama, `hash`/`list`/`set`/`zset` satır ekle/düzenle/sil, `stream` okuma), satır içi TTL düzenleme ve `+ New Key` modalı.
+  - Alt panelde komut geçmişli (`ArrowUp`/`ArrowDown`) etkileşimli Redis CLI konsolu.
 
 ---
 

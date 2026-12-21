@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"ccdb/internal/db"
+	"ccdb/internal/redis"
 )
 
 const (
@@ -33,16 +34,32 @@ type DB interface {
 	ExportQuery(ctx context.Context, w io.Writer, req db.ExportRequest, setHeaders func(filename, contentType string)) error
 }
 
+// RedisDB defines the Redis operations used by the HTTP API handlers.
+type RedisDB interface {
+	IsConnected() bool
+	IsAutoConnected() bool
+	SessionInfo() redis.SessionInfo
+	Connect(ctx context.Context, params redis.ConnectParams) (redis.SessionInfo, error)
+	SelectDB(ctx context.Context, dbIndex int) (redis.SessionInfo, error)
+	ScanKeys(ctx context.Context, pattern, cursor string, count int) (redis.KeysResponse, error)
+	GetKey(ctx context.Context, key string) (redis.KeyDetailResponse, error)
+	MutateKey(ctx context.Context, req redis.MutateKeyRequest) (redis.KeyDetailResponse, error)
+	DeleteKeys(ctx context.Context, keys []string) (int64, error)
+	ExecuteCommand(ctx context.Context, rawCommand string, explicitArgs []string) (redis.CommandResponse, error)
+}
+
 // Config configures the HTTP API server.
 type Config struct {
 	AuthToken    string
 	DefaultTheme string
 	DistFS       fs.FS
+	Redis        RedisDB
 }
 
 // Server serves the ccdb JSON API and embedded SPA assets.
 type Server struct {
 	db           DB
+	redis        RedisDB
 	authToken    string
 	defaultTheme string
 	distFS       fs.FS
@@ -81,6 +98,7 @@ func NewServer(database DB, cfg Config) (*Server, error) {
 	}
 	return &Server{
 		db:           database,
+		redis:        cfg.Redis,
 		authToken:    cfg.AuthToken,
 		defaultTheme: theme,
 		distFS:       dist,
@@ -174,6 +192,47 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, apiPath string
 			return
 		}
 		s.handleExport(w, r)
+	case "/api/redis/session":
+		if r.Method != http.MethodGet {
+			writeMethodNotAllowed(w)
+			return
+		}
+		s.handleRedisSession(w, r)
+	case "/api/redis/session/connect":
+		if r.Method != http.MethodPost {
+			writeMethodNotAllowed(w)
+			return
+		}
+		s.handleRedisConnect(w, r)
+	case "/api/redis/db":
+		if r.Method != http.MethodPost {
+			writeMethodNotAllowed(w)
+			return
+		}
+		s.handleRedisSelectDB(w, r)
+	case "/api/redis/keys":
+		if r.Method != http.MethodGet {
+			writeMethodNotAllowed(w)
+			return
+		}
+		s.handleRedisKeys(w, r)
+	case "/api/redis/key":
+		switch r.Method {
+		case http.MethodGet:
+			s.handleRedisGetKey(w, r)
+		case http.MethodPut, http.MethodPost:
+			s.handleRedisMutateKey(w, r)
+		case http.MethodDelete:
+			s.handleRedisDeleteKeys(w, r)
+		default:
+			writeMethodNotAllowed(w)
+		}
+	case "/api/redis/command":
+		if r.Method != http.MethodPost {
+			writeMethodNotAllowed(w)
+			return
+		}
+		s.handleRedisCommand(w, r)
 	default:
 		if queryID, ok := matchCancelPath(apiPath); ok {
 			if r.Method != http.MethodPost {

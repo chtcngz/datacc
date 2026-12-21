@@ -17,13 +17,15 @@ import (
 
 	"ccdb/internal/api"
 	"ccdb/internal/db"
+	"ccdb/internal/redis"
 )
 
 type appConfig struct {
-	pg          db.ConnectParams
-	listenAddr  string
-	port        string
-	authToken   string
+	pg           db.ConnectParams
+	redis        redis.ConnectParams
+	listenAddr   string
+	port         string
+	authToken    string
 	defaultTheme string
 }
 
@@ -39,13 +41,16 @@ func main() {
 
 	rootCtx := context.Background()
 	dbMgr := db.NewManager(rootCtx, cfg.pg)
+	redisMgr := redis.NewManager(rootCtx, cfg.redis)
 
 	apiSrv, err := api.NewServer(dbMgr, api.Config{
 		AuthToken:    cfg.authToken,
 		DefaultTheme: cfg.defaultTheme,
+		Redis:        redisMgr,
 	})
 	if err != nil {
 		dbMgr.Close()
+		redisMgr.Close()
 		log.Fatalf("server: failed to initialize API server: %v", err)
 	}
 
@@ -61,8 +66,8 @@ func main() {
 
 	errCh := make(chan error, 1)
 	go func() {
-		log.Printf("server: listening on %s (authRequired=%t, autoConnected=%t, defaultTheme=%s)",
-			cfg.listenAddr, cfg.authToken != "", dbMgr.IsAutoConnected(), normalizeTheme(cfg.defaultTheme))
+		log.Printf("server: listening on %s (authRequired=%t, pgAuto=%t, redisAuto=%t, defaultTheme=%s)",
+			cfg.listenAddr, cfg.authToken != "", dbMgr.IsAutoConnected(), redisMgr.IsAutoConnected(), normalizeTheme(cfg.defaultTheme))
 		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
@@ -72,6 +77,7 @@ func main() {
 	select {
 	case err := <-errCh:
 		dbMgr.Close()
+		redisMgr.Close()
 		if err != nil {
 			log.Fatalf("server: listen failed: %v", err)
 		}
@@ -90,8 +96,9 @@ func main() {
 		log.Printf("server: HTTP shutdown warning: %v", err)
 	}
 
-	// 3. Close database pool connections.
+	// 3. Close database & Redis connections.
 	dbMgr.Close()
+	redisMgr.Close()
 
 	// 4. Clean exit log.
 	log.Printf("server: shutdown complete")
@@ -135,6 +142,23 @@ func loadConfig() appConfig {
 		}
 	}
 
+	redisPort := 6379
+	if raw := strings.TrimSpace(os.Getenv("REDIS_PORT")); raw != "" {
+		if p, err := strconv.Atoi(raw); err == nil && p >= 1 && p <= 65535 {
+			redisPort = p
+		} else {
+			log.Printf("config: invalid REDIS_PORT %q, falling back to 6379", raw)
+		}
+	}
+	redisDB := 0
+	if raw := strings.TrimSpace(os.Getenv("REDIS_DB")); raw != "" {
+		if d, err := strconv.Atoi(raw); err == nil && d >= 0 && d <= 255 {
+			redisDB = d
+		}
+	}
+	redisTLSRaw := strings.ToLower(strings.TrimSpace(os.Getenv("REDIS_TLS")))
+	redisTLS := redisTLSRaw == "true" || redisTLSRaw == "1"
+
 	return appConfig{
 		pg: db.ConnectParams{
 			Host:     strings.TrimSpace(os.Getenv("PG_HOST")),
@@ -143,6 +167,14 @@ func loadConfig() appConfig {
 			Password: os.Getenv("PG_PASSWORD"),
 			Database: envOrDefault("PG_DATABASE", "postgres"),
 			SSLMode:  envOrDefault("PG_SSLMODE", "prefer"),
+		},
+		redis: redis.ConnectParams{
+			Host:     strings.TrimSpace(os.Getenv("REDIS_HOST")),
+			Port:     redisPort,
+			Username: strings.TrimSpace(os.Getenv("REDIS_USERNAME")),
+			Password: os.Getenv("REDIS_PASSWORD"),
+			DB:       redisDB,
+			TLS:      redisTLS,
 		},
 		listenAddr:   listenAddr,
 		port:         port,

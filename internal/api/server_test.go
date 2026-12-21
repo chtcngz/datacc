@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"ccdb/internal/db"
+	"ccdb/internal/redis"
 )
 
 type fakeDB struct {
@@ -505,5 +506,126 @@ func TestExportEndpoint(t *testing.T) {
 	var errResp ErrorResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil || errResp.Error.Code != "SQL_ERROR" {
 		t.Fatalf("unexpected export SQL error payload: %s", rec.Body.String())
+	}
+}
+
+type fakeRedis struct {
+	connected     bool
+	autoConnected bool
+	session       redis.SessionInfo
+	keysResp      redis.KeysResponse
+	keyDetail     redis.KeyDetailResponse
+	keyErr        error
+	cmdResp       redis.CommandResponse
+}
+
+func (f *fakeRedis) IsConnected() bool            { return f.connected }
+func (f *fakeRedis) IsAutoConnected() bool        { return f.autoConnected }
+func (f *fakeRedis) SessionInfo() redis.SessionInfo { return f.session }
+func (f *fakeRedis) Connect(_ context.Context, p redis.ConnectParams) (redis.SessionInfo, error) {
+	f.connected = true
+	f.session = redis.SessionInfo{Connected: true, Host: p.Host, Port: p.Port, DB: p.DB, Databases: 16}
+	return f.session, nil
+}
+func (f *fakeRedis) SelectDB(_ context.Context, dbIdx int) (redis.SessionInfo, error) {
+	f.session.DB = dbIdx
+	return f.session, nil
+}
+func (f *fakeRedis) ScanKeys(_ context.Context, _, _ string, _ int) (redis.KeysResponse, error) {
+	return f.keysResp, nil
+}
+func (f *fakeRedis) GetKey(_ context.Context, _ string) (redis.KeyDetailResponse, error) {
+	if f.keyErr != nil {
+		return redis.KeyDetailResponse{}, f.keyErr
+	}
+	return f.keyDetail, nil
+}
+func (f *fakeRedis) MutateKey(_ context.Context, req redis.MutateKeyRequest) (redis.KeyDetailResponse, error) {
+	return redis.KeyDetailResponse{Key: req.Key, Type: req.Type, TTL: -1}, nil
+}
+func (f *fakeRedis) DeleteKeys(_ context.Context, keys []string) (int64, error) {
+	return int64(len(keys)), nil
+}
+func (f *fakeRedis) ExecuteCommand(_ context.Context, _ string, _ []string) (redis.CommandResponse, error) {
+	return f.cmdResp, nil
+}
+
+func TestRedisEndpointsAndSubpathAuth(t *testing.T) {
+	val := "hello"
+	fr := &fakeRedis{
+		connected:     true,
+		autoConnected: true,
+		session:       redis.SessionInfo{Connected: true, AutoConnected: true, Host: "redis", Port: 6379, DB: 0, Databases: 16},
+		keysResp:      redis.KeysResponse{Cursor: "0", HasMore: false, Keys: []redis.KeySummary{{Key: "app:k", Type: "string", TTL: -1}}},
+		keyDetail:     redis.KeyDetailResponse{Key: "app:k", Type: "string", TTL: -1, StringValue: &val},
+		cmdResp:       redis.CommandResponse{Args: []string{"PING"}, ResultType: "status", Result: "PONG", Formatted: "PONG"},
+	}
+	dist := fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<html></html>")}}
+	srv, err := NewServer(&fakeDB{}, Config{AuthToken: "sec", DistFS: dist, Redis: fr})
+	if err != nil {
+		t.Fatalf("NewServer failed: %v", err)
+	}
+
+	// Health exposes redisConnected & redisAutoConnected
+	req := httptest.NewRequest(http.MethodGet, "/explorer/r1/api/health", nil)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	var h healthResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &h); err != nil || !h.RedisConnected || !h.RedisAutoConnected {
+		t.Fatalf("unexpected health: %s", rec.Body.String())
+	}
+
+	// Unauthorized without token
+	req = httptest.NewRequest(http.MethodGet, "/api/redis/keys", nil)
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d", rec.Code)
+	}
+
+	// Authorized keys on subpath
+	req = httptest.NewRequest(http.MethodGet, "/explorer/r1/api/redis/keys?pattern=*", nil)
+	req.Header.Set("X-Auth-Token", "sec")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "app:k") {
+		t.Fatalf("unexpected keys resp: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Missing key -> 404 KEY_NOT_FOUND
+	fr.keyErr = redis.ErrKeyNotFound
+	req = httptest.NewRequest(http.MethodGet, "/api/redis/key?key=missing", nil)
+	req.Header.Set("X-Auth-Token", "sec")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "KEY_NOT_FOUND") {
+		t.Fatalf("expected 404 KEY_NOT_FOUND, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// PUT /api/redis/key
+	req = httptest.NewRequest(http.MethodPut, "/explorer/r1/api/redis/key", bytes.NewBufferString(`{"key":"app:k","type":"string","op":"set","value":"v2"}`))
+	req.Header.Set("X-Auth-Token", "sec")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("put key failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// DELETE /api/redis/key
+	req = httptest.NewRequest(http.MethodDelete, "/api/redis/key?key=app:k", nil)
+	req.Header.Set("X-Auth-Token", "sec")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"deleted":1`) {
+		t.Fatalf("delete key failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// POST /api/redis/command
+	req = httptest.NewRequest(http.MethodPost, "/explorer/r1/api/redis/command", bytes.NewBufferString(`{"command":"PING"}`))
+	req.Header.Set("X-Auth-Token", "sec")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"PONG"`) {
+		t.Fatalf("command failed: %d %s", rec.Code, rec.Body.String())
 	}
 }
