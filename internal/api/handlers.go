@@ -92,6 +92,29 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.toSessionResponse(info))
 }
 
+func (s *Server) handleTestConnection(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
+	var req db.ConnectParams
+	dec := json.NewDecoder(r.Body)
+	if err := dec.Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, ErrorDetail{
+			Code:    "BAD_REQUEST",
+			Message: "invalid request body",
+		})
+		return
+	}
+
+	res, err := s.db.TestConnection(r.Context(), req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, ErrorDetail{
+			Code:    "BAD_REQUEST",
+			Message: err.Error(),
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
 func (s *Server) handleSchema(w http.ResponseWriter, r *http.Request) {
 	rawInclude := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("includeSystem")))
 	includeSystem := rawInclude == "true" || rawInclude == "1"

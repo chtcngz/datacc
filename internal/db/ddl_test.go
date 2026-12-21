@@ -7,27 +7,32 @@ import (
 
 func TestFormatTableDDL(t *testing.T) {
 	cols := []DDLColumn{
-		{Name: "id", Type: "uuid", NotNull: true, Default: "gen_random_uuid()"},
+		{Name: "id", Type: "integer", NotNull: true, Default: "nextval('customers_id_seq'::regclass)"},
 		{Name: "email", Type: "text", NotNull: true},
+		{Name: "is_premium", Type: "boolean", NotNull: true, Default: "false"},
 		{Name: "bio", Type: "text"},
 	}
 	cons := []DDLConstraint{
-		{Name: "users_pkey", Def: "PRIMARY KEY (id)"},
-		{Name: "users_email_key", Def: "UNIQUE (email)"},
+		{Name: "customers_pkey", Def: "PRIMARY KEY (id)"},
+		{Name: "customers_email_key", Def: "UNIQUE (email)"},
+		{Name: "customers_org_fk", Def: "FOREIGN KEY (org_id) REFERENCES orgs(id)"},
 	}
 	idxs := []string{
-		`CREATE INDEX idx_users_bio ON public.users USING btree (bio)`,
+		`CREATE INDEX idx_customers_bio ON public.customers USING btree (bio)`,
 	}
 
-	got := FormatTableDDL("public", "users", "table", cols, cons, idxs)
+	got := FormatTableDDL("public", "customers", "table", "demo", cols, cons, idxs)
 	wantParts := []string{
-		`CREATE TABLE "public"."users" (`,
-		`"id" uuid DEFAULT gen_random_uuid() NOT NULL`,
-		`"email" text NOT NULL`,
-		`"bio" text`,
-		`CONSTRAINT "users_pkey" PRIMARY KEY (id)`,
-		`CONSTRAINT "users_email_key" UNIQUE (email)`,
-		`CREATE INDEX idx_users_bio ON public.users USING btree (bio);`,
+		"-- auto-generated definition",
+		"create table customers",
+		"serial\n        primary key,",
+		"email",
+		"not null\n        unique,",
+		"boolean default false",
+		"not null,",
+		"constraint customers_org_fk\n        FOREIGN KEY (org_id) REFERENCES orgs(id)",
+		"alter table customers\n    owner to demo;",
+		"CREATE INDEX idx_customers_bio ON public.customers USING btree (bio);",
 	}
 	for _, part := range wantParts {
 		if !strings.Contains(got, part) {

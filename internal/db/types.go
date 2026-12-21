@@ -38,12 +38,20 @@ func (e *BadRequestError) Error() string {
 // ConnectParams holds in-memory PostgreSQL connection parameters.
 // Credentials are never persisted to disk.
 type ConnectParams struct {
-	Host     string `json:"host"`
-	Port     int    `json:"port"`
-	User     string `json:"user"`
-	Password string `json:"password"`
-	Database string `json:"database"`
-	SSLMode  string `json:"sslMode"`
+	Host               string `json:"host"`
+	Port               int    `json:"port"`
+	User               string `json:"user"`
+	Password           string `json:"password"`
+	UseCurrentPassword bool   `json:"useCurrentPassword,omitempty"`
+	Database           string `json:"database"`
+	SSLMode            string `json:"sslMode"`
+}
+
+// TestConnectionResult is returned by POST /api/session/test.
+type TestConnectionResult struct {
+	OK            bool    `json:"ok"`
+	ServerVersion string  `json:"serverVersion,omitempty"`
+	DurationMs    float64 `json:"durationMs"`
 }
 
 // SessionInfo matches the GET /api/session contract (without defaultTheme, added by API layer).
@@ -60,16 +68,32 @@ type SessionInfo struct {
 
 // SchemaResponse matches GET /api/schema.
 type SchemaResponse struct {
-	Database      string       `json:"database"`
-	ServerVersion string       `json:"serverVersion"`
-	Schemas       []SchemaInfo `json:"schemas"`
+	Database       string       `json:"database"`
+	ServerVersion  string       `json:"serverVersion"`
+	TotalDatabases int          `json:"totalDatabases,omitempty"`
+	Schemas        []SchemaInfo `json:"schemas"`
+}
+
+// SequenceInfo describes a PostgreSQL sequence in a schema.
+type SequenceInfo struct {
+	Name     string `json:"name"`
+	DataType string `json:"dataType,omitempty"`
+}
+
+// KeyInfo describes a primary, unique, or foreign key constraint on a table.
+type KeyInfo struct {
+	Name       string   `json:"name"`
+	Type       string   `json:"type"` // "primary", "unique", or "foreign"
+	Columns    []string `json:"columns"`
+	Definition string   `json:"definition"`
 }
 
 // SchemaInfo describes a PostgreSQL namespace.
 type SchemaInfo struct {
-	Name     string      `json:"name"`
-	IsSystem bool        `json:"isSystem"`
-	Tables   []TableInfo `json:"tables"`
+	Name      string         `json:"name"`
+	IsSystem  bool           `json:"isSystem"`
+	Tables    []TableInfo    `json:"tables"`
+	Sequences []SequenceInfo `json:"sequences,omitempty"`
 }
 
 // TableInfo describes a table, view, materialized view, or foreign table.
@@ -79,6 +103,7 @@ type TableInfo struct {
 	EstimatedRows *int64       `json:"estimatedRows"`
 	PrimaryKey    []string     `json:"primaryKey"`
 	Columns       []ColumnInfo `json:"columns"`
+	Keys          []KeyInfo    `json:"keys,omitempty"`
 	Indexes       []IndexInfo  `json:"indexes"`
 }
 

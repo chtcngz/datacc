@@ -1,16 +1,18 @@
 import { useState } from 'react';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import type { ConsoleTab, QueryHistoryEntry, SchemaResponse, ThemeMode } from '../types';
+import { DdlViewer } from './DdlViewer';
 import {
+  AlertCircleIcon,
   ClockIcon,
   CloseIcon,
   ConsoleIcon,
   CopyIcon,
-  DatabaseIcon,
   EyeIcon,
   FormatSqlIcon,
   PlayIcon,
   PlusIcon,
+  SchemaObjectIcon,
   StopIcon,
   TableIcon,
 } from './Icons';
@@ -25,6 +27,7 @@ interface ConsolePaneProps {
   theme: ThemeMode;
   schema: SchemaResponse | null;
   dbName: string;
+  connectionLabel: string;
   exporting: boolean;
   exportError: string | null;
   onSelectTab: (tabId: string) => void;
@@ -32,10 +35,12 @@ interface ConsolePaneProps {
   onCloseTab: (tabId: string) => void;
   onUpdateSQL: (tabId: string, sql: string) => void;
   onUpdateLimit: (tabId: string, limit: number) => void;
+  onUpdateActiveSchema: (tabId: string, schemaName: string) => void;
   onRunSQL: (tabId: string, sql: string) => void;
   onCancelTab: (tabId: string) => void;
   onCursorChange: (pos: CursorPosition) => void;
   onAddRow: (tabId: string) => void;
+  onDuplicateRow: (tabId: string, values: Record<string, unknown>) => void;
   onToggleDeleteRow: (tabId: string, rowIndex: number) => void;
   onRemoveInsertRow: (tabId: string, tempId: string) => void;
   onUpdateCell: (tabId: string, rowIndex: number, colName: string, colIndex: number, value: unknown) => void;
@@ -49,6 +54,13 @@ interface ConsolePaneProps {
   onOpenCustomSQL: (title: string, sql: string, autoRun: boolean) => void;
   onExplainSQL: (tabId: string, sql: string) => void;
   onChangePage: (tabId: string, page: number) => void;
+  onChangePageSize: (tabId: string, pageSize: number) => void;
+  onApplyWhereOrder: (tabId: string, whereClause: string, orderByClause: string) => void;
+  onCountRows: (tabId: string) => void;
+  onGoLastPage: (tabId: string) => void;
+  onRefreshTable: (tabId: string) => void;
+  onToggleTabViewMode: (tabId: string, mode: 'data' | 'ddl') => void;
+  onRefreshDDL: (tabId: string) => void;
   history: QueryHistoryEntry[];
   onClearHistory: () => void;
 }
@@ -66,6 +78,7 @@ export function ConsolePane({
   theme,
   schema,
   dbName,
+  connectionLabel,
   exporting,
   exportError,
   onSelectTab,
@@ -73,10 +86,12 @@ export function ConsolePane({
   onCloseTab,
   onUpdateSQL,
   onUpdateLimit,
+  onUpdateActiveSchema,
   onRunSQL,
   onCancelTab,
   onCursorChange,
   onAddRow,
+  onDuplicateRow,
   onToggleDeleteRow,
   onRemoveInsertRow,
   onUpdateCell,
@@ -90,12 +105,20 @@ export function ConsolePane({
   onOpenCustomSQL,
   onExplainSQL,
   onChangePage,
+  onChangePageSize,
+  onApplyWhereOrder,
+  onCountRows,
+  onGoLastPage,
+  onRefreshTable,
+  onToggleTabViewMode,
+  onRefreshDDL,
   history,
   onClearHistory,
 }: ConsolePaneProps) {
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
   const [showHistory, setShowHistory] = useState(false);
   const [histFilter, setHistFilter] = useState('');
+  const [syntaxErrors, setSyntaxErrors] = useState(0);
 
   const handleRunButton = () => {
     if (!activeTab || activeTab.running) return;
@@ -118,235 +141,295 @@ export function ConsolePane({
   if (!activeTab) return null;
 
   const canFullExport = Boolean(activeTab.sourceTablePreview || activeTab.executedSql.trim());
+  const isTableTab = activeTab.kind === 'table' && Boolean(activeTab.sourceTablePreview);
+  const selectedSchema =
+    activeTab.activeSchema ||
+    schema?.schemas.find((s) => s.name === 'public')?.name ||
+    schema?.schemas[0]?.name ||
+    '';
+
+  const renderTabBar = () => (
+    <div className="tab-bar dg-tab-bar" role="tablist">
+      {tabs.map((tab) => {
+        const isActive = tab.id === activeTab.id;
+        const pendingTotal = countPendingChanges(tab.pendingChanges).total;
+        const isTabTable = tab.kind === 'table' && Boolean(tab.sourceTablePreview);
+        return (
+          <div
+            key={tab.id}
+            role="tab"
+            aria-selected={isActive}
+            className={`tab-item${isActive ? ' active' : ''}`}
+            onClick={() => onSelectTab(tab.id)}
+            onAuxClick={(e) => {
+              if (e.button === 1) {
+                e.preventDefault();
+                onCloseTab(tab.id);
+              }
+            }}
+            title={`${tab.title}${isTabTable && tab.viewMode === 'ddl' ? ' (DDL)' : ''} (middle-click to close)`}
+          >
+            {tab.running || tab.ddlLoading ? (
+              <span className="spinner" />
+            ) : isTabTable ? (
+              <span className="tab-icon-table">
+                <TableIcon size={12} />
+              </span>
+            ) : (
+              <span className="tab-icon-console">
+                <ConsoleIcon size={12} />
+              </span>
+            )}
+            <span>{tab.title}</span>
+            {pendingTotal > 0 && (
+              <span className="tab-dirty-dot" title={`${pendingTotal} pending change(s)`} />
+            )}
+            <button
+              type="button"
+              className="tab-close"
+              aria-label={`Close ${tab.title}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onCloseTab(tab.id);
+              }}
+            >
+              <CloseIcon size={10} />
+            </button>
+          </div>
+        );
+      })}
+      <button
+        type="button"
+        className="tab-add"
+        onClick={onAddTab}
+        title="New SQL Console"
+        aria-label="New SQL Console"
+      >
+        <PlusIcon size={14} />
+      </button>
+    </div>
+  );
+
+  const renderResultsGrid = () => (
+    <ResultsGrid
+      key={activeTab.id}
+      running={activeTab.running}
+      elapsedMs={activeTab.elapsedMs}
+      result={activeTab.result}
+      error={activeTab.error}
+      pendingChanges={activeTab.pendingChanges}
+      applying={activeTab.applying}
+      mutateError={activeTab.mutateError}
+      applyNotice={activeTab.applyNotice}
+      exporting={exporting}
+      exportError={exportError}
+      canFullExport={canFullExport}
+      isTableTab={isTableTab}
+      whereClause={activeTab.whereClause ?? ''}
+      orderByClause={activeTab.orderByClause ?? ''}
+      totalRowCount={activeTab.totalRowCount ?? null}
+      countingRows={activeTab.countingRows ?? false}
+      onAddRow={() => onAddRow(activeTab.id)}
+      onDuplicateRow={(vals) => onDuplicateRow(activeTab.id, vals)}
+      onToggleDeleteRow={(rowIndex) => onToggleDeleteRow(activeTab.id, rowIndex)}
+      onRemoveInsertRow={(tempId) => onRemoveInsertRow(activeTab.id, tempId)}
+      onUpdateCell={(rowIndex, colName, colIndex, value) =>
+        onUpdateCell(activeTab.id, rowIndex, colName, colIndex, value)
+      }
+      onUpdateInsertCell={(tempId, colName, value) =>
+        onUpdateInsertCell(activeTab.id, tempId, colName, value)
+      }
+      onRevertChanges={() => onRevertChanges(activeTab.id)}
+      onApplyChanges={() => onApplyChanges(activeTab.id)}
+      onDismissMutateError={() => onDismissMutateError(activeTab.id)}
+      onDismissApplyNotice={() => onDismissApplyNotice(activeTab.id)}
+      onDismissExportError={onDismissExportError}
+      onFullExport={(format) => onFullExport(activeTab.id, format)}
+      onOpenCustomSQL={onOpenCustomSQL}
+      canPaginate={Boolean(activeTab.sourceTablePreview)}
+      page={activeTab.page ?? 0}
+      onChangePage={(p) => onChangePage(activeTab.id, p)}
+      onChangePageSize={(sz) => onChangePageSize(activeTab.id, sz)}
+      onApplyWhereOrder={(w, o) => onApplyWhereOrder(activeTab.id, w, o)}
+      onCountRows={() => onCountRows(activeTab.id)}
+      onGoLastPage={() => onGoLastPage(activeTab.id)}
+      onRefresh={isTableTab ? () => onRefreshTable(activeTab.id) : activeTab.executedSql ? () => onRunSQL(activeTab.id, activeTab.executedSql) : undefined}
+      onCancel={activeTab.running ? () => onCancelTab(activeTab.id) : undefined}
+      onViewDDL={isTableTab ? () => onToggleTabViewMode(activeTab.id, 'ddl') : undefined}
+    />
+  );
 
   return (
-    <PanelGroup direction="vertical" style={{ height: '100%', width: '100%' }}>
-      <Panel defaultSize={40} minSize={18}>
-        <div className="island-panel">
-          <section className="console-pane" aria-label="SQL Console">
-            <div className="tab-bar" role="tablist">
-              {tabs.map((tab) => {
-                const isActive = tab.id === activeTab.id;
-                const pendingTotal = countPendingChanges(tab.pendingChanges).total;
-                const isTableTab = Boolean(tab.sourceTablePreview);
-                return (
-                  <div
-                    key={tab.id}
-                    role="tab"
-                    aria-selected={isActive}
-                    className={`tab-item${isActive ? ' active' : ''}`}
-                    onClick={() => onSelectTab(tab.id)}
-                    onAuxClick={(e) => {
-                      if (e.button === 1) {
-                        e.preventDefault();
-                        onCloseTab(tab.id);
-                      }
-                    }}
-                    title={`${tab.title} (middle-click to close)`}
-                  >
-                    {tab.running ? (
-                      <span className="spinner" />
-                    ) : isTableTab ? (
-                      <span className="tab-icon-table">
-                        <TableIcon size={12} />
-                      </span>
-                    ) : (
-                      <span className="tab-icon-console">
-                        <ConsoleIcon size={12} />
-                      </span>
-                    )}
-                    <span>{tab.title}</span>
-                    {pendingTotal > 0 && (
-                      <span className="tab-dirty-dot" title={`${pendingTotal} pending change(s)`} />
-                    )}
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', width: '100%' }}>
+      {isTableTab ? (
+        <div className="island-panel" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+          {renderTabBar()}
+          {activeTab.viewMode === 'ddl' ? (
+            <DdlViewer
+              ddlData={activeTab.ddlData ?? null}
+              loading={Boolean(activeTab.ddlLoading)}
+              error={activeTab.ddlError ?? null}
+              theme={theme}
+              onRefresh={() => onRefreshDDL(activeTab.id)}
+              onSwitchToData={() => onToggleTabViewMode(activeTab.id, 'data')}
+              onOpenInConsole={(title, sql) => onOpenCustomSQL(title, sql, false)}
+            />
+          ) : (
+            <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+              {renderResultsGrid()}
+            </div>
+          )}
+        </div>
+      ) : (
+        <PanelGroup direction="vertical" style={{ height: '100%', width: '100%' }}>
+          <Panel defaultSize={40} minSize={18}>
+            <div className="island-panel">
+              <section className="console-pane" aria-label="SQL Console">
+                {renderTabBar()}
+
+                <div className="editor-toolbar dg-console-toolbar">
+                  <div className="editor-toolbar-left">
                     <button
                       type="button"
-                      className="tab-close"
-                      aria-label={`Close ${tab.title}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onCloseTab(tab.id);
-                      }}
+                      className="btn btn-icon btn-ghost dg-tb-btn dg-play-btn"
+                      onClick={handleRunButton}
+                      disabled={activeTab.running || !activeTab.sql.trim()}
+                      title="Execute selection or statement at cursor (Ctrl+Enter / Cmd+Enter)"
+                      aria-label="Execute"
                     >
-                      <CloseIcon size={10} />
+                      <PlayIcon size={12} />
                     </button>
+
+                    {activeTab.running && (
+                      <button
+                        type="button"
+                        className="btn btn-icon btn-danger dg-tb-btn"
+                        onClick={() => onCancelTab(activeTab.id)}
+                        disabled={activeTab.cancelling}
+                        title="Cancel running query"
+                        aria-label="Stop"
+                      >
+                        <StopIcon size={10} />
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      className="btn btn-icon btn-ghost dg-tb-btn"
+                      onClick={() => {
+                        if (!activeTab.running && activeTab.sql.trim()) {
+                          onExplainSQL(activeTab.id, activeTab.sql);
+                        }
+                      }}
+                      disabled={activeTab.running || !activeTab.sql.trim()}
+                      title="Run EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)"
+                    >
+                      <EyeIcon size={13} />
+                    </button>
+
+                    <button
+                      type="button"
+                      className="btn btn-icon btn-ghost dg-tb-btn"
+                      onClick={() => setShowHistory(true)}
+                      title={`Query History (${history.length})`}
+                    >
+                      <ClockIcon size={13} />
+                    </button>
+
+                    <span className="toolbar-sep" />
+
+                    <button
+                      type="button"
+                      className="btn btn-ghost dg-text-btn"
+                      onClick={handleFormatSQL}
+                      disabled={!activeTab.sql.trim()}
+                      title="Format SQL keywords and clauses"
+                    >
+                      <FormatSqlIcon size={12} />
+                      <span>Format</span>
+                    </button>
+
+                    {activeTab.running && (
+                      <span className="running-timer">
+                        <span className="spinner" />
+                        <span>{formatElapsed(activeTab.elapsedMs)}</span>
+                      </span>
+                    )}
                   </div>
-                );
-              })}
-              <button
-                type="button"
-                className="tab-add"
-                onClick={onAddTab}
-                title="New SQL Console"
-                aria-label="New SQL Console"
-              >
-                <PlusIcon size={14} />
-              </button>
+
+                  <div className="editor-toolbar-right">
+                    {dbName && schema && schema.schemas.length > 0 && (
+                      <label className="dg-schema-selector" title="Active schema context">
+                        <SchemaObjectIcon size={12} />
+                        <span>{dbName}.</span>
+                        <select
+                          className="dg-schema-select"
+                          value={selectedSchema}
+                          onChange={(e) => onUpdateActiveSchema(activeTab.id, e.target.value)}
+                        >
+                          {schema.schemas.map((s) => (
+                            <option key={s.name} value={s.name}>
+                              {s.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+
+                    <select
+                      className="limit-select"
+                      title="Max rows returned"
+                      value={activeTab.limit}
+                      onChange={(e) => onUpdateLimit(activeTab.id, Number(e.target.value))}
+                    >
+                      {LIMIT_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          Limit {opt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="editor-wrap">
+                  <SqlEditor
+                    key={activeTab.id}
+                    tabId={activeTab.id}
+                    value={activeTab.sql}
+                    theme={theme}
+                    schema={schema}
+                    connectionLabel={connectionLabel}
+                    activeSchema={selectedSchema}
+                    onChange={(val) => onUpdateSQL(activeTab.id, val)}
+                    onCursorChange={onCursorChange}
+                    onErrorCountChange={setSyntaxErrors}
+                    onRunStatement={(stmt) => {
+                      if (!activeTab.running) {
+                        onRunSQL(activeTab.id, stmt);
+                      }
+                    }}
+                  />
+                  {syntaxErrors > 0 && (
+                    <div
+                      className="dg-inspection-badge"
+                      title={`${syntaxErrors} syntax issue${syntaxErrors > 1 ? 's' : ''} detected`}
+                    >
+                      <AlertCircleIcon size={11} />
+                      <span>{syntaxErrors}</span>
+                    </div>
+                  )}
+                </div>
+              </section>
             </div>
+          </Panel>
 
-            <div className="editor-toolbar">
-              <div className="editor-toolbar-left">
-                <button
-                  type="button"
-                  className="btn btn-execute"
-                  onClick={handleRunButton}
-                  disabled={activeTab.running || !activeTab.sql.trim()}
-                  title="Execute selection or statement at cursor (Ctrl+Enter / Cmd+Enter)"
-                >
-                  <PlayIcon size={10} />
-                  <span>Execute</span>
-                </button>
+          <PanelResizeHandle className="resize-handle-v" />
 
-                {activeTab.running && (
-                  <button
-                    type="button"
-                    className="btn btn-danger"
-                    onClick={() => onCancelTab(activeTab.id)}
-                    disabled={activeTab.cancelling}
-                    title="Cancel running query"
-                  >
-                    <StopIcon size={10} />
-                    <span>{activeTab.cancelling ? 'Stopping…' : 'Stop'}</span>
-                  </button>
-                )}
-
-                <span className="toolbar-sep" />
-
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  onClick={handleFormatSQL}
-                  disabled={!activeTab.sql.trim()}
-                  title="Format SQL keywords and clauses"
-                >
-                  <FormatSqlIcon size={12} />
-                  <span>Format SQL</span>
-                </button>
-
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  onClick={() => {
-                    if (!activeTab.running && activeTab.sql.trim()) {
-                      onExplainSQL(activeTab.id, activeTab.sql);
-                    }
-                  }}
-                  disabled={activeTab.running || !activeTab.sql.trim()}
-                  title="Run EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)"
-                >
-                  <EyeIcon size={12} />
-                  <span>Explain</span>
-                </button>
-
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  onClick={() => setShowHistory(true)}
-                  title="Open in-memory query history"
-                >
-                  <ClockIcon size={12} />
-                  <span>History{history.length > 0 ? ` (${history.length})` : ''}</span>
-                </button>
-
-                {activeTab.running ? (
-                  <span className="running-timer">
-                    <span className="spinner" />
-                    <span>{formatElapsed(activeTab.elapsedMs)}</span>
-                  </span>
-                ) : (
-                  <span className="shortcut-hint">Ctrl+Enter</span>
-                )}
-              </div>
-
-              <div className="editor-toolbar-right">
-                {dbName && (
-                  <span className="db-context-chip" title={`Active database: ${dbName}`}>
-                    <DatabaseIcon size={11} />
-                    <span>{dbName}</span>
-                  </span>
-                )}
-                <label
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 5,
-                    fontSize: 11,
-                    color: 'var(--text-secondary)',
-                  }}
-                >
-                  <span>Limit</span>
-                  <select
-                    className="limit-select"
-                    value={activeTab.limit}
-                    onChange={(e) => onUpdateLimit(activeTab.id, Number(e.target.value))}
-                  >
-                    {LIMIT_OPTIONS.map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-            </div>
-
-            <SqlEditor
-              key={activeTab.id}
-              tabId={activeTab.id}
-              value={activeTab.sql}
-              theme={theme}
-              schema={schema}
-              onChange={(val) => onUpdateSQL(activeTab.id, val)}
-              onCursorChange={onCursorChange}
-              onRunStatement={(stmt) => {
-                if (!activeTab.running) {
-                  onRunSQL(activeTab.id, stmt);
-                }
-              }}
-            />
-          </section>
-        </div>
-      </Panel>
-
-      <PanelResizeHandle className="resize-handle-v" />
-
-      <Panel defaultSize={60} minSize={20}>
-        <div className="island-panel">
-          <ResultsGrid
-            key={activeTab.id}
-            running={activeTab.running}
-            elapsedMs={activeTab.elapsedMs}
-            result={activeTab.result}
-            error={activeTab.error}
-            pendingChanges={activeTab.pendingChanges}
-            applying={activeTab.applying}
-            mutateError={activeTab.mutateError}
-            applyNotice={activeTab.applyNotice}
-            exporting={exporting}
-            exportError={exportError}
-            canFullExport={canFullExport}
-            onAddRow={() => onAddRow(activeTab.id)}
-            onToggleDeleteRow={(rowIndex) => onToggleDeleteRow(activeTab.id, rowIndex)}
-            onRemoveInsertRow={(tempId) => onRemoveInsertRow(activeTab.id, tempId)}
-            onUpdateCell={(rowIndex, colName, colIndex, value) =>
-              onUpdateCell(activeTab.id, rowIndex, colName, colIndex, value)
-            }
-            onUpdateInsertCell={(tempId, colName, value) =>
-              onUpdateInsertCell(activeTab.id, tempId, colName, value)
-            }
-            onRevertChanges={() => onRevertChanges(activeTab.id)}
-            onApplyChanges={() => onApplyChanges(activeTab.id)}
-            onDismissMutateError={() => onDismissMutateError(activeTab.id)}
-            onDismissApplyNotice={() => onDismissApplyNotice(activeTab.id)}
-            onDismissExportError={onDismissExportError}
-            onFullExport={(format) => onFullExport(activeTab.id, format)}
-            onOpenCustomSQL={onOpenCustomSQL}
-            canPaginate={Boolean(activeTab.sourceTablePreview)}
-            page={activeTab.page ?? 0}
-            onChangePage={(p) => onChangePage(activeTab.id, p)}
-          />
-        </div>
-      </Panel>
+          <Panel defaultSize={60} minSize={20}>
+            <div className="island-panel">{renderResultsGrid()}</div>
+          </Panel>
+        </PanelGroup>
+      )}
 
       {showHistory && (
         <div className="modal-backdrop" onClick={() => setShowHistory(false)}>
@@ -441,6 +524,6 @@ export function ConsolePane({
           </div>
         </div>
       )}
-    </PanelGroup>
+    </div>
   );
 }

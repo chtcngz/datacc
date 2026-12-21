@@ -14,7 +14,8 @@ func (m *Manager) GetSchema(ctx context.Context, includeSystem bool) (SchemaResp
 	}
 
 	var dbName, rawVersion string
-	if err := pool.QueryRow(ctx, "SELECT current_database(), current_setting('server_version')").Scan(&dbName, &rawVersion); err != nil {
+	var totalDatabases int
+	if err := pool.QueryRow(ctx, "SELECT current_database(), current_setting('server_version'), (SELECT count(*)::int FROM pg_catalog.pg_database WHERE NOT datistemplate)").Scan(&dbName, &rawVersion, &totalDatabases); err != nil {
 		return SchemaResponse{}, err
 	}
 	version := rawVersion
@@ -54,9 +55,10 @@ func (m *Manager) GetSchema(ctx context.Context, includeSystem bool) (SchemaResp
 			return SchemaResponse{}, err
 		}
 		info := SchemaInfo{
-			Name:     name,
-			IsSystem: isSystem,
-			Tables:   make([]TableInfo, 0),
+			Name:      name,
+			IsSystem:  isSystem,
+			Tables:    make([]TableInfo, 0),
+			Sequences: make([]SequenceInfo, 0),
 		}
 		schemas = append(schemas, info)
 		schemaOrder = append(schemaOrder, name)
@@ -122,6 +124,7 @@ func (m *Manager) GetSchema(ctx context.Context, includeSystem bool) (SchemaResp
 			EstimatedRows: est,
 			PrimaryKey:    make([]string, 0),
 			Columns:       make([]ColumnInfo, 0),
+			Keys:          make([]KeyInfo, 0),
 			Indexes:       make([]IndexInfo, 0),
 		})
 	}
@@ -261,9 +264,108 @@ func (m *Manager) GetSchema(ctx context.Context, includeSystem bool) (SchemaResp
 	}
 	idxRows.Close()
 
+	// 5. Keys (primary, unique, foreign constraints).
+	keyRows, err := pool.Query(ctx, `
+		SELECT n.nspname,
+		       t.relname AS table_name,
+		       con.conname,
+		       CASE con.contype
+		         WHEN 'p' THEN 'primary'
+		         WHEN 'u' THEN 'unique'
+		         WHEN 'f' THEN 'foreign'
+		       END AS key_type,
+		       COALESCE(
+		         ARRAY(
+		           SELECT a.attname
+		           FROM unnest(con.conkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
+		           JOIN pg_catalog.pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
+		           ORDER BY k.ord
+		         ),
+		         ARRAY[]::text[]
+		       ) AS columns,
+		       pg_catalog.pg_get_constraintdef(con.oid, true) AS definition
+		FROM pg_catalog.pg_constraint con
+		JOIN pg_catalog.pg_class t ON t.oid = con.conrelid
+		JOIN pg_catalog.pg_namespace n ON n.oid = t.relnamespace
+		WHERE con.contype IN ('p', 'u', 'f')
+		  AND t.relkind IN ('r', 'p', 'f')
+		  AND n.nspname NOT LIKE 'pg_toast%'
+		  AND n.nspname NOT LIKE 'pg_temp%'
+		  AND ($1::bool OR n.nspname NOT IN ('pg_catalog', 'information_schema'))
+		ORDER BY n.nspname, t.relname,
+		  CASE con.contype WHEN 'p' THEN 1 WHEN 'u' THEN 2 WHEN 'f' THEN 3 ELSE 4 END,
+		  con.conname
+	`, includeSystem)
+	if err == nil {
+		for keyRows.Next() {
+			var schemaName, tableName, keyName, keyType, definition string
+			var cols []string
+			if scanErr := keyRows.Scan(&schemaName, &tableName, &keyName, &keyType, &cols, &definition); scanErr != nil {
+				keyRows.Close()
+				return SchemaResponse{}, scanErr
+			}
+			t, ok := tableMap[tableKey{schema: schemaName, table: tableName}]
+			if !ok {
+				continue
+			}
+			if cols == nil {
+				cols = make([]string, 0)
+			}
+			t.Keys = append(t.Keys, KeyInfo{
+				Name:       keyName,
+				Type:       keyType,
+				Columns:    cols,
+				Definition: definition,
+			})
+		}
+		if err := keyRows.Err(); err != nil {
+			keyRows.Close()
+			return SchemaResponse{}, err
+		}
+		keyRows.Close()
+	}
+
+	// 6. Sequences per schema.
+	seqRows, err := pool.Query(ctx, `
+		SELECT n.nspname,
+		       c.relname,
+		       COALESCE(pg_catalog.format_type(s.seqtypid, NULL), 'bigint') AS data_type
+		FROM pg_catalog.pg_class c
+		JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+		LEFT JOIN pg_catalog.pg_sequence s ON s.seqrelid = c.oid
+		WHERE c.relkind = 'S'
+		  AND n.nspname NOT LIKE 'pg_toast%'
+		  AND n.nspname NOT LIKE 'pg_temp%'
+		  AND ($1::bool OR n.nspname NOT IN ('pg_catalog', 'information_schema'))
+		ORDER BY n.nspname, c.relname
+	`, includeSystem)
+	if err == nil {
+		for seqRows.Next() {
+			var schemaName, seqName, dataType string
+			if scanErr := seqRows.Scan(&schemaName, &seqName, &dataType); scanErr != nil {
+				seqRows.Close()
+				return SchemaResponse{}, scanErr
+			}
+			sc, ok := schemaMap[schemaName]
+			if !ok {
+				continue
+			}
+			sc.Sequences = append(sc.Sequences, SequenceInfo{
+				Name:     seqName,
+				DataType: dataType,
+			})
+		}
+		if err := seqRows.Err(); err != nil {
+			seqRows.Close()
+			return SchemaResponse{}, err
+		}
+		seqRows.Close()
+	}
+
 	return SchemaResponse{
-		Database:      dbName,
-		ServerVersion: version,
-		Schemas:       schemas,
+		Database:       dbName,
+		ServerVersion:  version,
+		TotalDatabases: totalDatabases,
+		Schemas:        schemas,
 	}, nil
 }

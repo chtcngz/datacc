@@ -52,6 +52,12 @@ func (f *fakeDB) Connect(_ context.Context, p db.ConnectParams) (db.SessionInfo,
 	}
 	return f.session, nil
 }
+func (f *fakeDB) TestConnection(_ context.Context, _ db.ConnectParams) (db.TestConnectionResult, error) {
+	if f.connectErr != nil {
+		return db.TestConnectionResult{}, f.connectErr
+	}
+	return db.TestConnectionResult{OK: true, ServerVersion: "16.6", DurationMs: 2.3}, nil
+}
 func (f *fakeDB) GetSchema(_ context.Context, includeSystem bool) (db.SchemaResponse, error) {
 	f.lastInclude = includeSystem
 	return f.schemaResp, f.schemaErr
@@ -659,5 +665,14 @@ func TestRedisEndpointsAndSubpathAuth(t *testing.T) {
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "CREATE TABLE") {
 		t.Fatalf("table ddl failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// POST /api/session/test
+	req = httptest.NewRequest(http.MethodPost, "/explorer/r1/api/session/test", bytes.NewBufferString(`{"host":"127.0.0.1","port":5432,"user":"demo","database":"shop","useCurrentPassword":true}`))
+	req.Header.Set("X-Auth-Token", "sec")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"serverVersion":"16.6"`) {
+		t.Fatalf("session test failed: %d %s", rec.Code, rec.Body.String())
 	}
 }

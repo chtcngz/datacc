@@ -122,6 +122,31 @@ export function splitStatements(text: string): StatementSpan[] {
 }
 
 /**
+ * Finds the active statement span containing (or immediately preceding) `pos`.
+ * Returns null if the document contains no statements.
+ */
+export function findActiveStatementSpan(docText: string, pos: number): StatementSpan | null {
+  const statements = splitStatements(docText);
+  if (statements.length === 0) {
+    return null;
+  }
+  for (const s of statements) {
+    if (pos >= s.from && pos <= s.to) {
+      return s;
+    }
+  }
+  let chosen = statements[0];
+  for (const s of statements) {
+    if (s.to <= pos) {
+      chosen = s;
+    } else {
+      break;
+    }
+  }
+  return chosen;
+}
+
+/**
  * Returns the SQL to execute for Ctrl+Enter / Cmd+Enter:
  * - If selection is non-empty, returns the selected text.
  * - Otherwise, returns the single statement containing (or immediately preceding) the cursor.
@@ -134,24 +159,5 @@ export function extractActiveStatement(
   if (selTo > selFrom) {
     return docText.slice(selFrom, selTo).trim();
   }
-  const statements = splitStatements(docText);
-  if (statements.length === 0) {
-    return '';
-  }
-  // Exact match (cursor inside or on boundary of statement).
-  for (const s of statements) {
-    if (selFrom >= s.from && selFrom <= s.to) {
-      return s.sql;
-    }
-  }
-  // Cursor right after trailing semicolon or whitespace -> pick nearest previous statement.
-  let chosen = statements[0];
-  for (const s of statements) {
-    if (s.to <= selFrom) {
-      chosen = s;
-    } else {
-      break;
-    }
-  }
-  return chosen.sql;
+  return findActiveStatementSpan(docText, selFrom)?.sql ?? '';
 }

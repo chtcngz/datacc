@@ -37,20 +37,60 @@ export interface ConnectPayload {
   port: number;
   user: string;
   password: string;
+  useCurrentPassword?: boolean;
   database: string;
   sslMode: string;
+}
+
+export interface TestConnectionResponse {
+  ok: boolean;
+  serverVersion?: string;
+  durationMs: number;
+}
+
+export type DataSourceColor = 'none' | 'rose' | 'amber' | 'emerald' | 'sky' | 'violet';
+
+export interface DataSourceConfig {
+  id: string;
+  name: string;
+  comment?: string;
+  color: DataSourceColor;
+  host: string;
+  port: number;
+  user: string;
+  password: string;
+  useCurrentPassword?: boolean;
+  database: string;
+  sslMode: string;
+  connectionType?: 'default' | 'url';
+  serverVersion?: string;
+  isAuto?: boolean;
 }
 
 export interface SchemaResponse {
   database: string;
   serverVersion: string;
+  totalDatabases?: number;
   schemas: SchemaInfo[];
+}
+
+export interface SequenceInfo {
+  name: string;
+  dataType?: string;
+}
+
+export interface KeyInfo {
+  name: string;
+  type: 'primary' | 'unique' | 'foreign';
+  columns: string[];
+  definition: string;
 }
 
 export interface SchemaInfo {
   name: string;
   isSystem: boolean;
   tables: TableInfo[];
+  sequences?: SequenceInfo[];
 }
 
 export type RelationKind = 'table' | 'view' | 'matview' | 'foreign_table';
@@ -61,6 +101,7 @@ export interface TableInfo {
   estimatedRows: number | null;
   primaryKey: string[];
   columns: ColumnInfo[];
+  keys?: KeyInfo[];
   indexes: IndexInfo[];
 }
 
@@ -169,10 +210,20 @@ export interface PendingChanges {
 
 export interface ConsoleTab {
   id: string;
+  kind: 'console' | 'table';
+  viewMode?: 'data' | 'ddl';
   title: string;
   sql: string;
   executedSql: string;
   sourceTablePreview: { schema: string; table: string } | null;
+  whereClause?: string;
+  orderByClause?: string;
+  totalRowCount?: number | null;
+  countingRows?: boolean;
+  ddlData?: TableDDLResponse | null;
+  ddlLoading?: boolean;
+  ddlError?: string | null;
+  activeSchema?: string;
   running: boolean;
   cancelling: boolean;
   activeQueryId: string | null;

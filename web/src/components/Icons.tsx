@@ -432,3 +432,163 @@ export function ClockIcon({ size = 12, ...props }: IconProps) {
     </svg>
   );
 }
+
+/* DataGrip 1:1 visual upgrade icons */
+
+export function FolderIcon({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M1.8 4.2A1.4 1.4 0 0 1 3.2 2.8h3.1l1.4 1.4h5.1a1.4 1.4 0 0 1 1.4 1.4v6.2a1.4 1.4 0 0 1-1.4 1.4H3.2a1.4 1.4 0 0 1-1.4-1.4V4.2Z" />
+    </svg>
+  );
+}
+
+export function SequenceIcon({ size = 13, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} strokeWidth={1.3}>
+      <path d="M3 5.5h3M4.5 5.5v5M3 10.5h3" />
+      <path d="M8.5 6.8a1.4 1.4 0 0 1 2.7.4c0 .8-.6 1.3-1.4 1.9L8.5 10.5H11.5" />
+      <path d="M13.5 5v6" />
+    </svg>
+  );
+}
+
+export function SortBothIcon({ size = 11, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} strokeWidth={1.4}>
+      <path d="M5.5 6.5 8 4l2.5 2.5M5.5 9.5 8 12l2.5-2.5" />
+    </svg>
+  );
+}
+
+export function FirstPageIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} strokeWidth={1.5}>
+      <path d="M4 3.5v9M11.5 3.5 6.5 8l5 4.5" />
+    </svg>
+  );
+}
+
+export function PrevPageIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} strokeWidth={1.5}>
+      <path d="M10.5 3.5 5.5 8l5 4.5" />
+    </svg>
+  );
+}
+
+export function NextPageIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} strokeWidth={1.5}>
+      <path d="M5.5 3.5 10.5 8l-5 4.5" />
+    </svg>
+  );
+}
+
+export function LastPageIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} strokeWidth={1.5}>
+      <path d="M12 3.5v9M4.5 3.5 9.5 8l-5 4.5" />
+    </svg>
+  );
+}
+
+export function DockSwapIcon({ size = 13, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M3 5.5h10M10.5 3 13 5.5 10.5 8" />
+      <path d="M13 10.5H3M5.5 8 3 10.5 5.5 13" />
+    </svg>
+  );
+}
+
+export function TransposeIcon({ size = 13, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <rect x="2" y="2.5" width="5" height="11" rx="1" />
+      <rect x="9" y="2.5" width="5" height="4.5" rx="1" />
+      <path d="M9.5 10.5h4.5M12 8.5l2 2-2 2" />
+    </svg>
+  );
+}
+
+export function DuplicateIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <rect x="5" y="5" width="8.5" height="8.5" rx="1.2" />
+      <path d="M3 10.5V3a1.2 1.2 0 0 1 1.2-1.2H11" />
+      <path d="M9.25 7.4v3.7M7.4 9.25h3.7" />
+    </svg>
+  );
+}
+
+export function OrderByIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M2.5 4h9M2.5 8h6.5M2.5 12h4" />
+      <path d="M12.5 7v5M10.8 10.3l1.7 1.7 1.7-1.7" />
+    </svg>
+  );
+}
+
+export function SubmitUpIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} strokeWidth={1.6}>
+      <path d="M8 12.5v-8M4.5 7.8 8 4.2l3.5 3.6M3.5 2.5h9" />
+    </svg>
+  );
+}
+
+export function MinusIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} strokeWidth={1.6}>
+      <path d="M3 8h10" />
+    </svg>
+  );
+}
+
+export function UploadIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M8 10.5V3M5 6l3-3 3 3M2.5 12.5h11" />
+    </svg>
+  );
+}
+
+export function AlertCircleIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M8 5.2v3.3M8 10.9h.01" />
+    </svg>
+  );
+}
+
+export function TableDataIcon({ size = 13, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <rect x="2" y="2.5" width="12" height="11" rx="1.2" />
+      <path d="M2 6h12M2 9.8h12M6 6v7.5M10 6v7.5" />
+    </svg>
+  );
+}
+
+export function SchemaObjectIcon({ size = 13, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <rect x="2" y="2" width="4.5" height="3.5" rx="0.7" />
+      <rect x="9.5" y="2" width="4.5" height="3.5" rx="0.7" />
+      <rect x="5.8" y="10.5" width="4.5" height="3.5" rx="0.7" />
+      <path d="M4.2 5.5v2.5h7.6V5.5M8 8v2.5" />
+    </svg>
+  );
+}
+
+export function SettingsGearIcon({ size = 13, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <circle cx="8" cy="8" r="2.2" />
+      <path d="M8 2.2v1.4M8 12.4v1.4M2.2 8h1.4M12.4 8h1.4M3.9 3.9l1 1M11.1 11.1l1 1M12.1 3.9l-1 1M4.9 11.1l-1 1" />
+    </svg>
+  );
+}

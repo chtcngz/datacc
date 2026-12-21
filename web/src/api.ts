@@ -16,6 +16,7 @@ import type {
   SchemaResponse,
   SessionResponse,
   TableDDLResponse,
+  TestConnectionResponse,
 } from './types';
 
 let inMemoryAuthToken = '';
@@ -121,6 +122,50 @@ export function connectSession(payload: ConnectPayload): Promise<SessionResponse
     method: 'POST',
     body: JSON.stringify(payload),
   });
+}
+
+export function testConnection(payload: ConnectPayload): Promise<TestConnectionResponse> {
+  return apiFetch<TestConnectionResponse>('./api/session/test', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function buildJdbcUrl(ds: { host: string; port: number; database: string }): string {
+  const h = (ds.host || '127.0.0.1').trim();
+  const p = ds.port || 5432;
+  const db = (ds.database || 'postgres').trim();
+  return `jdbc:postgresql://${h}:${p}/${db}`;
+}
+
+export function parseJdbcOrPgUrl(
+  raw: string,
+): Partial<{ host: string; port: number; database: string; user: string; password: string; sslMode: string }> | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const normalized = trimmed
+    .replace(/^jdbc:postgresql:\/\//i, 'http://')
+    .replace(/^postgresql:\/\//i, 'http://')
+    .replace(/^postgres:\/\//i, 'http://');
+  if (!normalized.startsWith('http://')) return null;
+  try {
+    const u = new URL(normalized);
+    const out: Partial<{ host: string; port: number; database: string; user: string; password: string; sslMode: string }> = {};
+    if (u.hostname) out.host = u.hostname;
+    if (u.port) {
+      const p = Number(u.port);
+      if (Number.isInteger(p) && p >= 1 && p <= 65535) out.port = p;
+    }
+    const dbName = decodeURIComponent(u.pathname.replace(/^\/+/, ''));
+    if (dbName) out.database = dbName;
+    if (u.username) out.user = decodeURIComponent(u.username);
+    if (u.password) out.password = decodeURIComponent(u.password);
+    const ssl = u.searchParams.get('sslmode');
+    if (ssl) out.sslMode = ssl;
+    return out;
+  } catch {
+    return null;
+  }
 }
 
 export function fetchSchema(includeSystem: boolean): Promise<SchemaResponse> {

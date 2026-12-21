@@ -1,20 +1,35 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { quoteIdent } from '../api';
-import type { ColumnInfo, SchemaInfo, SchemaResponse, TableInfo } from '../types';
+import { buildJdbcUrl, quoteIdent } from '../api';
+import type {
+  ColumnInfo,
+  DataSourceConfig,
+  SchemaInfo,
+  SchemaResponse,
+  TableInfo,
+} from '../types';
 import {
   ChevronDownIcon,
   ChevronRightIcon,
   ConsoleIcon,
   CopyIcon,
   DatabaseIcon,
+  DockSwapIcon,
+  DuplicateIcon,
+  EyeIcon,
+  FolderIcon,
   IndexIcon,
   KeyIcon,
   PlayIcon,
   PlusIcon,
+  PostgresLogoIcon,
   RefreshIcon,
-  SchemaIcon,
+  SchemaObjectIcon,
   SearchIcon,
+  SequenceIcon,
+  SettingsGearIcon,
+  TableDataIcon,
   TableIcon,
+  TrashIcon,
   TypeArrayIcon,
   TypeBinaryIcon,
   TypeBoolIcon,
@@ -28,29 +43,46 @@ import {
 
 interface SchemaExplorerProps {
   schema: SchemaResponse | null;
+  dataSources: DataSourceConfig[];
+  activeDataSourceId: string;
+  hasCopiedDataSource: boolean;
+  hostLabel?: string;
   loading: boolean;
   error: string | null;
   includeSystem: boolean;
+  dockSide: 'left' | 'right';
+  onToggleDockSide: () => void;
   onToggleSystem: (include: boolean) => void;
   onRefresh: () => void;
   onOpenTable: (schemaName: string, tableName: string) => void;
   onOpenCustomSQL: (title: string, sql: string, autoRun: boolean) => void;
   onViewDDL?: (schemaName: string, tableName: string) => void;
+  onNewConsole?: () => void;
+  onOpenProperties: (dsId?: string) => void;
+  onAddDataSource: () => void;
+  onActivateDataSource: (ds: DataSourceConfig) => void;
+  onCopyDataSource: (dsId: string) => string | null;
+  onPasteDataSource: () => string | null;
+  onDuplicateDataSource: (dsId: string) => string | null;
+  onRemoveDataSource: (dsId: string) => void;
 }
 
-interface ContextMenuState {
+interface TableContextMenuState {
+  kind: 'table';
   x: number;
   y: number;
   schemaName: string;
   table: TableInfo;
 }
 
-function formatRowsCount(n: number | null): string {
-  if (n === null) return '';
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
-  return String(n);
+interface DSContextMenuState {
+  kind: 'ds';
+  x: number;
+  y: number;
+  ds: DataSourceConfig;
 }
+
+type ContextMenuState = TableContextMenuState | DSContextMenuState;
 
 function isViewKind(kind: TableInfo['kind']): boolean {
   return kind === 'view' || kind === 'matview';
@@ -134,10 +166,10 @@ function renderColumnTypeIcon(col: ColumnInfo) {
 function buildSelectColumnsSQL(schemaName: string, table: TableInfo): string {
   const qualified = `${quoteIdent(schemaName)}.${quoteIdent(table.name)}`;
   if (table.columns.length === 0) {
-    return `SELECT * FROM ${qualified} LIMIT 500;`;
+    return `select * from ${qualified} limit 500;`;
   }
-  const cols = table.columns.map((c) => `  ${quoteIdent(c.name)}`).join(',\n');
-  return `SELECT\n${cols}\nFROM ${qualified}\nLIMIT 500;`;
+  const cols = table.columns.map((c) => `    ${quoteIdent(c.name)}`).join(',\n');
+  return `select\n${cols}\nfrom ${qualified}\nlimit 500;`;
 }
 
 function buildInsertTemplateSQL(schemaName: string, table: TableInfo): string {
@@ -146,12 +178,12 @@ function buildInsertTemplateSQL(schemaName: string, table: TableInfo): string {
   const targetCols = cols.length > 0 ? cols : table.columns;
   const colNames = targetCols.map((c) => quoteIdent(c.name)).join(', ');
   const placeholders = targetCols.map((c) => (c.nullable ? 'NULL' : `/* ${c.name}: ${c.type} */`)).join(', ');
-  return `INSERT INTO ${qualified} (${colNames})\nVALUES (${placeholders});`;
+  return `insert into ${qualified} (${colNames})\nvalues (${placeholders});`;
 }
 
 function buildWhereTemplate(table: TableInfo): string {
   if (table.primaryKey.length > 0) {
-    return table.primaryKey.map((pk) => `${quoteIdent(pk)} = /* ${pk} */`).join(' AND ');
+    return table.primaryKey.map((pk) => `${quoteIdent(pk)} = /* ${pk} */`).join(' and ');
   }
   return '/* condition */';
 }
@@ -162,48 +194,95 @@ function buildUpdateTemplateSQL(schemaName: string, table: TableInfo): string {
   const nonPK = table.columns.filter((c) => !pkSet.has(c.name));
   const targetCols = nonPK.length > 0 ? nonPK : table.columns;
   const sets = targetCols
-    .map((c) => `  ${quoteIdent(c.name)} = /* ${c.type} */`)
+    .map((c) => `    ${quoteIdent(c.name)} = /* ${c.type} */`)
     .join(',\n');
-  return `UPDATE ${qualified}\nSET\n${sets}\nWHERE ${buildWhereTemplate(table)};`;
+  return `update ${qualified}\nset\n${sets}\nwhere ${buildWhereTemplate(table)};`;
 }
 
 function buildDeleteTemplateSQL(schemaName: string, table: TableInfo): string {
   const qualified = `${quoteIdent(schemaName)}.${quoteIdent(table.name)}`;
-  return `DELETE FROM ${qualified}\nWHERE ${buildWhereTemplate(table)};`;
+  return `delete from ${qualified}\nwhere ${buildWhereTemplate(table)};`;
 }
 
 export function SchemaExplorer({
   schema,
+  dataSources,
+  activeDataSourceId,
+  hasCopiedDataSource,
+  hostLabel = '127.0.0.1',
   loading,
   error,
   includeSystem,
+  dockSide,
+  onToggleDockSide,
   onToggleSystem,
   onRefresh,
   onOpenTable,
   onOpenCustomSQL,
   onViewDDL,
+  onNewConsole,
+  onOpenProperties,
+  onAddDataSource,
+  onActivateDataSource,
+  onCopyDataSource,
+  onPasteDataSource,
+  onDuplicateDataSource,
+  onRemoveDataSource,
 }: SchemaExplorerProps) {
   const [filter, setFilter] = useState('');
+  const [showFilter, setShowFilter] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(['db']));
+  const [selectedDsId, setSelectedDsId] = useState<string>(activeDataSourceId);
+  const [selectedNode, setSelectedNode] = useState<{ schemaName: string; table: TableInfo } | null>(null);
   const [ctxMenu, setCtxMenu] = useState<ContextMenuState | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const ctxMenuRef = useRef<HTMLDivElement | null>(null);
+  const filterInputRef = useRef<HTMLInputElement | null>(null);
+
+  const flashToast = (msg: string) => {
+    setToast(msg);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 1800);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeDataSourceId) {
+      setSelectedDsId(activeDataSourceId);
+      setExpanded((prev) => {
+        const next = new Set(prev);
+        next.add(`ds:${activeDataSourceId}`);
+        next.add('db');
+        return next;
+      });
+    }
+  }, [activeDataSourceId]);
 
   useEffect(() => {
     if (!schema) return;
     setExpanded((prev) => {
-      if (prev.size > 1) return prev;
       const next = new Set(prev);
+      if (activeDataSourceId) next.add(`ds:${activeDataSourceId}`);
       next.add('db');
       const publicSchema = schema.schemas.find((s) => s.name === 'public');
       const defaultSchema = publicSchema ?? schema.schemas.find((s) => !s.isSystem) ?? schema.schemas[0];
       if (defaultSchema) {
         next.add(`s:${defaultSchema.name}`);
+        next.add(`f:tables:${defaultSchema.name}`);
       }
       return next;
     });
-  }, [schema]);
+  }, [schema, activeDataSourceId]);
 
-  // Dismiss context menu on Escape or outside click.
   useEffect(() => {
     if (!ctxMenu) return;
     const onDocDown = (e: MouseEvent) => {
@@ -234,7 +313,7 @@ export function SchemaExplorer({
     });
   };
 
-  const toggleTable = (tKey: string, cKey: string) => {
+  const toggleTableExpand = (tKey: string, cKey: string) => {
     setExpanded((prev) => {
       const next = new Set(prev);
       if (next.has(tKey)) {
@@ -254,11 +333,68 @@ export function SchemaExplorer({
   ) => {
     e.preventDefault();
     e.stopPropagation();
-    const menuW = 236;
-    const menuH = table.kind === 'table' ? 264 : 168;
+    setSelectedNode({ schemaName, table });
+    const menuW = 240;
+    const menuH = table.kind === 'table' ? 270 : 176;
     const x = Math.min(Math.max(8, e.clientX), window.innerWidth - menuW - 8);
     const y = Math.min(Math.max(8, e.clientY), window.innerHeight - menuH - 8);
-    setCtxMenu({ x, y, schemaName, table });
+    setCtxMenu({ kind: 'table', x, y, schemaName, table });
+  };
+
+  const handleDSContextMenu = (e: React.MouseEvent, ds: DataSourceConfig) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setSelectedDsId(ds.id);
+    setSelectedNode(null);
+    const menuW = 236;
+    const menuH = 290;
+    const x = Math.min(Math.max(8, e.clientX), window.innerWidth - menuW - 8);
+    const y = Math.min(Math.max(8, e.clientY), window.innerHeight - menuH - 8);
+    setCtxMenu({ kind: 'ds', x, y, ds });
+  };
+
+  const handleExplorerKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    const tag = (e.target as HTMLElement).tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+    const mod = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+    const targetDsId = selectedDsId || activeDataSourceId;
+
+    if (mod && key === 'c' && !selectedNode && targetDsId) {
+      const selText = window.getSelection()?.toString() ?? '';
+      if (!selText) {
+        e.preventDefault();
+        const copiedName = onCopyDataSource(targetDsId);
+        if (copiedName) flashToast(`Copied '${copiedName}'`);
+      }
+      return;
+    }
+
+    if (mod && key === 'v' && hasCopiedDataSource) {
+      e.preventDefault();
+      const createdName = onPasteDataSource();
+      if (createdName) flashToast(`Created '${createdName}'`);
+      return;
+    }
+
+    if (mod && key === 'd' && !selectedNode && targetDsId) {
+      e.preventDefault();
+      const createdName = onDuplicateDataSource(targetDsId);
+      if (createdName) flashToast(`Created '${createdName}'`);
+      return;
+    }
+
+    if ((e.shiftKey || e.altKey) && e.key === 'Enter' && targetDsId) {
+      e.preventDefault();
+      onOpenProperties(targetDsId);
+      return;
+    }
+
+    if (e.key === 'Delete' && !selectedNode && targetDsId && dataSources.length > 1) {
+      e.preventDefault();
+      onRemoveDataSource(targetDsId);
+    }
   };
 
   const needle = filter.trim().toLowerCase();
@@ -273,8 +409,11 @@ export function SchemaExplorer({
         if (schemaMatch || t.name.toLowerCase().includes(needle)) return true;
         return t.columns.some((c) => c.name.toLowerCase().includes(needle));
       });
-      if (schemaMatch || tables.length > 0) {
-        out.push({ ...sc, tables });
+      const sequences = (sc.sequences ?? []).filter(
+        (seq) => schemaMatch || seq.name.toLowerCase().includes(needle),
+      );
+      if (schemaMatch || tables.length > 0 || sequences.length > 0) {
+        out.push({ ...sc, tables, sequences });
       }
     }
     return out;
@@ -293,280 +432,718 @@ export function SchemaExplorer({
     setCtxMenu(null);
   };
 
+  const renderTableItem = (scName: string, tbl: TableInfo) => {
+    const tKey = `t:${scName}.${tbl.name}`;
+    const cKey = `c:${scName}.${tbl.name}`;
+    const kKey = `k:${scName}.${tbl.name}`;
+    const iKey = `i:${scName}.${tbl.name}`;
+    const colMatch =
+      needle.length > 0 &&
+      !tbl.name.toLowerCase().includes(needle) &&
+      tbl.columns.some((c) => c.name.toLowerCase().includes(needle));
+    const tOpen = isOpen(tKey, colMatch);
+    const isSel = selectedNode?.schemaName === scName && selectedNode.table.name === tbl.name;
+    const keys = tbl.keys ?? [];
+
+    return (
+      <div key={tKey}>
+        <div
+          className={`tree-row tree-row-table${isSel ? ' selected-node' : ''}`}
+          tabIndex={0}
+          onClick={() => setSelectedNode({ schemaName: scName, table: tbl })}
+          onDoubleClick={() => onOpenTable(scName, tbl.name)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.altKey) {
+              onOpenTable(scName, tbl.name);
+            } else if (e.key === 'ArrowRight' && !tOpen) {
+              toggleTableExpand(tKey, cKey);
+            } else if (e.key === 'ArrowLeft' && tOpen) {
+              toggleTableExpand(tKey, cKey);
+            }
+          }}
+          onContextMenu={(e) => handleTableContextMenu(e, scName, tbl)}
+          title={`Click to select, double-click to open "${scName}"."${tbl.name}"`}
+        >
+          <button
+            type="button"
+            className="chevron-btn"
+            aria-label={`Toggle ${tbl.name}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleTableExpand(tKey, cKey);
+            }}
+          >
+            {tOpen ? <ChevronDownIcon size={11} /> : <ChevronRightIcon size={11} />}
+          </button>
+          <span className={`tree-icon ${isViewKind(tbl.kind) ? 'view' : 'table'}`}>
+            {isViewKind(tbl.kind) ? <ViewIcon size={13} /> : <TableIcon size={13} />}
+          </span>
+          <span className="tree-label">{tbl.name}</span>
+          <button
+            type="button"
+            className="tree-hover-action"
+            title="Open Data (LIMIT 500)"
+            aria-label={`Open ${tbl.name}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenTable(scName, tbl.name);
+            }}
+          >
+            <PlayIcon size={9} />
+          </button>
+        </div>
+
+        {tOpen && (
+          <div className="tree-children-indent">
+            <div className="tree-row tree-row-section" onClick={() => toggleKey(cKey)}>
+              <button
+                type="button"
+                className="chevron-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleKey(cKey);
+                }}
+              >
+                {isOpen(cKey, colMatch) ? <ChevronDownIcon size={11} /> : <ChevronRightIcon size={11} />}
+              </button>
+              <span className="tree-icon folder">
+                <FolderIcon size={13} />
+              </span>
+              <span className="tree-label">columns</span>
+              <span className="tree-count">{tbl.columns.length}</span>
+            </div>
+
+            {isOpen(cKey, colMatch) && (
+              <div className="tree-children-indent">
+                {tbl.columns.map((col) => (
+                  <div
+                    key={`${cKey}.${col.name}`}
+                    className="tree-row tree-row-leaf"
+                    title={`${col.name}: ${col.type}${col.nullable ? ' NULL' : ' NOT NULL'}${col.default ? ` DEFAULT ${col.default}` : ''}`}
+                  >
+                    {renderColumnTypeIcon(col)}
+                    <span className="tree-label">{col.name}</span>
+                    <span className="tree-meta-inline">
+                      {col.type}
+                      {col.default ? ` = ${col.default}` : ''}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {keys.length > 0 && (
+              <>
+                <div className="tree-row tree-row-section" onClick={() => toggleKey(kKey)}>
+                  <button
+                    type="button"
+                    className="chevron-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleKey(kKey);
+                    }}
+                  >
+                    {isOpen(kKey) ? <ChevronDownIcon size={11} /> : <ChevronRightIcon size={11} />}
+                  </button>
+                  <span className="tree-icon folder">
+                    <FolderIcon size={13} />
+                  </span>
+                  <span className="tree-label">keys</span>
+                  <span className="tree-count">{keys.length}</span>
+                </div>
+
+                {isOpen(kKey) && (
+                  <div className="tree-children-indent">
+                    {keys.map((k) => (
+                      <div
+                        key={`${kKey}.${k.name}`}
+                        className="tree-row tree-row-leaf"
+                        title={k.definition}
+                      >
+                        <span className={`tree-icon ${k.type === 'primary' || k.type === 'unique' ? 'pk' : 'fk'}`}>
+                          <KeyIcon size={12} />
+                        </span>
+                        <span className="tree-label">{k.name}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+
+            {tbl.indexes.length > 0 && (
+              <>
+                <div className="tree-row tree-row-section" onClick={() => toggleKey(iKey)}>
+                  <button
+                    type="button"
+                    className="chevron-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleKey(iKey);
+                    }}
+                  >
+                    {isOpen(iKey) ? <ChevronDownIcon size={11} /> : <ChevronRightIcon size={11} />}
+                  </button>
+                  <span className="tree-icon folder">
+                    <FolderIcon size={13} />
+                  </span>
+                  <span className="tree-label">indexes</span>
+                  <span className="tree-count">{tbl.indexes.length}</span>
+                </div>
+
+                {isOpen(iKey) && (
+                  <div className="tree-children-indent">
+                    {tbl.indexes.map((idx) => (
+                      <div
+                        key={`${iKey}.${idx.name}`}
+                        className="tree-row tree-row-leaf"
+                        title={idx.definition}
+                      >
+                        <span className={`tree-icon ${idx.primary ? 'pk' : 'idx'}`}>
+                          <IndexIcon size={12} />
+                        </span>
+                        <span className="tree-label">{idx.name}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderedSources: DataSourceConfig[] =
+    dataSources.length > 0
+      ? dataSources
+      : schema
+        ? [
+            {
+              id: 'fallback',
+              name: `${schema.database}@${hostLabel}`,
+              color: 'none',
+              host: hostLabel,
+              port: 5432,
+              user: 'postgres',
+              password: '',
+              database: schema.database,
+              sslMode: 'prefer',
+            },
+          ]
+        : [];
+
   return (
-    <aside className="explorer" aria-label="Database Explorer">
+    <aside
+      className="explorer dg-explorer"
+      aria-label="Database Explorer"
+      tabIndex={0}
+      onKeyDown={handleExplorerKeyDown}
+    >
       <div className="explorer-header">
         <span>Database</span>
         <button
           type="button"
-          className="btn btn-icon btn-ghost"
+          className="btn btn-icon btn-ghost dg-tb-btn"
+          onClick={onToggleDockSide}
+          title={`Dock explorer to ${dockSide === 'right' ? 'left' : 'right'}`}
+          aria-label="Swap explorer dock side"
+        >
+          <DockSwapIcon size={13} />
+        </button>
+      </div>
+
+      <div className="dg-explorer-toolbar">
+        <button
+          type="button"
+          className="btn btn-icon btn-ghost dg-tb-btn"
+          onClick={onAddDataSource}
+          title="New Data Source"
+          aria-label="New Data Source"
+        >
+          <PlusIcon size={13} />
+        </button>
+        <button
+          type="button"
+          className="btn btn-icon btn-ghost dg-tb-btn"
+          onClick={() => onOpenProperties(selectedDsId || activeDataSourceId)}
+          title="Data Source Properties (Shift+Enter)"
+          aria-label="Data Source Properties"
+        >
+          <SettingsGearIcon size={13} />
+        </button>
+        <button
+          type="button"
+          className="btn btn-icon btn-ghost dg-tb-btn"
           onClick={onRefresh}
           title="Refresh schema"
           disabled={loading}
         >
           <RefreshIcon size={13} />
         </button>
+        <span className="toolbar-sep" />
+        <button
+          type="button"
+          className="btn btn-icon btn-ghost dg-tb-btn"
+          onClick={() => onNewConsole?.()}
+          title="Open SQL Console"
+        >
+          <ConsoleIcon size={13} />
+        </button>
+        <button
+          type="button"
+          className="btn btn-icon btn-ghost dg-tb-btn"
+          disabled={!selectedNode}
+          onClick={() => selectedNode && onOpenTable(selectedNode.schemaName, selectedNode.table.name)}
+          title={selectedNode ? `Open data: ${selectedNode.table.name}` : 'Select a table to open data'}
+        >
+          <TableDataIcon size={13} />
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost dg-text-btn"
+          disabled={!selectedNode || !onViewDDL}
+          onClick={() => selectedNode && onViewDDL?.(selectedNode.schemaName, selectedNode.table.name)}
+          title={selectedNode ? `View DDL: ${selectedNode.table.name}` : 'Select a table to view DDL'}
+        >
+          DDL
+        </button>
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 2 }}>
+          <button
+            type="button"
+            className={`btn btn-icon btn-ghost dg-tb-btn${showFilter || filter ? ' active-tb' : ''}`}
+            onClick={() => {
+              setShowFilter((v) => !v);
+              window.requestAnimationFrame(() => filterInputRef.current?.focus());
+            }}
+            title="Filter objects"
+          >
+            <SearchIcon size={12} />
+          </button>
+          <button
+            type="button"
+            className={`btn btn-icon btn-ghost dg-tb-btn${includeSystem ? ' active-tb' : ''}`}
+            onClick={() => onToggleSystem(!includeSystem)}
+            title={includeSystem ? 'Hide system schemas (pg_catalog, information_schema)' : 'Show system schemas'}
+          >
+            <EyeIcon size={12} />
+          </button>
+        </div>
       </div>
 
-      <div className="explorer-controls">
-        <div className="search-box">
-          <SearchIcon size={12} />
-          <input
-            type="text"
-            className="input"
-            placeholder="Filter tables or columns…"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          />
+      {(showFilter || filter) && (
+        <div className="explorer-controls">
+          <div className="search-box">
+            <SearchIcon size={12} />
+            <input
+              ref={filterInputRef}
+              type="text"
+              className="input"
+              placeholder="Filter tables, columns, sequences…"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            />
+          </div>
         </div>
-        <label className="system-toggle">
-          <input
-            type="checkbox"
-            checked={includeSystem}
-            onChange={(e) => onToggleSystem(e.target.checked)}
-          />
-          <span>System schemas</span>
-        </label>
-      </div>
+      )}
+
+      {toast && <div className="explorer-toast">{toast}</div>}
 
       <div className="explorer-tree">
         {error && <div className="explorer-error">{error}</div>}
         {!schema && loading && <div className="explorer-message">Loading schema…</div>}
-        {!schema && !loading && !error && (
+        {!schema && !loading && !error && renderedSources.length === 0 && (
           <div className="explorer-message">No schema metadata available.</div>
         )}
 
-        {schema && (
-          <div>
-            <div
-              className="tree-row tree-row-db"
-              onClick={() => toggleKey('db')}
-              title={`Database: ${schema.database} (PostgreSQL ${schema.serverVersion})`}
-            >
-              <button
-                type="button"
-                className="chevron-btn"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleKey('db');
+        {renderedSources.map((ds) => {
+          const isActive = ds.id === activeDataSourceId || ds.id === 'fallback';
+          const isSelectedDs = !selectedNode && selectedDsId === ds.id;
+          const dsKey = `ds:${ds.id}`;
+          const dbCountLabel =
+            isActive && schema && schema.totalDatabases && schema.totalDatabases > 1
+              ? `1 of ${schema.totalDatabases}`
+              : '';
+
+          return (
+            <div key={ds.id}>
+              <div
+                className={`tree-row tree-row-ds${isSelectedDs ? ' selected-node' : ''}${isActive ? ' active-ds' : ' inactive-ds'}`}
+                tabIndex={0}
+                onClick={() => {
+                  setSelectedDsId(ds.id);
+                  setSelectedNode(null);
                 }}
+                onDoubleClick={() => {
+                  if (!isActive) {
+                    onActivateDataSource(ds);
+                  } else {
+                    toggleKey(dsKey);
+                  }
+                }}
+                onContextMenu={(e) => handleDSContextMenu(e, ds)}
+                title={`${ds.name} (${ds.host}:${ds.port}/${ds.database}) — Right-click for Properties, Ctrl+C/Ctrl+V to duplicate`}
               >
-                {isOpen('db', true) ? <ChevronDownIcon /> : <ChevronRightIcon />}
-              </button>
-              <span className="tree-icon db">
-                <DatabaseIcon />
-              </span>
-              <span className="tree-label">{schema.database}</span>
-              <span className="tree-meta">pg {schema.serverVersion}</span>
-            </div>
-
-            {isOpen('db', true) && (
-              <div className="tree-children-db">
-                {filteredSchemas.length === 0 && (
-                  <div className="explorer-message">No matching objects.</div>
+                <button
+                  type="button"
+                  className="chevron-btn"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (!isActive) {
+                      onActivateDataSource(ds);
+                    } else {
+                      toggleKey(dsKey);
+                    }
+                  }}
+                >
+                  {isActive && isOpen(dsKey, true) ? (
+                    <ChevronDownIcon size={11} />
+                  ) : (
+                    <ChevronRightIcon size={11} />
+                  )}
+                </button>
+                <span className="tree-icon">
+                  <PostgresLogoIcon size={14} />
+                </span>
+                {ds.color !== 'none' && <span className={`ds-color-dot c-${ds.color}`} />}
+                <span className="tree-label">{ds.name}</span>
+                {dbCountLabel && <span className="tree-pill-muted">{dbCountLabel}</span>}
+                {!isActive && (
+                  <button
+                    type="button"
+                    className="tree-hover-action tree-connect-btn"
+                    title={`Connect to ${ds.name}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onActivateDataSource(ds);
+                    }}
+                  >
+                    Connect
+                  </button>
                 )}
-                {filteredSchemas.map((sc) => {
-                  const sKey = `s:${sc.name}`;
-                  const sOpen = isOpen(sKey, true);
-                  return (
-                    <div key={sc.name}>
-                      <div
-                        className="tree-row tree-row-schema"
-                        onClick={() => toggleKey(sKey)}
-                        title={`Schema: ${sc.name}`}
-                      >
-                        <button
-                          type="button"
-                          className="chevron-btn"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleKey(sKey);
-                          }}
-                        >
-                          {sOpen ? <ChevronDownIcon /> : <ChevronRightIcon />}
-                        </button>
-                        <span className="tree-icon schema">
-                          <SchemaIcon />
-                        </span>
-                        <span className="tree-label">{sc.name}</span>
-                        <span className="tree-meta">{sc.tables.length}</span>
-                      </div>
+              </div>
 
-                      {sOpen && (
-                        <div className="tree-children-schema">
-                          {sc.tables.map((tbl) => {
-                            const tKey = `t:${sc.name}.${tbl.name}`;
-                            const colMatch =
-                              needle.length > 0 &&
-                              !tbl.name.toLowerCase().includes(needle) &&
-                              tbl.columns.some((c) => c.name.toLowerCase().includes(needle));
-                            const tOpen = isOpen(tKey, colMatch);
-                            const cKey = `c:${sc.name}.${tbl.name}`;
-                            const iKey = `i:${sc.name}.${tbl.name}`;
-                            const estLabel = formatRowsCount(tbl.estimatedRows);
+              {isActive && schema && isOpen(dsKey, true) && (
+                <div className="tree-children-indent">
+                  <div
+                    className="tree-row tree-row-db"
+                    onClick={() => toggleKey('db')}
+                    title={`Database: ${schema.database}`}
+                  >
+                    <button
+                      type="button"
+                      className="chevron-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleKey('db');
+                      }}
+                    >
+                      {isOpen('db', true) ? <ChevronDownIcon size={11} /> : <ChevronRightIcon size={11} />}
+                    </button>
+                    <span className="tree-icon db">
+                      <DatabaseIcon size={13} />
+                    </span>
+                    <span className="tree-label">{schema.database}</span>
+                    {schema.schemas.length > 1 && (
+                      <span className="tree-pill-muted">1 of {schema.schemas.length}</span>
+                    )}
+                  </div>
 
-                            return (
-                              <div key={tKey}>
-                                <div
-                                  className="tree-row tree-row-table"
-                                  onClick={() => onOpenTable(sc.name, tbl.name)}
-                                  onContextMenu={(e) => handleTableContextMenu(e, sc.name, tbl)}
-                                  title={`Click to query "${sc.name}"."${tbl.name}" (${tbl.kind}) — Right-click for actions`}
-                                >
-                                  <button
-                                    type="button"
-                                    className="chevron-btn"
-                                    aria-label={`Toggle ${tbl.name}`}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      toggleTable(tKey, cKey);
-                                    }}
-                                  >
-                                    {tOpen ? <ChevronDownIcon /> : <ChevronRightIcon />}
-                                  </button>
-                                  <span
-                                    className={`tree-icon ${isViewKind(tbl.kind) ? 'view' : 'table'}`}
-                                  >
-                                    {isViewKind(tbl.kind) ? <ViewIcon /> : <TableIcon />}
-                                  </span>
-                                  <span className="tree-label">{tbl.name}</span>
-                                  {estLabel && (
-                                    <span className="tree-meta tree-row-est">~{estLabel}</span>
-                                  )}
-                                  <button
-                                    type="button"
-                                    className="tree-hover-action"
-                                    title="Open Data (LIMIT 500)"
-                                    aria-label={`Open ${tbl.name}`}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      onOpenTable(sc.name, tbl.name);
-                                    }}
-                                  >
-                                    <PlayIcon size={9} />
-                                  </button>
-                                </div>
+                  {isOpen('db', true) && (
+                    <div className="tree-children-indent">
+                      {filteredSchemas.length === 0 && (
+                        <div className="explorer-message">No matching objects.</div>
+                      )}
+                      {filteredSchemas.map((sc) => {
+                        const sKey = `s:${sc.name}`;
+                        const sOpen = isOpen(sKey, true);
+                        const regularTables = sc.tables.filter((t) => !isViewKind(t.kind));
+                        const views = sc.tables.filter((t) => isViewKind(t.kind));
+                        const sequences = sc.sequences ?? [];
+                        const tFolderKey = `f:tables:${sc.name}`;
+                        const vFolderKey = `f:views:${sc.name}`;
+                        const seqFolderKey = `f:seqs:${sc.name}`;
 
-                                {tOpen && (
-                                  <div className="tree-children-table">
+                        return (
+                          <div key={sc.name}>
+                            <div
+                              className="tree-row tree-row-schema"
+                              onClick={() => toggleKey(sKey)}
+                              title={`Schema: ${sc.name}`}
+                            >
+                              <button
+                                type="button"
+                                className="chevron-btn"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleKey(sKey);
+                                }}
+                              >
+                                {sOpen ? <ChevronDownIcon size={11} /> : <ChevronRightIcon size={11} />}
+                              </button>
+                              <span className="tree-icon schema">
+                                <SchemaObjectIcon size={13} />
+                              </span>
+                              <span className="tree-label">{sc.name}</span>
+                            </div>
+
+                            {sOpen && (
+                              <div className="tree-children-indent">
+                                {regularTables.length > 0 && (
+                                  <>
                                     <div
                                       className="tree-row tree-row-section"
-                                      onClick={() => toggleKey(cKey)}
+                                      onClick={() => toggleKey(tFolderKey)}
                                     >
                                       <button
                                         type="button"
                                         className="chevron-btn"
                                         onClick={(e) => {
                                           e.stopPropagation();
-                                          toggleKey(cKey);
+                                          toggleKey(tFolderKey);
                                         }}
                                       >
-                                        {isOpen(cKey, colMatch) ? (
-                                          <ChevronDownIcon />
+                                        {isOpen(tFolderKey, true) ? (
+                                          <ChevronDownIcon size={11} />
                                         ) : (
-                                          <ChevronRightIcon />
+                                          <ChevronRightIcon size={11} />
                                         )}
                                       </button>
-                                      <span className="tree-label">
-                                        Columns ({tbl.columns.length})
+                                      <span className="tree-icon folder">
+                                        <FolderIcon size={13} />
                                       </span>
+                                      <span className="tree-label">tables</span>
+                                      <span className="tree-count">{regularTables.length}</span>
                                     </div>
+                                    {isOpen(tFolderKey, true) && (
+                                      <div className="tree-children-indent">
+                                        {regularTables.map((tbl) => renderTableItem(sc.name, tbl))}
+                                      </div>
+                                    )}
+                                  </>
+                                )}
 
-                                    {isOpen(cKey, colMatch) && (
-                                      <div className="tree-children-section">
-                                        {tbl.columns.map((col) => (
+                                {views.length > 0 && (
+                                  <>
+                                    <div
+                                      className="tree-row tree-row-section"
+                                      onClick={() => toggleKey(vFolderKey)}
+                                    >
+                                      <button
+                                        type="button"
+                                        className="chevron-btn"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          toggleKey(vFolderKey);
+                                        }}
+                                      >
+                                        {isOpen(vFolderKey, true) ? (
+                                          <ChevronDownIcon size={11} />
+                                        ) : (
+                                          <ChevronRightIcon size={11} />
+                                        )}
+                                      </button>
+                                      <span className="tree-icon folder">
+                                        <FolderIcon size={13} />
+                                      </span>
+                                      <span className="tree-label">views</span>
+                                      <span className="tree-count">{views.length}</span>
+                                    </div>
+                                    {isOpen(vFolderKey, true) && (
+                                      <div className="tree-children-indent">
+                                        {views.map((tbl) => renderTableItem(sc.name, tbl))}
+                                      </div>
+                                    )}
+                                  </>
+                                )}
+
+                                {sequences.length > 0 && (
+                                  <>
+                                    <div
+                                      className="tree-row tree-row-section"
+                                      onClick={() => toggleKey(seqFolderKey)}
+                                    >
+                                      <button
+                                        type="button"
+                                        className="chevron-btn"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          toggleKey(seqFolderKey);
+                                        }}
+                                      >
+                                        {isOpen(seqFolderKey, true) ? (
+                                          <ChevronDownIcon size={11} />
+                                        ) : (
+                                          <ChevronRightIcon size={11} />
+                                        )}
+                                      </button>
+                                      <span className="tree-icon folder">
+                                        <FolderIcon size={13} />
+                                      </span>
+                                      <span className="tree-label">sequences</span>
+                                      <span className="tree-count">{sequences.length}</span>
+                                    </div>
+                                    {isOpen(seqFolderKey, true) && (
+                                      <div className="tree-children-indent">
+                                        {sequences.map((seq) => (
                                           <div
-                                            key={`${cKey}.${col.name}`}
+                                            key={`seq:${sc.name}.${seq.name}`}
                                             className="tree-row tree-row-leaf"
-                                            title={`${col.name}: ${col.type}${col.nullable ? ' NULL' : ' NOT NULL'}${col.default ? ` DEFAULT ${col.default}` : ''}`}
+                                            title={`${sc.name}.${seq.name} (${seq.dataType ?? 'bigint'})`}
                                           >
-                                            {renderColumnTypeIcon(col)}
-                                            <span className="tree-label">{col.name}</span>
-                                            {col.isPrimaryKey && (
-                                              <span className="badge-pk">PK</span>
-                                            )}
-                                            {!col.nullable && !col.isPrimaryKey && (
-                                              <span className="badge-nn" title="NOT NULL">
-                                                NN
-                                              </span>
-                                            )}
-                                            <span className="tree-meta">{col.type}</span>
+                                            <span className="tree-icon seq">
+                                              <SequenceIcon size={12} />
+                                            </span>
+                                            <span className="tree-label">{seq.name}</span>
                                           </div>
                                         ))}
                                       </div>
                                     )}
-
-                                    {tbl.indexes.length > 0 && (
-                                      <>
-                                        <div
-                                          className="tree-row tree-row-section"
-                                          onClick={() => toggleKey(iKey)}
-                                        >
-                                          <button
-                                            type="button"
-                                            className="chevron-btn"
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              toggleKey(iKey);
-                                            }}
-                                          >
-                                            {isOpen(iKey) ? (
-                                              <ChevronDownIcon />
-                                            ) : (
-                                              <ChevronRightIcon />
-                                            )}
-                                          </button>
-                                          <span className="tree-label">
-                                            Indexes ({tbl.indexes.length})
-                                          </span>
-                                        </div>
-
-                                        {isOpen(iKey) && (
-                                          <div className="tree-children-section">
-                                            {tbl.indexes.map((idx) => (
-                                              <div
-                                                key={`${iKey}.${idx.name}`}
-                                                className="tree-row tree-row-leaf"
-                                                title={idx.definition}
-                                              >
-                                                <span
-                                                  className={`tree-icon ${idx.primary ? 'pk' : ''}`}
-                                                >
-                                                  <IndexIcon />
-                                                </span>
-                                                <span className="tree-label">{idx.name}</span>
-                                                {idx.primary && (
-                                                  <span className="badge-pk">PK</span>
-                                                )}
-                                                {!idx.primary && idx.unique && (
-                                                  <span className="badge-uniq">U</span>
-                                                )}
-                                                <span className="tree-meta">
-                                                  {idx.method}({idx.columns.join(', ')})
-                                                </span>
-                                              </div>
-                                            ))}
-                                          </div>
-                                        )}
-                                      </>
-                                    )}
-                                  </div>
+                                  </>
                                 )}
                               </div>
-                            );
-                          })}
-                        </div>
-                      )}
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
 
-      {ctxMenu && (
+      {/* Data Source Context Menu */}
+      {ctxMenu && ctxMenu.kind === 'ds' && (
+        <div
+          ref={ctxMenuRef}
+          className="context-menu"
+          style={{ left: ctxMenu.x, top: ctxMenu.y }}
+          role="menu"
+        >
+          <div className="context-menu-header">{ctxMenu.ds.name}</div>
+          <button
+            type="button"
+            className="context-menu-item"
+            onClick={() => {
+              onOpenProperties(ctxMenu.ds.id);
+              setCtxMenu(null);
+            }}
+          >
+            <SettingsGearIcon size={12} />
+            <span>Properties…</span>
+            <span className="ctx-shortcut">Shift+Enter</span>
+          </button>
+          {ctxMenu.ds.id !== activeDataSourceId && (
+            <button
+              type="button"
+              className="context-menu-item"
+              onClick={() => {
+                onActivateDataSource(ctxMenu.ds);
+                setCtxMenu(null);
+              }}
+            >
+              <PlayIcon size={11} />
+              <span>Connect / Switch Active</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="context-menu-item"
+            onClick={() => {
+              onNewConsole?.();
+              setCtxMenu(null);
+            }}
+          >
+            <ConsoleIcon size={12} />
+            <span>New Query Console</span>
+          </button>
+          <button
+            type="button"
+            className="context-menu-item"
+            onClick={() => {
+              onRefresh();
+              setCtxMenu(null);
+            }}
+          >
+            <RefreshIcon size={12} />
+            <span>Refresh</span>
+          </button>
+          <div className="context-menu-divider" />
+          <button
+            type="button"
+            className="context-menu-item"
+            onClick={() => {
+              const name = onDuplicateDataSource(ctxMenu.ds.id);
+              if (name) flashToast(`Created '${name}'`);
+              setCtxMenu(null);
+            }}
+          >
+            <DuplicateIcon size={12} />
+            <span>Duplicate</span>
+            <span className="ctx-shortcut">Ctrl+D</span>
+          </button>
+          <button
+            type="button"
+            className="context-menu-item"
+            onClick={() => {
+              const name = onCopyDataSource(ctxMenu.ds.id);
+              if (name) flashToast(`Copied '${name}'`);
+              setCtxMenu(null);
+            }}
+          >
+            <CopyIcon size={12} />
+            <span>Copy</span>
+            <span className="ctx-shortcut">Ctrl+C</span>
+          </button>
+          <button
+            type="button"
+            className="context-menu-item"
+            disabled={!hasCopiedDataSource}
+            onClick={() => {
+              const name = onPasteDataSource();
+              if (name) flashToast(`Created '${name}'`);
+              setCtxMenu(null);
+            }}
+          >
+            <DuplicateIcon size={12} />
+            <span>Paste</span>
+            <span className="ctx-shortcut">Ctrl+V</span>
+          </button>
+          <button
+            type="button"
+            className="context-menu-item"
+            onClick={() => {
+              void navigator.clipboard?.writeText(buildJdbcUrl(ctxMenu.ds)).catch(() => {});
+              flashToast('Copied JDBC URL');
+              setCtxMenu(null);
+            }}
+          >
+            <CopyIcon size={12} />
+            <span>Copy JDBC URL</span>
+          </button>
+          <div className="context-menu-divider" />
+          <button
+            type="button"
+            className="context-menu-item"
+            disabled={dataSources.length <= 1}
+            onClick={() => {
+              onRemoveDataSource(ctxMenu.ds.id);
+              setCtxMenu(null);
+            }}
+          >
+            <TrashIcon size={12} />
+            <span>Remove</span>
+            <span className="ctx-shortcut">Delete</span>
+          </button>
+        </div>
+      )}
+
+      {/* Table / View Context Menu */}
+      {ctxMenu && ctxMenu.kind === 'table' && (
         <div
           ref={ctxMenuRef}
           className="context-menu"
@@ -584,9 +1161,23 @@ export function SchemaExplorer({
               setCtxMenu(null);
             }}
           >
-            <PlayIcon size={11} />
-            <span>Open Data (LIMIT 500)</span>
+            <TableDataIcon size={12} />
+            <span>Open Data</span>
           </button>
+          {onViewDDL && (
+            <button
+              type="button"
+              className="context-menu-item"
+              onClick={() => {
+                onViewDDL(ctxMenu.schemaName, ctxMenu.table.name);
+                setCtxMenu(null);
+              }}
+            >
+              <ConsoleIcon size={12} />
+              <span>Go to DDL</span>
+            </button>
+          )}
+          <div className="context-menu-divider" />
           <button
             type="button"
             className="context-menu-item"
@@ -640,21 +1231,6 @@ export function SchemaExplorer({
             </>
           )}
           <div className="context-menu-divider" />
-          {onViewDDL && (
-            <button
-              type="button"
-              className="context-menu-item"
-              onClick={() => {
-                onViewDDL(ctxMenu.schemaName, ctxMenu.table.name);
-                setCtxMenu(null);
-              }}
-            >
-              <ConsoleIcon size={12} />
-              <span>
-                {ctxMenu.table.kind === 'table' ? 'View DDL (CREATE TABLE)' : 'View DDL'}
-              </span>
-            </button>
-          )}
           <button
             type="button"
             className="context-menu-item"

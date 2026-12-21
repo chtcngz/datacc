@@ -19,11 +19,10 @@ import {
 } from './api';
 import { ConsolePane } from './components/ConsolePane';
 import { ConnectScreen } from './components/ConnectScreen';
+import { DataSourcesModal, makeCopyName } from './components/DataSourcesModal';
 import {
-  CloseIcon,
-  CopyIcon,
-  DatabaseIcon,
   DataccLogoIcon,
+  DatabaseIcon,
   MoonIcon,
   PlusIcon,
   PostgresLogoIcon,
@@ -45,13 +44,13 @@ import {
 import type {
   ConnectPayload,
   ConsoleTab,
+  DataSourceConfig,
   EngineMode,
   QueryHistoryEntry,
   RedisConnectPayload,
   RedisSessionResponse,
   SchemaResponse,
   SessionResponse,
-  TableDDLResponse,
   ThemeMode,
 } from './types';
 
@@ -82,17 +81,49 @@ function bootstrapFromURL(): BootstrapParams {
 
 const initialBootstrap = bootstrapFromURL();
 
+function buildTableSelectSQL(
+  schemaName: string,
+  tableName: string,
+  whereClause: string,
+  orderByClause: string,
+  limit: number,
+  page: number,
+): string {
+  const parts = [`SELECT * FROM ${quoteIdent(schemaName)}.${quoteIdent(tableName)}`];
+  const w = whereClause.trim();
+  if (w) parts.push(`WHERE ${w}`);
+  const o = orderByClause.trim();
+  if (o) parts.push(`ORDER BY ${o}`);
+  // Request limit + 1 so backend detects whether another page exists (truncated = true).
+  parts.push(`LIMIT ${limit + 1}`);
+  const offset = Math.max(0, page) * limit;
+  if (offset > 0) parts.push(`OFFSET ${offset}`);
+  return `${parts.join(' ')};`;
+}
+
 function createTab(
   title: string,
   sql = '',
   sourceTablePreview: { schema: string; table: string } | null = null,
+  kind: 'console' | 'table' = sourceTablePreview ? 'table' : 'console',
+  viewMode: 'data' | 'ddl' = 'data',
 ): ConsoleTab {
   return {
     id: generateQueryId(),
+    kind,
+    viewMode,
     title,
     sql,
     executedSql: '',
     sourceTablePreview,
+    whereClause: '',
+    orderByClause: '',
+    totalRowCount: null,
+    countingRows: false,
+    ddlData: null,
+    ddlLoading: false,
+    ddlError: null,
+    activeSchema: sourceTablePreview?.schema ?? 'public',
     running: false,
     cancelling: false,
     activeQueryId: null,
@@ -101,6 +132,7 @@ function createTab(
     result: null,
     error: null,
     limit: 500,
+    page: 0,
     pendingChanges: emptyPendingChanges(),
     applying: false,
     mutateError: null,
@@ -128,16 +160,25 @@ export default function App() {
   const [schemaError, setSchemaError] = useState<string | null>(null);
   const [includeSystem, setIncludeSystem] = useState(false);
   const [showExplorer, setShowExplorer] = useState(true);
+  const [explorerSide, setExplorerSide] = useState<'left' | 'right'>('left');
   const [cursorPos, setCursorPos] = useState<CursorPosition>({ line: 1, col: 1, selectedChars: 0 });
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [queryHistory, setQueryHistory] = useState<QueryHistoryEntry[]>([]);
-  const [ddlModal, setDdlModal] = useState<TableDDLResponse | null>(null);
-  const [ddlLoading, setDdlLoading] = useState(false);
-  const [ddlError, setDdlError] = useState<string | null>(null);
   const [showConnectModal, setShowConnectModal] = useState(false);
 
-  const [tabs, setTabs] = useState<ConsoleTab[]>(() => [createTab('Console 1', '')]);
+  // In-memory DataGrip Data Sources (multiple connections & Ctrl+C/Ctrl+V copies)
+  const [dataSources, setDataSources] = useState<DataSourceConfig[]>([]);
+  const [activeDataSourceId, setActiveDataSourceId] = useState<string>('');
+  const [copiedDataSource, setCopiedDataSource] = useState<DataSourceConfig | null>(null);
+  const [propertiesModal, setPropertiesModal] = useState<{
+    open: boolean;
+    initialSelectedId: string | null;
+  }>({ open: false, initialSelectedId: null });
+  const dataSourcesRef = useRef(dataSources);
+  dataSourcesRef.current = dataSources;
+
+  const [tabs, setTabs] = useState<ConsoleTab[]>(() => [createTab('console_1', '', null, 'console')]);
   const [activeTabId, setActiveTabId] = useState<string>(() => tabs[0].id);
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
@@ -179,11 +220,38 @@ export default function App() {
     }
   }, []);
 
+  const seedInitialDataSource = useCallback((sess: SessionResponse) => {
+    setDataSources((prev) => {
+      if (prev.length > 0) return prev;
+      const id = generateQueryId();
+      const entry: DataSourceConfig = {
+        id,
+        name: `${sess.database || 'postgres'}@${sess.host || '127.0.0.1'}`,
+        color: 'none',
+        host: sess.host || '127.0.0.1',
+        port: sess.port || 5432,
+        user: sess.user || 'postgres',
+        password: '',
+        useCurrentPassword: true,
+        database: sess.database || 'postgres',
+        sslMode: sess.sslMode || 'prefer',
+        connectionType: 'default',
+        serverVersion: sess.serverVersion,
+        isAuto: sess.autoConnected,
+      };
+      setActiveDataSourceId(id);
+      return [entry];
+    });
+  }, []);
+
   const enterSessions = useCallback(
     async (pgSess: SessionResponse | null, rSess: RedisSessionResponse | null) => {
       if (pgSess) {
         setSession(pgSess);
         applyDefaultTheme(pgSess.defaultTheme);
+        if (pgSess.autoConnected || pgSess.connected) {
+          seedInitialDataSource(pgSess);
+        }
       }
       if (rSess) {
         setRedisSession(rSess);
@@ -201,7 +269,7 @@ export default function App() {
         setStage('connect');
       }
     },
-    [applyDefaultTheme, loadSchema],
+    [applyDefaultTheme, loadSchema, seedInitialDataSource],
   );
 
   useEffect(() => {
@@ -276,6 +344,24 @@ export default function App() {
       const sess = await connectSession(payload);
       setSession(sess);
       applyDefaultTheme(sess.defaultTheme);
+      const id = generateQueryId();
+      setDataSources([
+        {
+          id,
+          name: `${sess.database || 'postgres'}@${sess.host || '127.0.0.1'}`,
+          color: 'none',
+          host: sess.host,
+          port: sess.port,
+          user: sess.user,
+          password: payload.password,
+          useCurrentPassword: !payload.password,
+          database: sess.database,
+          sslMode: sess.sslMode,
+          connectionType: 'default',
+          serverVersion: sess.serverVersion,
+        },
+      ]);
+      setActiveDataSourceId(id);
       setActiveEngine('postgres');
       setShowConnectModal(false);
       setStage('ide');
@@ -454,37 +540,189 @@ export default function App() {
       if (!tab?.sourceTablePreview) return;
       const { schema: s, table: t } = tab.sourceTablePreview;
       const lim = tab.limit || 500;
-      const offset = Math.max(0, nextPage) * lim;
-      const sql = `SELECT * FROM ${quoteIdent(s)}.${quoteIdent(t)} LIMIT ${lim}${offset > 0 ? ` OFFSET ${offset}` : ''};`;
-      setTabs((prev) => prev.map((x) => (x.id === tabId ? { ...x, sql, page: nextPage } : x)));
+      const safePage = Math.max(0, nextPage);
+      const sql = buildTableSelectSQL(s, t, tab.whereClause ?? '', tab.orderByClause ?? '', lim, safePage);
+      setTabs((prev) => prev.map((x) => (x.id === tabId ? { ...x, sql, page: safePage } : x)));
       void handleRunSQL(tabId, sql, {
         limitOverride: lim,
-        pageOverride: nextPage,
+        pageOverride: safePage,
         sourcePreview: tab.sourceTablePreview,
       });
     },
     [handleRunSQL],
   );
 
-  const handleViewDDL = useCallback(async (schemaName: string, tableName: string) => {
-    setDdlLoading(true);
-    setDdlError(null);
-    setDdlModal({ schema: schemaName, table: tableName, kind: 'table', ddl: '' });
+  const handleChangePageSize = useCallback(
+    (tabId: string, newLimit: number) => {
+      const tab = tabsRef.current.find((t) => t.id === tabId);
+      if (!tab?.sourceTablePreview) return;
+      const { schema: s, table: t } = tab.sourceTablePreview;
+      const sql = buildTableSelectSQL(s, t, tab.whereClause ?? '', tab.orderByClause ?? '', newLimit, 0);
+      setTabs((prev) =>
+        prev.map((x) => (x.id === tabId ? { ...x, limit: newLimit, page: 0, sql } : x)),
+      );
+      void handleRunSQL(tabId, sql, {
+        limitOverride: newLimit,
+        pageOverride: 0,
+        sourcePreview: tab.sourceTablePreview,
+      });
+    },
+    [handleRunSQL],
+  );
+
+  const handleApplyWhereOrder = useCallback(
+    (tabId: string, whereClause: string, orderByClause: string) => {
+      const tab = tabsRef.current.find((t) => t.id === tabId);
+      if (!tab?.sourceTablePreview) return;
+      const { schema: s, table: t } = tab.sourceTablePreview;
+      const lim = tab.limit || 500;
+      const sql = buildTableSelectSQL(s, t, whereClause, orderByClause, lim, 0);
+      setTabs((prev) =>
+        prev.map((x) =>
+          x.id === tabId
+            ? { ...x, whereClause, orderByClause, page: 0, totalRowCount: null, sql }
+            : x,
+        ),
+      );
+      void handleRunSQL(tabId, sql, {
+        limitOverride: lim,
+        pageOverride: 0,
+        sourcePreview: tab.sourceTablePreview,
+      });
+    },
+    [handleRunSQL],
+  );
+
+  const handleRefreshTable = useCallback(
+    (tabId: string) => {
+      const tab = tabsRef.current.find((t) => t.id === tabId);
+      if (!tab?.sourceTablePreview) return;
+      const { schema: s, table: t } = tab.sourceTablePreview;
+      const lim = tab.limit || 500;
+      const p = tab.page ?? 0;
+      const sql = buildTableSelectSQL(s, t, tab.whereClause ?? '', tab.orderByClause ?? '', lim, p);
+      void handleRunSQL(tabId, sql, {
+        limitOverride: lim,
+        pageOverride: p,
+        sourcePreview: tab.sourceTablePreview,
+      });
+    },
+    [handleRunSQL],
+  );
+
+  const handleCountRows = useCallback(async (tabId: string): Promise<number | null> => {
+    const tab = tabsRef.current.find((t) => t.id === tabId);
+    if (!tab?.sourceTablePreview) return null;
+    const { schema: s, table: t } = tab.sourceTablePreview;
+    const w = (tab.whereClause ?? '').trim();
+    const countSQL = `SELECT count(*) FROM ${quoteIdent(s)}.${quoteIdent(t)}${w ? ` WHERE ${w}` : ''};`;
+    setTabs((prev) => prev.map((x) => (x.id === tabId ? { ...x, countingRows: true } : x)));
+    try {
+      const res = await executeQuery(countSQL, generateQueryId(), 1);
+      const raw = res.rows[0]?.[0];
+      const total = typeof raw === 'number' ? raw : Number(raw);
+      const validTotal = Number.isFinite(total) ? total : null;
+      setTabs((prev) =>
+        prev.map((x) =>
+          x.id === tabId ? { ...x, countingRows: false, totalRowCount: validTotal } : x,
+        ),
+      );
+      return validTotal;
+    } catch {
+      setTabs((prev) => prev.map((x) => (x.id === tabId ? { ...x, countingRows: false } : x)));
+      return null;
+    }
+  }, []);
+
+  const handleGoLastPage = useCallback(
+    async (tabId: string) => {
+      const tab = tabsRef.current.find((t) => t.id === tabId);
+      if (!tab?.sourceTablePreview) return;
+      let total = tab.totalRowCount ?? null;
+      if (total === null) {
+        total = await handleCountRows(tabId);
+      }
+      if (total === null) return;
+      const lim = tab.limit || 500;
+      const lastPage = Math.max(0, Math.ceil(total / lim) - 1);
+      handleChangePage(tabId, lastPage);
+    },
+    [handleCountRows, handleChangePage],
+  );
+
+  const loadDDLIntoTab = useCallback(async (tabId: string, schemaName: string, tableName: string) => {
+    setTabs((prev) =>
+      prev.map((x) => (x.id === tabId ? { ...x, ddlLoading: true, ddlError: null } : x)),
+    );
     try {
       const res = await fetchTableDDL(schemaName, tableName);
-      setDdlModal(res);
+      setTabs((prev) =>
+        prev.map((x) => (x.id === tabId ? { ...x, ddlLoading: false, ddlData: res, ddlError: null } : x)),
+      );
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setAuthError('Authentication token rejected.');
         setStage('auth');
-        setDdlModal(null);
         return;
       }
-      setDdlError(err instanceof Error ? err.message : 'Failed to load DDL.');
-    } finally {
-      setDdlLoading(false);
+      setTabs((prev) =>
+        prev.map((x) =>
+          x.id === tabId
+            ? { ...x, ddlLoading: false, ddlError: err instanceof Error ? err.message : 'Failed to load DDL.' }
+            : x,
+        ),
+      );
     }
   }, []);
+
+  const handleRefreshDDL = useCallback(
+    (tabId: string) => {
+      const tab = tabsRef.current.find((t) => t.id === tabId);
+      if (!tab?.sourceTablePreview) return;
+      void loadDDLIntoTab(tabId, tab.sourceTablePreview.schema, tab.sourceTablePreview.table);
+    },
+    [loadDDLIntoTab],
+  );
+
+  const handleToggleTabViewMode = useCallback(
+    (tabId: string, mode: 'data' | 'ddl') => {
+      const tab = tabsRef.current.find((t) => t.id === tabId);
+      if (!tab?.sourceTablePreview) return;
+      setTabs((prev) => prev.map((x) => (x.id === tabId ? { ...x, viewMode: mode } : x)));
+      if (mode === 'ddl' && !tab.ddlData && !tab.ddlLoading) {
+        void loadDDLIntoTab(tabId, tab.sourceTablePreview.schema, tab.sourceTablePreview.table);
+      } else if (mode === 'data' && !tab.result && !tab.running) {
+        handleRefreshTable(tabId);
+      }
+    },
+    [loadDDLIntoTab, handleRefreshTable],
+  );
+
+  const handleViewDDL = useCallback(
+    (schemaName: string, tableName: string) => {
+      const existing = tabsRef.current.find(
+        (t) =>
+          t.kind === 'table' &&
+          t.sourceTablePreview?.schema === schemaName &&
+          t.sourceTablePreview?.table === tableName,
+      );
+      if (existing) {
+        setActiveTabId(existing.id);
+        setTabs((prev) => prev.map((x) => (x.id === existing.id ? { ...x, viewMode: 'ddl' } : x)));
+        if (!existing.ddlData && !existing.ddlLoading) {
+          void loadDDLIntoTab(existing.id, schemaName, tableName);
+        }
+        return;
+      }
+      const sql = buildTableSelectSQL(schemaName, tableName, '', '', 500, 0);
+      const src = { schema: schemaName, table: tableName };
+      const newTab = createTab(tableName, sql, src, 'table', 'ddl');
+      setTabs((prev) => [...prev, newTab]);
+      setActiveTabId(newTab.id);
+      void loadDDLIntoTab(newTab.id, schemaName, tableName);
+    },
+    [loadDDLIntoTab],
+  );
 
   const handleCancelTab = useCallback(async (tabId: string) => {
     const currentTab = tabsRef.current.find((t) => t.id === tabId);
@@ -504,26 +742,40 @@ export default function App() {
 
   const handleAddTab = useCallback(() => {
     consoleSeqRef.current += 1;
-    const newTab = createTab(`Console ${consoleSeqRef.current}`, '');
+    const newTab = createTab(`console_${consoleSeqRef.current}`, '', null, 'console');
     setTabs((prev) => [...prev, newTab]);
     setActiveTabId(newTab.id);
   }, []);
 
   const handleOpenTable = useCallback(
     (schemaName: string, tableName: string) => {
-      const sql = `SELECT * FROM ${quoteIdent(schemaName)}.${quoteIdent(tableName)} LIMIT 500;`;
+      const existing = tabsRef.current.find(
+        (t) =>
+          t.kind === 'table' &&
+          t.sourceTablePreview?.schema === schemaName &&
+          t.sourceTablePreview?.table === tableName,
+      );
+      if (existing) {
+        setActiveTabId(existing.id);
+        setTabs((prev) => prev.map((x) => (x.id === existing.id ? { ...x, viewMode: 'data' } : x)));
+        if (!existing.result && !existing.running) {
+          handleRefreshTable(existing.id);
+        }
+        return;
+      }
+      const sql = buildTableSelectSQL(schemaName, tableName, '', '', 500, 0);
       const src = { schema: schemaName, table: tableName };
-      const newTab = createTab(tableName, sql, src);
+      const newTab = createTab(tableName, sql, src, 'table', 'data');
       setTabs((prev) => [...prev, newTab]);
       setActiveTabId(newTab.id);
       void handleRunSQL(newTab.id, sql, { limitOverride: 500, sourcePreview: src });
     },
-    [handleRunSQL],
+    [handleRunSQL, handleRefreshTable],
   );
 
   const handleOpenCustomSQL = useCallback(
     (title: string, sql: string, autoRun: boolean) => {
-      const newTab = createTab(title, sql, null);
+      const newTab = createTab(title, sql, null, 'console');
       setTabs((prev) => [...prev, newTab]);
       setActiveTabId(newTab.id);
       if (autoRun) {
@@ -543,7 +795,7 @@ export default function App() {
         const remaining = prev.filter((t) => t.id !== tabId);
         if (remaining.length === 0) {
           consoleSeqRef.current += 1;
-          const fresh = createTab(`Console ${consoleSeqRef.current}`, '');
+          const fresh = createTab(`console_${consoleSeqRef.current}`, '', null, 'console');
           setActiveTabId(fresh.id);
           return [fresh];
         }
@@ -560,7 +812,13 @@ export default function App() {
 
   const handleUpdateSQL = useCallback((tabId: string, sql: string) => {
     setTabs((prev) =>
-      prev.map((t) => (t.id === tabId ? { ...t, sql, sourceTablePreview: null } : t)),
+      prev.map((t) => (t.id === tabId ? { ...t, sql } : t)),
+    );
+  }, []);
+
+  const handleUpdateActiveSchema = useCallback((tabId: string, schemaName: string) => {
+    setTabs((prev) =>
+      prev.map((t) => (t.id === tabId ? { ...t, activeSchema: schemaName } : t)),
     );
   }, []);
 
@@ -579,6 +837,23 @@ export default function App() {
           pendingChanges: {
             ...t.pendingChanges,
             inserts: [{ tempId: generateQueryId(), values: {} }, ...t.pendingChanges.inserts],
+          },
+        };
+      }),
+    );
+  }, []);
+
+  const handleDuplicateRow = useCallback((tabId: string, values: Record<string, unknown>) => {
+    setTabs((prev) =>
+      prev.map((t) => {
+        if (t.id !== tabId) return t;
+        return {
+          ...t,
+          mutateError: null,
+          applyNotice: null,
+          pendingChanges: {
+            ...t.pendingChanges,
+            inserts: [{ tempId: generateQueryId(), values }, ...t.pendingChanges.inserts],
           },
         };
       }),
@@ -807,6 +1082,172 @@ export default function App() {
     }
   }, []);
 
+  const handleOpenProperties = useCallback((dsId?: string) => {
+    setPropertiesModal({
+      open: true,
+      initialSelectedId: dsId || activeDataSourceId || dataSourcesRef.current[0]?.id || null,
+    });
+  }, [activeDataSourceId]);
+
+  const handleAddDataSource = useCallback(() => {
+    const base =
+      dataSourcesRef.current.find((d) => d.id === activeDataSourceId) ?? dataSourcesRef.current[0];
+    const id = generateQueryId();
+    const fresh: DataSourceConfig = {
+      id,
+      name: `postgres@${base?.host || session?.host || '127.0.0.1'}`,
+      color: 'none',
+      host: base?.host || session?.host || '127.0.0.1',
+      port: base?.port || session?.port || 5432,
+      user: base?.user || session?.user || 'postgres',
+      password: '',
+      useCurrentPassword: false,
+      database: 'postgres',
+      sslMode: base?.sslMode || session?.sslMode || 'prefer',
+      connectionType: 'default',
+    };
+    setDataSources((prev) => [...prev, fresh]);
+    setPropertiesModal({ open: true, initialSelectedId: id });
+  }, [activeDataSourceId, session]);
+
+  const handleCopyDataSource = useCallback((dsId: string): string | null => {
+    const src = dataSourcesRef.current.find((d) => d.id === dsId);
+    if (!src) return null;
+    setCopiedDataSource({ ...src });
+    return src.name;
+  }, []);
+
+  const handlePasteDataSource = useCallback((): string | null => {
+    if (!copiedDataSource) return null;
+    const id = generateQueryId();
+    const nextName = makeCopyName(copiedDataSource.name, dataSourcesRef.current);
+    const clone: DataSourceConfig = {
+      ...copiedDataSource,
+      id,
+      name: nextName,
+      isAuto: false,
+    };
+    setDataSources((prev) => [...prev, clone]);
+    return nextName;
+  }, [copiedDataSource]);
+
+  const handleDuplicateDataSource = useCallback((dsId: string): string | null => {
+    const src = dataSourcesRef.current.find((d) => d.id === dsId);
+    if (!src) return null;
+    const id = generateQueryId();
+    const nextName = makeCopyName(src.name, dataSourcesRef.current);
+    const clone: DataSourceConfig = {
+      ...src,
+      id,
+      name: nextName,
+      isAuto: false,
+    };
+    setDataSources((prev) => [...prev, clone]);
+    return nextName;
+  }, []);
+
+  const handleActivateDataSource = useCallback(
+    async (ds: DataSourceConfig) => {
+      try {
+        const sess = await connectSession({
+          host: ds.host,
+          port: Number(ds.port) || 5432,
+          user: ds.user,
+          password: ds.password,
+          useCurrentPassword: Boolean(!ds.password && ds.useCurrentPassword),
+          database: ds.database,
+          sslMode: ds.sslMode || 'prefer',
+        });
+        setSession(sess);
+        setActiveDataSourceId(ds.id);
+        setDataSources((prev) =>
+          prev.map((x) => (x.id === ds.id ? { ...x, serverVersion: sess.serverVersion } : x)),
+        );
+        void loadSchema(includeSystem);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          setAuthError('Authentication token rejected.');
+          setStage('auth');
+          return;
+        }
+        setSchemaError(err instanceof Error ? err.message : 'Failed to switch data source.');
+      }
+    },
+    [includeSystem, loadSchema],
+  );
+
+  const handleRemoveDataSource = useCallback(
+    (dsId: string) => {
+      const prevList = dataSourcesRef.current;
+      if (prevList.length <= 1) return;
+      const nextList = prevList.filter((d) => d.id !== dsId);
+      setDataSources(nextList);
+      if (dsId === activeDataSourceId && nextList[0]) {
+        void handleActivateDataSource(nextList[0]);
+      }
+    },
+    [activeDataSourceId, handleActivateDataSource],
+  );
+
+  const handleSaveDataSources = useCallback(
+    async (nextList: DataSourceConfig[], selectedId: string, closeModal: boolean) => {
+      const target = nextList.find((d) => d.id === selectedId);
+      if (target) {
+        const sess = await connectSession({
+          host: target.host,
+          port: Number(target.port) || 5432,
+          user: target.user,
+          password: target.password,
+          useCurrentPassword: Boolean(!target.password && target.useCurrentPassword),
+          database: target.database,
+          sslMode: target.sslMode || 'prefer',
+        });
+        setSession(sess);
+        setActiveDataSourceId(target.id);
+        setDataSources(
+          nextList.map((d) =>
+            d.id === target.id ? { ...d, serverVersion: sess.serverVersion } : d,
+          ),
+        );
+        void loadSchema(includeSystem);
+      } else {
+        setDataSources(nextList);
+      }
+      if (closeModal) {
+        setPropertiesModal({ open: false, initialSelectedId: null });
+      }
+    },
+    [includeSystem, loadSchema],
+  );
+
+  const renderExplorer = () => (
+    <SchemaExplorer
+      schema={schema}
+      dataSources={dataSources}
+      activeDataSourceId={activeDataSourceId}
+      hasCopiedDataSource={Boolean(copiedDataSource)}
+      hostLabel={session?.host || '127.0.0.1'}
+      loading={schemaLoading}
+      error={schemaError}
+      includeSystem={includeSystem}
+      dockSide={explorerSide}
+      onToggleDockSide={() => setExplorerSide((s) => (s === 'right' ? 'left' : 'right'))}
+      onToggleSystem={handleToggleSystem}
+      onRefresh={() => void loadSchema(includeSystem)}
+      onOpenTable={handleOpenTable}
+      onOpenCustomSQL={handleOpenCustomSQL}
+      onViewDDL={handleViewDDL}
+      onNewConsole={handleAddTab}
+      onOpenProperties={handleOpenProperties}
+      onAddDataSource={handleAddDataSource}
+      onActivateDataSource={(ds) => void handleActivateDataSource(ds)}
+      onCopyDataSource={handleCopyDataSource}
+      onPasteDataSource={handlePasteDataSource}
+      onDuplicateDataSource={handleDuplicateDataSource}
+      onRemoveDataSource={handleRemoveDataSource}
+    />
+  );
+
   if (stage === 'loading') {
     return (
       <div className="gate-screen">
@@ -831,6 +1272,7 @@ export default function App() {
 
   const hostPart = session?.host ? `${session.user}@${session.host}:${session.port}` : 'PostgreSQL';
   const dbPart = session?.database || schema?.database || '';
+  const connectionLabel = session?.host ? `${dbPart || session.user}@${session.host}` : dbPart;
   const redisHostPart = redisSession?.host ? `${redisSession.host}:${redisSession.port}` : 'Redis';
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
   const activeSchema =
@@ -972,36 +1414,29 @@ export default function App() {
               }}
             />
           ) : (
-            <PanelGroup direction="horizontal" style={{ height: '100%', width: '100%' }}>
-              {showExplorer && (
+            <PanelGroup
+              key={`pg-${explorerSide}`}
+              direction="horizontal"
+              style={{ height: '100%', width: '100%' }}
+            >
+              {showExplorer && explorerSide === 'left' && (
                 <>
-                  <Panel defaultSize={22} minSize={14} maxSize={45} order={1}>
-                    <div className="island-panel">
-                      <SchemaExplorer
-                        schema={schema}
-                        loading={schemaLoading}
-                        error={schemaError}
-                        includeSystem={includeSystem}
-                        onToggleSystem={handleToggleSystem}
-                        onRefresh={() => void loadSchema(includeSystem)}
-                        onOpenTable={handleOpenTable}
-                        onOpenCustomSQL={handleOpenCustomSQL}
-                        onViewDDL={(s, t) => void handleViewDDL(s, t)}
-                      />
-                    </div>
+                  <Panel defaultSize={21} minSize={14} maxSize={45} order={1}>
+                    <div className="island-panel">{renderExplorer()}</div>
                   </Panel>
 
                   <PanelResizeHandle className="resize-handle-h" />
                 </>
               )}
 
-              <Panel defaultSize={showExplorer ? 78 : 100} minSize={40} order={2}>
+              <Panel defaultSize={showExplorer ? 79 : 100} minSize={40} order={2}>
                 <ConsolePane
                   tabs={tabs}
                   activeTabId={activeTabId}
                   theme={theme}
                   schema={schema}
                   dbName={dbPart}
+                  connectionLabel={connectionLabel}
                   exporting={exporting}
                   exportError={exportError}
                   onSelectTab={setActiveTabId}
@@ -1009,10 +1444,12 @@ export default function App() {
                   onCloseTab={handleCloseTab}
                   onUpdateSQL={handleUpdateSQL}
                   onUpdateLimit={handleUpdateLimit}
+                  onUpdateActiveSchema={handleUpdateActiveSchema}
                   onRunSQL={(tabId, sql) => void handleRunSQL(tabId, sql)}
                   onCancelTab={(tabId) => void handleCancelTab(tabId)}
                   onCursorChange={setCursorPos}
                   onAddRow={handleAddRow}
+                  onDuplicateRow={handleDuplicateRow}
                   onToggleDeleteRow={handleToggleDeleteRow}
                   onRemoveInsertRow={handleRemoveInsertRow}
                   onUpdateCell={handleUpdateCell}
@@ -1034,10 +1471,27 @@ export default function App() {
                   onOpenCustomSQL={handleOpenCustomSQL}
                   onExplainSQL={handleExplainSQL}
                   onChangePage={handleChangePage}
+                  onChangePageSize={handleChangePageSize}
+                  onApplyWhereOrder={handleApplyWhereOrder}
+                  onCountRows={(tabId) => void handleCountRows(tabId)}
+                  onGoLastPage={(tabId) => void handleGoLastPage(tabId)}
+                  onRefreshTable={handleRefreshTable}
+                  onToggleTabViewMode={handleToggleTabViewMode}
+                  onRefreshDDL={handleRefreshDDL}
                   history={queryHistory}
                   onClearHistory={() => setQueryHistory([])}
                 />
               </Panel>
+
+              {showExplorer && explorerSide === 'right' && (
+                <>
+                  <PanelResizeHandle className="resize-handle-h" />
+
+                  <Panel defaultSize={21} minSize={14} maxSize={45} order={3}>
+                    <div className="island-panel">{renderExplorer()}</div>
+                  </Panel>
+                </>
+              )}
             </PanelGroup>
           )}
         </main>
@@ -1106,67 +1560,17 @@ export default function App() {
         )}
       </footer>
 
-      {ddlModal && (
-        <div className="modal-backdrop" onClick={() => setDdlModal(null)}>
-          <div
-            className="modal-card"
-            style={{ maxWidth: 720, maxHeight: '82vh' }}
-            onClick={(e) => e.stopPropagation()}
-            role="dialog"
-            aria-modal="true"
-          >
-            <div className="modal-header">
-              <span>
-                DDL: {ddlModal.schema}.{ddlModal.table} ({ddlModal.kind})
-              </span>
-              <button
-                type="button"
-                className="btn btn-icon btn-ghost"
-                onClick={() => setDdlModal(null)}
-                aria-label="Close DDL"
-              >
-                <CloseIcon size={12} />
-              </button>
-            </div>
-            {ddlLoading ? (
-              <div className="results-empty" style={{ minHeight: 160 }}>
-                <span className="spinner" />
-                <span>Generating DDL…</span>
-              </div>
-            ) : ddlError ? (
-              <div className="inline-banner error">{ddlError}</div>
-            ) : (
-              <pre className="modal-sql-body">{ddlModal.ddl}</pre>
-            )}
-            <div className="modal-footer">
-              <button
-                type="button"
-                className="btn"
-                disabled={!ddlModal.ddl}
-                onClick={() => void navigator.clipboard?.writeText(ddlModal.ddl).catch(() => {})}
-              >
-                <CopyIcon size={11} />
-                <span>Copy DDL</span>
-              </button>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button type="button" className="btn" onClick={() => setDdlModal(null)}>
-                  Close
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={!ddlModal.ddl}
-                  onClick={() => {
-                    handleOpenCustomSQL(`DDL ${ddlModal.table}`, ddlModal.ddl, false);
-                    setDdlModal(null);
-                  }}
-                >
-                  Open in Console
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+      {propertiesModal.open && (
+        <DataSourcesModal
+          dataSources={dataSources}
+          activeDataSourceId={activeDataSourceId}
+          initialSelectedId={propertiesModal.initialSelectedId}
+          includeSystem={includeSystem}
+          schema={schema}
+          onToggleSystem={handleToggleSystem}
+          onSave={handleSaveDataSources}
+          onClose={() => setPropertiesModal({ open: false, initialSelectedId: null })}
+        />
       )}
 
       {showConnectModal && (

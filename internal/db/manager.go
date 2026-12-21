@@ -80,9 +80,51 @@ func NewManager(ctx context.Context, autoCfg ConnectParams) *Manager {
 	return m
 }
 
+func (m *Manager) resolveParams(params ConnectParams) ConnectParams {
+	if params.Password == "" && params.UseCurrentPassword {
+		m.mu.RLock()
+		params.Password = m.params.Password
+		m.mu.RUnlock()
+	}
+	params.UseCurrentPassword = false
+	return params
+}
+
+// TestConnection verifies PostgreSQL connectivity using a temporary pool without altering the active session.
+func (m *Manager) TestConnection(ctx context.Context, params ConnectParams) (TestConnectionResult, error) {
+	resolved := m.resolveParams(params)
+	normalized, err := normalizeConnectParams(resolved)
+	if err != nil {
+		return TestConnectionResult{}, err
+	}
+
+	testCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+
+	start := time.Now()
+	tmpPool, err := m.newPool(testCtx, normalized)
+	if err != nil {
+		return TestConnectionResult{}, fmt.Errorf("create pool: %w", err)
+	}
+	defer tmpPool.Close()
+
+	if err := tmpPool.Ping(testCtx); err != nil {
+		return TestConnectionResult{}, fmt.Errorf("connect failed: %w", err)
+	}
+
+	version, _ := fetchServerVersion(testCtx, tmpPool)
+	dur := float64(time.Since(start).Microseconds()) / 1000.0
+	return TestConnectionResult{
+		OK:            true,
+		ServerVersion: version,
+		DurationMs:    float64(int(dur*10+0.5)) / 10,
+	}, nil
+}
+
 // Connect opens a new in-memory connection pool, verifies it, and atomically swaps out any previous pool.
 func (m *Manager) Connect(ctx context.Context, params ConnectParams) (SessionInfo, error) {
-	normalized, err := normalizeConnectParams(params)
+	resolved := m.resolveParams(params)
+	normalized, err := normalizeConnectParams(resolved)
 	if err != nil {
 		return SessionInfo{}, err
 	}

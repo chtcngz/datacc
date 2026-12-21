@@ -1,5 +1,5 @@
-# Stage 1: Build frontend (Vite, base: './')
-FROM node:22-alpine AS web-builder
+# Stage 1: Build frontend (Vite, base: './') on native build platform
+FROM --platform=$BUILDPLATFORM node:22-alpine AS web-builder
 WORKDIR /src/web
 
 COPY web/package.json web/package-lock.json ./
@@ -8,9 +8,11 @@ RUN npm ci
 COPY web/ ./
 RUN npx tsc --noEmit && npx vite build
 
-# Stage 2: Build static Go binary with embedded frontend
-FROM golang:1.24-alpine AS go-builder
+# Stage 2: Cross-compile static Go binary with embedded frontend (no QEMU needed)
+FROM --platform=$BUILDPLATFORM golang:1.24-alpine AS go-builder
 ARG VERSION=dev
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
 RUN apk add --no-cache ca-certificates
 
 WORKDIR /src
@@ -22,7 +24,7 @@ COPY internal/ ./internal/
 RUN rm -rf ./internal/api/dist
 COPY --from=web-builder /src/web/dist ./internal/api/dist
 
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -trimpath -ldflags="-s -w -X main.Version=${VERSION}" -o /out/datacc ./cmd/server
 
 # Stage 3: Minimal scratch runtime

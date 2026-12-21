@@ -37,14 +37,27 @@ import {
   ConsoleIcon,
   CopyIcon,
   DownloadIcon,
+  DuplicateIcon,
   EyeIcon,
   FilterIcon,
+  FirstPageIcon,
   KeyIcon,
-  LockIcon,
+  LastPageIcon,
+  MinusIcon,
+  MoreVerticalIcon,
+  NextPageIcon,
+  OrderByIcon,
   PlusIcon,
+  PrevPageIcon,
+  RefreshIcon,
+  SearchIcon,
   SidebarRightIcon,
   SortAscIcon,
+  SortBothIcon,
   SortDescIcon,
+  StopIcon,
+  SubmitUpIcon,
+  TransposeIcon,
   TrashIcon,
   TypeArrayIcon,
   TypeBinaryIcon,
@@ -56,6 +69,7 @@ import {
   TypeUuidIcon,
   UndoIcon,
 } from './Icons';
+import { LocalFilterPopover, serializeFilterValue } from './LocalFilterPopover';
 
 interface ResultsGridProps {
   running: boolean;
@@ -69,7 +83,13 @@ interface ResultsGridProps {
   exporting: boolean;
   exportError: string | null;
   canFullExport: boolean;
+  isTableTab?: boolean;
+  whereClause?: string;
+  orderByClause?: string;
+  totalRowCount?: number | null;
+  countingRows?: boolean;
   onAddRow: () => void;
+  onDuplicateRow?: (values: Record<string, unknown>) => void;
   onToggleDeleteRow: (rowIndex: number) => void;
   onRemoveInsertRow: (tempId: string) => void;
   onUpdateCell: (rowIndex: number, colName: string, colIndex: number, value: unknown) => void;
@@ -84,6 +104,13 @@ interface ResultsGridProps {
   canPaginate?: boolean;
   page?: number;
   onChangePage?: (page: number) => void;
+  onChangePageSize?: (pageSize: number) => void;
+  onApplyWhereOrder?: (whereClause: string, orderByClause: string) => void;
+  onCountRows?: () => void;
+  onGoLastPage?: () => void;
+  onRefresh?: () => void;
+  onCancel?: () => void;
+  onViewDDL?: () => void;
 }
 
 type SelectedCellTarget =
@@ -272,13 +299,25 @@ function renderCellContent(value: unknown, dataType: string) {
   return String(value);
 }
 
-function estimateColWidth(name: string, dataType: string): number {
-  const headerLen = Math.max(name.length, dataType.length);
-  if (dataType === 'uuid' || dataType === 'timestamptz') return 265;
-  if (dataType === 'json' || dataType === 'jsonb') return 240;
-  if (dataType === 'bool') return 94;
-  if (dataType === 'int2' || dataType === 'int4') return 108;
-  return Math.min(340, Math.max(126, headerLen * 8 + 44));
+function estimateColWidth(name: string, dataType: string, sampleRows?: unknown[][], colIndex?: number): number {
+  let contentLen = Math.max(name.length, 6);
+  if (sampleRows && colIndex !== undefined) {
+    const cap = Math.min(sampleRows.length, 50);
+    for (let i = 0; i < cap; i++) {
+      const v = sampleRows[i]?.[colIndex];
+      if (v === null || v === undefined) continue;
+      const len = typeof v === 'object' ? JSON.stringify(v).length : String(v).length;
+      if (len > contentLen) contentLen = len;
+    }
+  }
+  const dt = dataType.toLowerCase();
+  if (dt === 'uuid' || dt === 'timestamptz') return 260;
+  if (dt === 'json' || dt === 'jsonb') return 240;
+  if (dt === 'bool') return 98;
+  // Header chrome (type icon + funnel + sort arrows + padding) ~= 68px; 8.2px per mono char
+  const headerMin = name.length * 8.2 + 68;
+  const contentWidth = contentLen * 8.1 + 24;
+  return Math.min(320, Math.max(96, Math.round(Math.max(headerMin, contentWidth))));
 }
 
 function formatDuration(ms: number): string {
@@ -362,6 +401,38 @@ function compareGridValues(a: unknown, b: unknown, dataType: string): number {
   return formatCellPlainText(a).localeCompare(formatCellPlainText(b));
 }
 
+const PAGE_SIZE_OPTIONS = [100, 250, 500, 1000, 5000];
+
+function buildDelimitedFromGrid(result: QueryResponse, delim: string): string {
+  const cols = result.columns.map((c) => c.name);
+  const esc = (v: unknown) => {
+    if (v === null || v === undefined) return '';
+    const s = formatCellPlainText(v).replace(/\r?\n/g, ' ');
+    return s;
+  };
+  const lines = [cols.join(delim)];
+  for (const row of result.rows) {
+    lines.push(row.map(esc).join(delim));
+  }
+  return lines.join('\n');
+}
+
+function buildMarkdownFromGrid(result: QueryResponse): string {
+  const cols = result.columns.map((c) => c.name);
+  const esc = (v: unknown) => {
+    if (v === null || v === undefined) return 'NULL';
+    return formatCellPlainText(v).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+  };
+  const lines = [
+    `| ${cols.join(' | ')} |`,
+    `| ${cols.map(() => '---').join(' | ')} |`,
+  ];
+  for (const row of result.rows) {
+    lines.push(`| ${row.map(esc).join(' | ')} |`);
+  }
+  return lines.join('\n');
+}
+
 export function ResultsGrid({
   running,
   elapsedMs,
@@ -374,7 +445,13 @@ export function ResultsGrid({
   exporting,
   exportError,
   canFullExport,
+  isTableTab = false,
+  whereClause = '',
+  orderByClause = '',
+  totalRowCount = null,
+  countingRows = false,
   onAddRow,
+  onDuplicateRow,
   onToggleDeleteRow,
   onRemoveInsertRow,
   onUpdateCell,
@@ -389,10 +466,22 @@ export function ResultsGrid({
   canPaginate = false,
   page = 0,
   onChangePage,
+  onChangePageSize,
+  onApplyWhereOrder,
+  onCountRows,
+  onGoLastPage,
+  onRefresh,
+  onCancel,
+  onViewDDL,
 }: ResultsGridProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
+  const colMenuRef = useRef<HTMLDivElement | null>(null);
+  const pageSizeMenuRef = useRef<HTMLDivElement | null>(null);
+  const pageMoreMenuRef = useRef<HTMLDivElement | null>(null);
+  const whereInputRef = useRef<HTMLInputElement | null>(null);
+  const quickFilterInputRef = useRef<HTMLInputElement | null>(null);
   const gridCtxMenuRef = useRef<HTMLDivElement | null>(null);
   const valueTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const skipBlurCommitRef = useRef(false);
@@ -403,6 +492,21 @@ export function ResultsGrid({
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnSizing, setColumnSizing] = useState<ColumnSizingState>({});
   const [quickFilter, setQuickFilter] = useState('');
+  const [showSearchBar, setShowSearchBar] = useState(false);
+  const [columnFilters, setColumnFilters] = useState<Record<string, Set<string>>>({});
+  const [openFilterCol, setOpenFilterCol] = useState<{
+    colName: string;
+    colIndex: number;
+    rect: DOMRect;
+  } | null>(null);
+  const [hiddenCols, setHiddenCols] = useState<Set<string>>(() => new Set());
+  const [showColMenu, setShowColMenu] = useState(false);
+  const [transpose, setTranspose] = useState(false);
+  const [exportFormat, setExportFormat] = useState<'csv' | 'json' | 'sql' | 'tsv' | 'md'>('csv');
+  const [whereDraft, setWhereDraft] = useState(whereClause);
+  const [orderDraft, setOrderDraft] = useState(orderByClause);
+  const [showPageSizeMenu, setShowPageSizeMenu] = useState(false);
+  const [showPageMoreMenu, setShowPageMoreMenu] = useState(false);
   const [showValuePanel, setShowValuePanel] = useState(false);
   const [valueDraft, setValueDraft] = useState('');
   const [valueError, setValueError] = useState<string | null>(null);
@@ -418,6 +522,14 @@ export function ResultsGrid({
   const [copied, setCopied] = useState(false);
   const [previewCopied, setPreviewCopied] = useState(false);
   const [planMode, setPlanMode] = useState<'tree' | 'grid'>('tree');
+
+  useEffect(() => {
+    setWhereDraft(whereClause);
+  }, [whereClause]);
+
+  useEffect(() => {
+    setOrderDraft(orderByClause);
+  }, [orderByClause]);
 
   const flashCopyToast = useCallback((label: string) => {
     setCopyToast(label);
@@ -463,16 +575,31 @@ export function ResultsGrid({
     };
   }, [gridCtxMenu]);
 
-  // Close Export dropdown on outside click / Escape.
+  // Close dropdown menus on outside click / Escape.
   useEffect(() => {
-    if (!showExportMenu) return;
+    if (!showExportMenu && !showColMenu && !showPageSizeMenu && !showPageMoreMenu) return;
     const onDocClick = (e: MouseEvent) => {
-      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (showExportMenu && exportMenuRef.current && !exportMenuRef.current.contains(target)) {
         setShowExportMenu(false);
+      }
+      if (showColMenu && colMenuRef.current && !colMenuRef.current.contains(target)) {
+        setShowColMenu(false);
+      }
+      if (showPageSizeMenu && pageSizeMenuRef.current && !pageSizeMenuRef.current.contains(target)) {
+        setShowPageSizeMenu(false);
+      }
+      if (showPageMoreMenu && pageMoreMenuRef.current && !pageMoreMenuRef.current.contains(target)) {
+        setShowPageMoreMenu(false);
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowExportMenu(false);
+      if (e.key === 'Escape') {
+        setShowExportMenu(false);
+        setShowColMenu(false);
+        setShowPageSizeMenu(false);
+        setShowPageMoreMenu(false);
+      }
     };
     document.addEventListener('mousedown', onDocClick);
     document.addEventListener('keydown', onKey);
@@ -480,7 +607,7 @@ export function ResultsGrid({
       document.removeEventListener('mousedown', onDocClick);
       document.removeEventListener('keydown', onKey);
     };
-  }, [showExportMenu]);
+  }, [showExportMenu, showColMenu, showPageSizeMenu, showPageMoreMenu]);
 
   // Close Preview SQL modal on Escape.
   useEffect(() => {
@@ -498,10 +625,14 @@ export function ResultsGrid({
     setEditing(null);
     setSorting([]);
     setQuickFilter('');
+    setColumnFilters({});
+    setOpenFilterCol(null);
     setShowPreviewModal(false);
     setGridCtxMenu(null);
     setValueError(null);
     setPlanMode('tree');
+    setShowPageSizeMenu(false);
+    setShowPageMoreMenu(false);
   }, [result?.queryId]);
 
   const colMetaMap = useMemo(() => {
@@ -518,36 +649,76 @@ export function ResultsGrid({
   const isEditableTable = Boolean(result?.table?.editable);
   const explainPlan = useMemo(() => detectExplainPlan(result), [result]);
 
+  const activeColFilterCount = useMemo(
+    () => Object.values(columnFilters).filter((s) => s.size > 0).length,
+    [columnFilters],
+  );
+
+  const visibleColumnsMeta = useMemo(() => {
+    if (!result) return [];
+    return result.columns
+      .map((col, colIndex) => ({ col, colIndex }))
+      .filter(({ col }) => !hiddenCols.has(col.name));
+  }, [result, hiddenCols]);
+
   const columns = useMemo<ColumnDef<unknown[]>[]>(() => {
     if (!result) return [];
-    return result.columns.map((col, colIndex) => {
+    return visibleColumnsMeta.map(({ col, colIndex }) => {
       const meta = colMetaMap.get(col.name);
+      const isColFiltered = Boolean(columnFilters[col.name]?.size);
       return {
         id: `c_${colIndex}`,
         accessorFn: (row: unknown[]) => row[colIndex],
-        size: estimateColWidth(col.name, col.dataType),
-        minSize: 56,
+        size: estimateColWidth(col.name, col.dataType, result.rows, colIndex),
+        minSize: 64,
         maxSize: 900,
         sortingFn: (rowA, rowB) =>
           compareGridValues(rowA.original[colIndex], rowB.original[colIndex], col.dataType),
         header: () => (
           <div
-            className="col-hdr-content"
+            className="col-hdr-inline"
             title={`${col.name} (${col.dataType}, oid ${col.typeOid})${meta?.isPrimaryKey ? ' · PK' : ''}${col.editable ? ' · editable' : ''}`}
           >
-            <div className="col-hdr-top">
-              {renderColumnTypeIcon(col.dataType, Boolean(meta?.isPrimaryKey))}
-              <span className="col-name">{col.name || '?column?'}</span>
-            </div>
-            <span className="col-type">{col.dataType}</span>
+            {renderColumnTypeIcon(col.dataType, Boolean(meta?.isPrimaryKey))}
+            <span className="col-name">{col.name || '?column?'}</span>
+            <button
+              type="button"
+              className={`col-filter-btn${isColFiltered ? ' active' : ''}`}
+              title={`Local filter for '${col.name}'`}
+              aria-label={`Filter ${col.name}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                setOpenFilterCol((prev) =>
+                  prev && prev.colIndex === colIndex
+                    ? null
+                    : { colName: col.name, colIndex, rect },
+                );
+              }}
+            >
+              <FilterIcon size={11} />
+            </button>
           </div>
         ),
         cell: (ctx) => renderCellContent(ctx.getValue(), col.dataType),
       };
     });
-  }, [result, colMetaMap]);
+  }, [result, visibleColumnsMeta, colMetaMap, columnFilters]);
 
-  const data = useMemo(() => result?.rows ?? [], [result]);
+  const data = useMemo(() => {
+    const raw = result?.rows ?? [];
+    if (activeColFilterCount === 0 || !result) return raw;
+    return raw.filter((row) => {
+      for (const [colName, allowedSet] of Object.entries(columnFilters)) {
+        if (!allowedSet || allowedSet.size === 0) continue;
+        const cIdx = result.columns.findIndex((c) => c.name === colName);
+        if (cIdx < 0) continue;
+        const info = serializeFilterValue(row[cIdx]);
+        if (!allowedSet.has(info.key)) return false;
+      }
+      return true;
+    });
+  }, [result, columnFilters, activeColFilterCount]);
 
   const table = useReactTable({
     data,
@@ -583,7 +754,7 @@ export function ResultsGrid({
   const rowVirtualizer = useVirtualizer({
     count: tableRows.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => 25,
+    estimateSize: () => 26,
     overscan: 20,
   });
 
@@ -896,9 +1067,10 @@ export function ResultsGrid({
     setGridCtxMenu({ x, y, target });
   };
 
-  const handleCurrentGridExport = (format: 'csv' | 'json' | 'sql') => {
+  const handleCurrentGridExport = (format: 'csv' | 'json' | 'sql' | 'tsv' | 'md') => {
     if (!result) return;
     setShowExportMenu(false);
+    setExportFormat(format);
     const baseName = result.table?.name || 'grid_export';
     if (format === 'csv') {
       triggerBlobDownload(
@@ -910,21 +1082,99 @@ export function ResultsGrid({
         new Blob([buildJSONFromGrid(result)], { type: 'application/json;charset=utf-8' }),
         `${baseName}.json`,
       );
-    } else {
+    } else if (format === 'sql') {
       triggerBlobDownload(
         new Blob([buildSQLInsertsFromGrid(result)], { type: 'text/sql;charset=utf-8' }),
         `${baseName}_inserts.sql`,
       );
+    } else if (format === 'tsv') {
+      triggerBlobDownload(
+        new Blob([buildDelimitedFromGrid(result, '\t')], { type: 'text/tab-separated-values;charset=utf-8' }),
+        `${baseName}.tsv`,
+      );
+    } else {
+      triggerBlobDownload(
+        new Blob([buildMarkdownFromGrid(result)], { type: 'text/markdown;charset=utf-8' }),
+        `${baseName}.md`,
+      );
     }
   };
 
-  // Full Grid keyboard navigation (Arrow keys, Enter/F2 edit, Space bool toggle, Ctrl+C copy)
+  const handleDuplicateSelectedRow = useCallback(
+    (target: SelectedCellTarget | null) => {
+      if (!result || !target || !onDuplicateRow || !isEditableTable) return;
+      const rowData = getRowDataForTarget(target);
+      if (!rowData) return;
+      const values: Record<string, unknown> = {};
+      result.columns.forEach((col, i) => {
+        const meta = colMetaMap.get(col.name);
+        // Skip auto-generated primary key columns so PostgreSQL assigns a fresh PK.
+        if (meta?.isPrimaryKey && meta?.hasDefault) return;
+        const v = rowData.effectiveRow[i];
+        if (v !== undefined) values[col.name] = v;
+      });
+      onDuplicateRow(values);
+      flashCopyToast('Duplicated row (staged NEW)');
+    },
+    [result, onDuplicateRow, isEditableTable, getRowDataForTarget, colMetaMap, flashCopyToast],
+  );
+
+  // Full Grid keyboard navigation + DataGrip shortcuts (Ctrl+D, Delete/Ctrl+Y, Alt+Insert, Ctrl+Enter, Ctrl+Shift+C, Ctrl+F, Ctrl+B)
   const handleGridKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (!result || editing) return;
     const tag = (e.target as HTMLElement).tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
 
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && selectedInfo) {
+    const mod = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+
+    if (mod && key === 'f') {
+      e.preventDefault();
+      if (isTableTab && whereInputRef.current) {
+        whereInputRef.current.focus();
+        whereInputRef.current.select();
+      } else {
+        setShowSearchBar(true);
+        window.requestAnimationFrame(() => quickFilterInputRef.current?.focus());
+      }
+      return;
+    }
+
+    if (mod && key === 'b' && onViewDDL) {
+      e.preventDefault();
+      onViewDDL();
+      return;
+    }
+
+    if (mod && key === 'd' && selectedCell && isEditableTable) {
+      e.preventDefault();
+      handleDuplicateSelectedRow(selectedCell);
+      return;
+    }
+
+    if (e.altKey && e.key === 'Insert' && isEditableTable) {
+      e.preventDefault();
+      onAddRow();
+      return;
+    }
+
+    if (mod && key === 'enter' && isEditableTable && pendingCounts.total > 0 && !applying) {
+      e.preventDefault();
+      onApplyChanges();
+      return;
+    }
+
+    if (mod && e.shiftKey && key === 'c' && selectedCell) {
+      const rowData = getRowDataForTarget(selectedCell);
+      if (rowData) {
+        e.preventDefault();
+        const sql = buildRowInsertSQL(result, rowData.effectiveRow);
+        void handleCopyText(sql, false, 'Copied SQL INSERT');
+      }
+      return;
+    }
+
+    if (mod && key === 'c' && selectedInfo) {
       const winSel = window.getSelection()?.toString() ?? '';
       if (!winSel) {
         e.preventDefault();
@@ -934,7 +1184,18 @@ export function ResultsGrid({
             : selectedInfo.value === null
               ? 'NULL'
               : formatCellPlainText(selectedInfo.value);
-        void handleCopyText(text);
+        void handleCopyText(text, false, 'Copied cell');
+      }
+      return;
+    }
+
+    if ((e.key === 'Delete' || (mod && key === 'y')) && selectedCell && isEditableTable) {
+      e.preventDefault();
+      if (selectedCell.kind === 'insert') {
+        onRemoveInsertRow(selectedCell.tempId);
+        setSelectedCell(null);
+      } else {
+        onToggleDeleteRow(selectedCell.rowIndex);
       }
       return;
     }
@@ -1078,7 +1339,18 @@ export function ResultsGrid({
   const isNonRowStatement = result.columns.length === 0;
   const selectedExistingDeleted =
     selectedCell?.kind === 'existing' ? Boolean(pendingChanges.deletes[selectedCell.rowIndex]) : false;
-  const filterActive = quickFilter.trim().length > 0;
+  const filterActive = quickFilter.trim().length > 0 || activeColFilterCount > 0;
+  const pageSize = result.limit || 500;
+  const startRowNum = result.rowCount > 0 ? page * pageSize + 1 : 0;
+  const endRowNum = page * pageSize + result.rowCount;
+  const hasNextPage = Boolean(result.truncated || (totalRowCount != null && endRowNum < totalRowCount));
+  const totalDisplay = countingRows
+    ? '…'
+    : totalRowCount != null
+      ? String(totalRowCount)
+      : result.truncated
+        ? `${endRowNum + 1}+`
+        : String(endRowNum);
   const selectedPlainText = selectedInfo
     ? selectedCell?.kind === 'insert' && !selectedInfo.hasValue
       ? 'DEFAULT'
@@ -1089,6 +1361,17 @@ export function ResultsGrid({
   const selectedCanFormatJSON =
     selectedInfo !== null &&
     (isJSONDataType(selectedInfo.col.dataType) || isArrayDataType(selectedInfo.col.dataType));
+
+  const formatLabel =
+    exportFormat === 'csv'
+      ? 'CSV'
+      : exportFormat === 'json'
+        ? 'JSON'
+        : exportFormat === 'sql'
+          ? 'SQL'
+          : exportFormat === 'tsv'
+            ? 'TSV'
+            : 'MD';
 
   return (
     <div className="results-pane" ref={rootRef} tabIndex={-1} onKeyDown={handleGridKeyDown}>
@@ -1118,46 +1401,56 @@ export function ResultsGrid({
         </div>
       )}
       {!isNonRowStatement && !explainPlan && (
-        <div className="grid-toolbar">
+        <div className="grid-toolbar dg-grid-toolbar">
           <div className="grid-toolbar-left">
-            {isEditableTable && result.table ? (
-              <span
-                className="edit-badge editable"
-                title={`Editable base table ${result.table.schema}.${result.table.name}`}
+            {onRefresh && (
+              <button
+                type="button"
+                className="btn btn-icon btn-ghost dg-tb-btn"
+                onClick={onRefresh}
+                disabled={running}
+                title="Reload page (Ctrl+F5)"
               >
-                <span className="status-dot ok" />
-                <span>
-                  {result.table.schema}.{result.table.name} · PK: {result.table.primaryKey.join(', ')}
-                </span>
-              </span>
-            ) : (
-              <span
-                className="edit-badge readonly"
-                title={result.table?.readOnlyReason ?? 'Read-only result'}
-              >
-                <LockIcon size={11} />
-                <span>Read-only · {result.table?.readOnlyReason ?? 'Query result'}</span>
-              </span>
+                <RefreshIcon size={13} />
+              </button>
             )}
+            {running && onCancel ? (
+              <button
+                type="button"
+                className="btn btn-icon btn-danger dg-tb-btn"
+                onClick={onCancel}
+                title="Stop query"
+              >
+                <StopIcon size={10} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-icon btn-ghost dg-tb-btn"
+                disabled
+                title="No active query"
+              >
+                <StopIcon size={10} />
+              </button>
+            )}
+
+            <span className="toolbar-sep" />
 
             {isEditableTable && (
               <>
-                <span className="toolbar-sep" />
                 <button
                   type="button"
-                  className="btn btn-icon"
-                  style={{ height: 22, width: 24 }}
+                  className="btn btn-icon btn-ghost dg-tb-btn"
                   onClick={onAddRow}
                   disabled={applying}
-                  title="Add Row (defaults preserved for unset columns)"
+                  title="Add New Row (Alt+Insert)"
                   aria-label="Add Row"
                 >
-                  <PlusIcon size={12} />
+                  <PlusIcon size={13} />
                 </button>
                 <button
                   type="button"
-                  className={`btn btn-icon${selectedCell && !selectedExistingDeleted ? ' btn-danger' : ''}`}
-                  style={{ height: 22, width: 24 }}
+                  className="btn btn-icon btn-ghost dg-tb-btn"
                   disabled={applying || !selectedCell}
                   onClick={() => {
                     if (!selectedCell) return;
@@ -1170,57 +1463,66 @@ export function ResultsGrid({
                   }}
                   title={
                     !selectedCell
-                      ? 'Select a row to delete'
+                      ? 'Select a row to delete (Delete)'
                       : selectedCell.kind === 'insert'
                         ? 'Discard new row'
                         : selectedExistingDeleted
                           ? 'Restore row'
-                          : 'Delete row'
+                          : 'Delete row (Delete / Ctrl+Y)'
                   }
                   aria-label="Delete or Restore Row"
                 >
-                  {selectedExistingDeleted ? <UndoIcon size={11} /> : <TrashIcon size={11} />}
+                  {selectedExistingDeleted ? <UndoIcon size={12} /> : <MinusIcon size={13} />}
                 </button>
-              </>
-            )}
-
-            {isEditableTable && pendingCounts.total > 0 && (
-              <>
-                <span className="toolbar-sep" />
-                <span className="pending-badge">{formatPendingSummary(pendingCounts)}</span>
                 <button
                   type="button"
-                  className="btn btn-ghost"
-                  style={{ height: 22, padding: '0 6px' }}
+                  className="btn btn-icon btn-ghost dg-tb-btn"
+                  disabled={applying || pendingCounts.total === 0}
                   onClick={() => {
                     setEditing(null);
                     onRevertChanges();
                   }}
-                  disabled={applying}
-                  title="Revert all pending changes"
+                  title="Revert pending changes"
+                  aria-label="Revert"
                 >
-                  <UndoIcon size={11} />
-                  <span>Revert</span>
+                  <UndoIcon size={12} />
                 </button>
                 <button
                   type="button"
-                  className="btn btn-execute"
-                  style={{ height: 22, padding: '0 8px' }}
+                  className={`btn btn-icon dg-tb-btn${pendingCounts.total > 0 ? ' btn-execute' : ' btn-ghost'}`}
+                  disabled={applying || pendingCounts.total === 0}
                   onClick={onApplyChanges}
-                  disabled={applying}
-                  title="Submit pending changes atomically (Ctrl+S / Cmd+S)"
+                  title="Submit changes (Ctrl+Enter / Ctrl+S)"
+                  aria-label="Submit"
                 >
                   {applying ? (
                     <span className="spinner" style={{ borderTopColor: '#fff' }} />
                   ) : (
-                    <CheckIcon size={11} />
+                    <SubmitUpIcon size={12} />
                   )}
-                  <span>{applying ? 'Submitting…' : 'Submit'}</span>
                 </button>
+                {onDuplicateRow && (
+                  <button
+                    type="button"
+                    className="btn btn-icon btn-ghost dg-tb-btn"
+                    disabled={applying || !selectedCell}
+                    onClick={() => handleDuplicateSelectedRow(selectedCell)}
+                    title="Duplicate Row (Ctrl+D)"
+                    aria-label="Duplicate Row"
+                  >
+                    <DuplicateIcon size={12} />
+                  </button>
+                )}
+              </>
+            )}
+
+            {pendingCounts.total > 0 && (
+              <>
+                <span className="pending-badge">{formatPendingSummary(pendingCounts)}</span>
                 <button
                   type="button"
                   className="btn"
-                  style={{ height: 22, padding: '0 7px' }}
+                  style={{ height: 22, padding: '0 6px', fontSize: 11 }}
                   onClick={() => setShowPreviewModal(true)}
                   disabled={applying}
                   title="Preview DML SQL transaction"
@@ -1230,54 +1532,102 @@ export function ResultsGrid({
                 </button>
               </>
             )}
-          </div>
-
-          <div className="grid-toolbar-right">
-            <div className="grid-filter-box">
-              <FilterIcon size={11} />
-              <input
-                type="text"
-                className="input grid-filter-input"
-                placeholder="Filter rows…"
-                value={quickFilter}
-                onChange={(e) => setQuickFilter(e.target.value)}
-              />
-              {quickFilter && (
-                <button
-                  type="button"
-                  className="grid-filter-clear"
-                  onClick={() => setQuickFilter('')}
-                  aria-label="Clear filter"
-                >
-                  <CloseIcon size={10} />
-                </button>
-              )}
-            </div>
 
             <span className="toolbar-sep" />
 
+            <span className="dg-tx-label" title={isEditableTable ? `Editable table ${result.table?.schema}.${result.table?.name}` : result.table?.readOnlyReason ?? 'Read-only query'}>
+              Tx: Auto
+            </span>
+
+            {onViewDDL && (
+              <button
+                type="button"
+                className="btn btn-ghost dg-text-btn"
+                onClick={onViewDDL}
+                title="View table DDL (Ctrl+B)"
+              >
+                DDL
+              </button>
+            )}
+
             <button
               type="button"
-              className={`btn${showValuePanel ? ' btn-primary' : ''}`}
-              style={{ height: 22, padding: '0 7px' }}
+              className={`btn btn-icon btn-ghost dg-tb-btn${showSearchBar ? ' active-tb' : ''}`}
+              onClick={() => {
+                setShowSearchBar((v) => !v);
+                window.requestAnimationFrame(() => quickFilterInputRef.current?.focus());
+              }}
+              title="Toggle quick search bar (Ctrl+F)"
+            >
+              <SearchIcon size={13} />
+            </button>
+
+            <button
+              type="button"
+              className={`btn btn-icon btn-ghost dg-tb-btn${transpose ? ' active-tb' : ''}`}
+              onClick={() => setTranspose((v) => !v)}
+              title="Transpose view (rows as columns)"
+            >
+              <TransposeIcon size={13} />
+            </button>
+
+            <button
+              type="button"
+              className={`btn btn-icon btn-ghost dg-tb-btn${showValuePanel ? ' active-tb' : ''}`}
               onClick={() => setShowValuePanel((v) => !v)}
               title="Toggle right Value Editor panel"
             >
-              <SidebarRightIcon size={12} />
-              <span>Value</span>
+              <SidebarRightIcon size={13} />
             </button>
 
+            {showSearchBar && (
+              <div className="grid-filter-box">
+                <SearchIcon size={11} />
+                <input
+                  ref={quickFilterInputRef}
+                  type="text"
+                  className="input grid-filter-input"
+                  placeholder="Find in grid…"
+                  value={quickFilter}
+                  onChange={(e) => setQuickFilter(e.target.value)}
+                />
+                {quickFilter && (
+                  <button
+                    type="button"
+                    className="grid-filter-clear"
+                    onClick={() => setQuickFilter('')}
+                    aria-label="Clear search"
+                  >
+                    <CloseIcon size={10} />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {activeColFilterCount > 0 && (
+              <button
+                type="button"
+                className="dg-active-filter-chip"
+                onClick={() => setColumnFilters({})}
+                title="Clear all local column filters"
+              >
+                <FilterIcon size={10} />
+                <span>{activeColFilterCount} filter{activeColFilterCount > 1 ? 's' : ''}</span>
+                <CloseIcon size={9} />
+              </button>
+            )}
+          </div>
+
+          <div className="grid-toolbar-right">
             <div className="export-dropdown" ref={exportMenuRef}>
               <button
                 type="button"
-                className="btn"
-                style={{ height: 22, padding: '0 7px' }}
+                className="btn btn-ghost dg-text-btn"
                 onClick={() => setShowExportMenu((v) => !v)}
                 disabled={exporting}
-                title="Export rows as CSV or JSON"
+                title="Select export format"
               >
-                {exporting ? <span className="spinner" /> : <DownloadIcon size={11} />}
-                <span>Export</span>
+                <span>{formatLabel}</span>
                 <ChevronDownIcon size={10} />
               </button>
               {showExportMenu && (
@@ -1302,6 +1652,20 @@ export function ResultsGrid({
                     onClick={() => handleCurrentGridExport('sql')}
                   >
                     Current Grid — SQL Inserts (.sql)
+                  </button>
+                  <button
+                    type="button"
+                    className="export-menu-item"
+                    onClick={() => handleCurrentGridExport('tsv')}
+                  >
+                    Current Grid — TSV (.tsv)
+                  </button>
+                  <button
+                    type="button"
+                    className="export-menu-item"
+                    onClick={() => handleCurrentGridExport('md')}
+                  >
+                    Current Grid — Markdown (.md)
                   </button>
                   <div className="export-menu-divider" />
                   <button
@@ -1329,6 +1693,135 @@ export function ResultsGrid({
                 </div>
               )}
             </div>
+
+            <button
+              type="button"
+              className="btn btn-icon btn-ghost dg-tb-btn"
+              disabled={exporting}
+              onClick={() => handleCurrentGridExport(exportFormat)}
+              title={`Export current grid as ${formatLabel}`}
+            >
+              {exporting ? <span className="spinner" /> : <DownloadIcon size={13} />}
+            </button>
+
+            <div className="export-dropdown" ref={colMenuRef}>
+              <button
+                type="button"
+                className={`btn btn-icon btn-ghost dg-tb-btn${hiddenCols.size > 0 ? ' active-tb' : ''}`}
+                onClick={() => setShowColMenu((v) => !v)}
+                title="Show / hide columns"
+              >
+                <EyeIcon size={13} />
+              </button>
+              {showColMenu && (
+                <div className="export-menu col-vis-menu" role="menu">
+                  <div className="context-menu-header">Visible Columns</div>
+                  {result.columns.map((c) => {
+                    const visible = !hiddenCols.has(c.name);
+                    return (
+                      <label key={c.name} className="col-vis-item">
+                        <input
+                          type="checkbox"
+                          checked={visible}
+                          onChange={() => {
+                            setHiddenCols((prev) => {
+                              const next = new Set(prev);
+                              if (visible && next.size < result.columns.length - 1) {
+                                next.add(c.name);
+                              } else {
+                                next.delete(c.name);
+                              }
+                              return next;
+                            });
+                          }}
+                        />
+                        <span>{c.name}</span>
+                      </label>
+                    );
+                  })}
+                  {hiddenCols.size > 0 && (
+                    <button
+                      type="button"
+                      className="export-menu-item"
+                      onClick={() => setHiddenCols(new Set())}
+                    >
+                      Show all columns
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Live SQL WHERE / ORDER BY bar (Screenshot 3) */}
+      {!isNonRowStatement && !explainPlan && isTableTab && onApplyWhereOrder && (
+        <div className="grid-sql-filter-bar">
+          <div className="grid-sql-filter-cell where">
+            <FilterIcon size={12} />
+            <input
+              ref={whereInputRef}
+              type="text"
+              className="grid-sql-filter-input"
+              placeholder="WHERE"
+              value={whereDraft}
+              onChange={(e) => setWhereDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  onApplyWhereOrder(whereDraft, orderDraft);
+                } else if (e.key === 'Escape') {
+                  setWhereDraft(whereClause);
+                  rootRef.current?.focus();
+                }
+              }}
+            />
+            {whereDraft && (
+              <button
+                type="button"
+                className="grid-filter-clear"
+                title="Clear WHERE"
+                onClick={() => {
+                  setWhereDraft('');
+                  onApplyWhereOrder('', orderDraft);
+                }}
+              >
+                <CloseIcon size={10} />
+              </button>
+            )}
+          </div>
+          <div className="grid-sql-filter-cell order">
+            <OrderByIcon size={12} />
+            <input
+              type="text"
+              className="grid-sql-filter-input"
+              placeholder="ORDER BY"
+              value={orderDraft}
+              onChange={(e) => setOrderDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  onApplyWhereOrder(whereDraft, orderDraft);
+                } else if (e.key === 'Escape') {
+                  setOrderDraft(orderByClause);
+                  rootRef.current?.focus();
+                }
+              }}
+            />
+            {orderDraft && (
+              <button
+                type="button"
+                className="grid-filter-clear"
+                title="Clear ORDER BY"
+                onClick={() => {
+                  setOrderDraft('');
+                  onApplyWhereOrder(whereDraft, '');
+                }}
+              >
+                <CloseIcon size={10} />
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -1409,14 +1902,43 @@ export function ResultsGrid({
       ) : (
         <div className="results-split">
           <div className="grid-container" ref={scrollRef}>
+            {transpose ? (
+              <table className="grid-table grid-transposed">
+                <thead className="grid-thead">
+                  <tr>
+                    <th className="grid-th">Column</th>
+                    {tableRows.slice(0, 60).map((row, idx) => (
+                      <th key={row.id} className="grid-th" style={{ minWidth: 140 }}>
+                        #{startRowNum + idx}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleColumnsMeta.map(({ col, colIndex }) => (
+                    <tr key={col.name} className="grid-row">
+                      <td className="grid-td grid-td-rownum" style={{ width: 180, textAlign: 'left', paddingLeft: 10 }}>
+                        {col.name}
+                      </td>
+                      {tableRows.slice(0, 60).map((row) => (
+                        <td key={`${row.id}_${colIndex}`} className="grid-td">
+                          {renderCellContent(row.original[colIndex], col.dataType)}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
             <table className="grid-table">
               <thead className="grid-thead">
                 {table.getHeaderGroups().map((hg) => (
                   <tr key={hg.id}>
-                    <th className="grid-th grid-th-rownum">#</th>
+                    <th className="grid-th grid-th-rownum" />
                     {hg.headers.map((header, hIdx) => {
                       const sortDir = header.column.getIsSorted();
-                      const isActiveCol = selectedCell?.colIndex === hIdx;
+                      const colMeta = visibleColumnsMeta[hIdx];
+                      const isActiveCol = colMeta ? selectedCell?.colIndex === colMeta.colIndex : false;
                       return (
                         <th
                           key={header.id}
@@ -1426,17 +1948,37 @@ export function ResultsGrid({
                             minWidth: header.getSize(),
                             maxWidth: header.getSize(),
                           }}
-                          onClick={header.column.getToggleSortingHandler()}
+                          onClick={(e) => {
+                            if (isTableTab && onApplyWhereOrder && colMeta) {
+                              const quotedCol = `"${colMeta.col.name.replace(/"/g, '""')}"`;
+                              const curTrim = orderDraft.trim();
+                              const nextDir =
+                                curTrim.toLowerCase() === `${quotedCol.toLowerCase()} asc`
+                                  ? 'desc'
+                                  : curTrim.toLowerCase() === `${quotedCol.toLowerCase()} desc`
+                                    ? ''
+                                    : 'asc';
+                              const nextOrder = nextDir ? `${quotedCol} ${nextDir}` : '';
+                              setOrderDraft(nextOrder);
+                              onApplyWhereOrder(whereDraft, nextOrder);
+                            } else {
+                              header.column.getToggleSortingHandler()?.(e);
+                            }
+                          }}
                         >
                           <div className="col-hdr-row">
                             {header.isPlaceholder
                               ? null
                               : flexRender(header.column.columnDef.header, header.getContext())}
-                            {sortDir && (
-                              <span className="col-sort-icon">
-                                {sortDir === 'asc' ? <SortAscIcon /> : <SortDescIcon />}
-                              </span>
-                            )}
+                            <span className={`col-sort-icon${sortDir ? ' active' : ' muted'}`}>
+                              {sortDir === 'asc' ? (
+                                <SortAscIcon />
+                              ) : sortDir === 'desc' ? (
+                                <SortDescIcon />
+                              ) : (
+                                <SortBothIcon />
+                              )}
+                            </span>
                           </div>
                           <div
                             className={`col-resizer${header.column.getIsResizing() ? ' isResizing' : ''}`}
@@ -1477,7 +2019,8 @@ export function ResultsGrid({
                       <td className={`grid-td grid-td-rownum${isActiveInsRow ? ' active-row' : ''}`}>
                         <span className="new-row-badge">NEW</span>
                       </td>
-                      {flatHeaders.map((header, cIdx) => {
+                      {flatHeaders.map((header, visIdx) => {
+                        const cIdx = visibleColumnsMeta[visIdx]?.colIndex ?? visIdx;
                         const col = result.columns[cIdx];
                         if (!col) return null;
                         const meta = colMetaMap.get(col.name);
@@ -1733,8 +2276,10 @@ export function ResultsGrid({
                       <td className={`grid-td grid-td-rownum${isActiveRow ? ' active-row' : ''}`}>
                         {origRowIdx + 1}
                       </td>
-                      {row.getVisibleCells().map((cell, cIdx) => {
+                      {row.getVisibleCells().map((cell, visIdx) => {
+                        const cIdx = visibleColumnsMeta[visIdx]?.colIndex ?? visIdx;
                         const colMeta = result.columns[cIdx];
+                        if (!colMeta) return null;
                         const isDirty =
                           !isDeleted &&
                           rowUpdates !== undefined &&
@@ -1962,6 +2507,142 @@ export function ResultsGrid({
                 )}
               </tbody>
             </table>
+            )}
+
+            {/* Floating DataGrip bottom paging pill (Screenshot 4) */}
+            {canPaginate && onChangePage && !transpose && (
+              <div className="grid-paging-pill" role="navigation" aria-label="Pagination">
+                <button
+                  type="button"
+                  className="pg-pill-btn"
+                  disabled={running || page <= 0}
+                  onClick={() => onChangePage(0)}
+                  title="First page"
+                >
+                  <FirstPageIcon size={12} />
+                </button>
+                <button
+                  type="button"
+                  className="pg-pill-btn"
+                  disabled={running || page <= 0}
+                  onClick={() => onChangePage(Math.max(0, page - 1))}
+                  title="Previous page"
+                >
+                  <PrevPageIcon size={12} />
+                </button>
+
+                <div className="pg-pill-size-wrap" ref={pageSizeMenuRef}>
+                  <button
+                    type="button"
+                    className="pg-pill-range"
+                    onClick={() => setShowPageSizeMenu((v) => !v)}
+                    title="Change page size"
+                  >
+                    <span>
+                      {startRowNum}-{endRowNum}
+                    </span>
+                    <ChevronDownIcon size={10} />
+                  </button>
+                  {showPageSizeMenu && onChangePageSize && (
+                    <div className="pg-pill-popover" role="menu">
+                      {PAGE_SIZE_OPTIONS.map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          className={`export-menu-item${sz === pageSize ? ' active-opt' : ''}`}
+                          onClick={() => {
+                            setShowPageSizeMenu(false);
+                            onChangePageSize(sz);
+                          }}
+                        >
+                          {sz} rows / page
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  className="pg-pill-of"
+                  onClick={() => onCountRows?.()}
+                  disabled={running || countingRows || !onCountRows}
+                  title={totalRowCount == null && result.truncated ? 'Click to count exact total rows' : 'Total rows'}
+                >
+                  of {totalDisplay}
+                </button>
+
+                <button
+                  type="button"
+                  className="pg-pill-btn"
+                  disabled={running || !hasNextPage}
+                  onClick={() => onChangePage(page + 1)}
+                  title="Next page"
+                >
+                  <NextPageIcon size={12} />
+                </button>
+                <button
+                  type="button"
+                  className="pg-pill-btn"
+                  disabled={running || (!hasNextPage && totalRowCount == null)}
+                  onClick={() => onGoLastPage?.()}
+                  title="Last page"
+                >
+                  <LastPageIcon size={12} />
+                </button>
+
+                <span className="pg-pill-sep" />
+
+                <div className="pg-pill-size-wrap" ref={pageMoreMenuRef}>
+                  <button
+                    type="button"
+                    className="pg-pill-btn"
+                    onClick={() => setShowPageMoreMenu((v) => !v)}
+                    title="More pagination actions"
+                  >
+                    <MoreVerticalIcon size={13} />
+                  </button>
+                  {showPageMoreMenu && (
+                    <div className="pg-pill-popover right" role="menu">
+                      {onCountRows && (
+                        <button
+                          type="button"
+                          className="export-menu-item"
+                          onClick={() => {
+                            setShowPageMoreMenu(false);
+                            onCountRows();
+                          }}
+                        >
+                          Count Total Rows
+                        </button>
+                      )}
+                      {onRefresh && (
+                        <button
+                          type="button"
+                          className="export-menu-item"
+                          onClick={() => {
+                            setShowPageMoreMenu(false);
+                            onRefresh();
+                          }}
+                        >
+                          Reload Current Page
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="export-menu-item"
+                        onClick={() => {
+                          setShowPageMoreMenu(false);
+                          void handleCopyText(buildSQLInsertsFromGrid(result), false, 'Copied page SQL INSERTs');
+                        }}
+                      >
+                        Copy Page as SQL Inserts
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Right-docked DataGrip Value Editor & Inspector */}
@@ -2166,35 +2847,28 @@ export function ResultsGrid({
           {copyToast && <span className="copy-toast">{copyToast}</span>}
         </div>
         <div className="status-group">
-          {canPaginate && onChangePage && (
-            <div className="pagination-controls">
-              <button
-                type="button"
-                className="btn"
-                style={{ height: 20, padding: '0 6px', fontSize: 10.5 }}
-                disabled={running || page <= 0}
-                onClick={() => onChangePage(Math.max(0, page - 1))}
-              >
-                ◀ Prev
-              </button>
-              <span className="status-mono" style={{ fontSize: 10.5 }}>
-                Page {page + 1}
-              </span>
-              <button
-                type="button"
-                className="btn"
-                style={{ height: 20, padding: '0 6px', fontSize: 10.5 }}
-                disabled={running || result.rowCount < result.limit}
-                onClick={() => onChangePage(page + 1)}
-              >
-                Next ▶
-              </button>
-            </div>
-          )}
           {running && <span className="spinner" />}
           <span className="status-mono">{formatDuration(result.durationMs)}</span>
         </div>
       </div>
+
+      {/* Local Column Filter Popover (Screenshot 6) */}
+      {openFilterCol && result && (
+        <LocalFilterPopover
+          colName={openFilterCol.colName}
+          colIndex={openFilterCol.colIndex}
+          anchorRect={openFilterCol.rect}
+          rows={result.rows}
+          selectedKeys={columnFilters[openFilterCol.colName] ?? new Set()}
+          onChange={(nextKeys) => {
+            setColumnFilters((prev) => ({
+              ...prev,
+              [openFilterCol.colName]: nextKeys,
+            }));
+          }}
+          onClose={() => setOpenFilterCol(null)}
+        />
+      )}
 
       {/* Grid Row / Cell Right-Click Context Menu */}
       {gridCtxMenu && (() => {
@@ -2335,6 +3009,19 @@ export function ResultsGrid({
                   >
                     <CloseIcon size={11} />
                     <span>Set NULL</span>
+                  </button>
+                )}
+                {isEditableTable && onDuplicateRow && (
+                  <button
+                    type="button"
+                    className="context-menu-item"
+                    onClick={() => {
+                      handleDuplicateSelectedRow(target);
+                      setGridCtxMenu(null);
+                    }}
+                  >
+                    <DuplicateIcon size={12} />
+                    <span>Duplicate Row (Ctrl+D)</span>
                   </button>
                 )}
                 <button

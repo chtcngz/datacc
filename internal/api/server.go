@@ -27,6 +27,7 @@ type DB interface {
 	IsAutoConnected() bool
 	SessionInfo() db.SessionInfo
 	Connect(ctx context.Context, params db.ConnectParams) (db.SessionInfo, error)
+	TestConnection(ctx context.Context, params db.ConnectParams) (db.TestConnectionResult, error)
 	GetSchema(ctx context.Context, includeSystem bool) (db.SchemaResponse, error)
 	GetTableDDL(ctx context.Context, schemaName, tableName string) (db.TableDDLResponse, error)
 	ExecuteQuery(ctx context.Context, queryID, sqlText string, limit int) (db.QueryResponse, error)
@@ -177,6 +178,12 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, apiPath string
 			return
 		}
 		s.handleConnect(w, r)
+	case "/api/session/test":
+		if r.Method != http.MethodPost {
+			writeMethodNotAllowed(w)
+			return
+		}
+		s.handleTestConnection(w, r)
 	case "/api/schema":
 		if r.Method != http.MethodGet {
 			writeMethodNotAllowed(w)
