@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 112" width="500" height="112">
+  <defs>
+    <linearGradient id="bgD" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#202530"/>
+      <stop offset="100%" stop-color="#11141a"/>
+    </linearGradient>
+    <linearGradient id="pgD" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#69b7ff"/>
+      <stop offset="100%" stop-color="#2c6bed"/>
+    </linearGradient>
+    <linearGradient id="rdD" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ff786e"/>
+      <stop offset="100%" stop-color="#d43126"/>
+    </linearGradient>
+  </defs>
+  <rect width="500" height="112" rx="16" fill="#161920"/>
+  <g transform="translate(14,10) scale(0.18)">
+    <rect x="16" y="16" width="480" height="480" rx="116" fill="url(#bgD)" stroke="#3a4254" stroke-width="12"/>
+    <path d="M104 198 L256 116 L408 198 L256 280 Z" fill="url(#pgD)"/>
+    <path d="M104 198 L256 280 L256 322 L104 240 Z" fill="#1f4db3"/>
+    <path d="M408 198 L256 280 L256 322 L408 240 Z" fill="#3978f5"/>
+    <path d="M148 198 L256 139 L364 198" fill="none" stroke="#c0e1ff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    <path d="M104 304 L256 386 L408 304 L368 282 L256 343 L144 282 Z" fill="url(#rdD)"/>
+    <path d="M104 304 L256 386 L256 420 L104 338 Z" fill="#a62219"/>
+    <path d="M408 304 L256 386 L256 420 L408 338 Z" fill="#e0493f"/>
+  </g>
+  <text x="122" y="62" font-family="DejaVu Sans, Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="48" font-weight="700" letter-spacing="-1.2" fill="#f0f2f5">data<tspan fill="#56a8f5">c</tspan><tspan fill="#ef5b50">c</tspan></text>
+  <text x="124" y="88" font-family="DejaVu Sans, Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="500" letter-spacing="0.4" fill="#9da0a8">PostgreSQL &amp; Redis Web IDE Sidecar</text>
+</svg>

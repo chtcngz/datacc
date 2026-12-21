@@ -1,7 +1,11 @@
-# Git & metadata
+# Git, docs & brand assets
 .git
 .gitignore
 SPEC.md
+README.md
+assets/
+docker-compose.yml
+.github/
 
 # Frontend build artifacts & deps
 web/node_modules
@@ -11,9 +15,9 @@ internal/api/dist/*
 !internal/api/dist/index.html
 
 # Go binaries & test outputs
-ccdb
-ccdb.exe
-ccdb-qa
+datacc
+datacc.exe
+datacc-qa
 *.test
 
 # Environment & secrets

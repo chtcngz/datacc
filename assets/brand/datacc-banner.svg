@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640">
+  <defs>
+    <linearGradient id="bannerBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#14171f"/>
+      <stop offset="55%" stop-color="#1a1f2b"/>
+      <stop offset="100%" stop-color="#12141a"/>
+    </linearGradient>
+    <linearGradient id="pgB" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#69b7ff"/>
+      <stop offset="100%" stop-color="#2c6bed"/>
+    </linearGradient>
+    <linearGradient id="rdB" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ff786e"/>
+      <stop offset="100%" stop-color="#d43126"/>
+    </linearGradient>
+    <radialGradient id="auraBlueB" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#3574f0" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#3574f0" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="auraRedB" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#dc382c" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#dc382c" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="dots" width="32" height="32" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.2" fill="#ffffff" opacity="0.06"/>
+    </pattern>
+  </defs>
+
+  <rect width="1280" height="640" fill="url(#bannerBg)"/>
+  <rect width="1280" height="640" fill="url(#dots)"/>
+  <ellipse cx="290" cy="310" rx="440" ry="340" fill="url(#auraBlueB)"/>
+  <ellipse cx="990" cy="400" rx="420" ry="320" fill="url(#auraRedB)"/>
+
+  <g transform="translate(106,160) scale(0.625)">
+    <rect x="16" y="16" width="480" height="480" rx="116" fill="#181c24" stroke="#363e50" stroke-width="10"/>
+    <path d="M104 198 L256 116 L408 198 L256 280 Z" fill="url(#pgB)"/>
+    <path d="M104 198 L256 280 L256 322 L104 240 Z" fill="#1f4db3"/>
+    <path d="M408 198 L256 280 L256 322 L408 240 Z" fill="#3978f5"/>
+    <path d="M148 198 L256 139 L364 198" fill="none" stroke="#c0e1ff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    <path d="M104 304 L256 386 L408 304 L368 282 L256 343 L144 282 Z" fill="url(#rdB)"/>
+    <path d="M104 304 L256 386 L256 420 L104 338 Z" fill="#a62219"/>
+    <path d="M408 304 L256 386 L256 420 L408 338 Z" fill="#e0493f"/>
+  </g>
+
+  <text x="476" y="292" font-family="DejaVu Sans, Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="108" font-weight="700" letter-spacing="-2.5" fill="#f0f2f5">data<tspan fill="#56a8f5">c</tspan><tspan fill="#ef5b50">c</tspan></text>
+  <text x="480" y="352" font-family="DejaVu Sans, Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="28" font-weight="500" fill="#a8adb8">DataGrip-inspired Web IDE Sidecar</text>
+  <text x="480" y="392" font-family="DejaVu Sans, Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="21" fill="#7c828f">FROM scratch · ~11.5 MB · Subpath &amp; iframe ready · Cookie-less auth</text>
+
+  <g transform="translate(480,434)">
+    <rect width="166" height="44" rx="22" fill="#1e2d4a" stroke="#3574f0" stroke-width="2"/>
+    <text x="83" y="29" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="18" font-weight="600" fill="#82bcff">PostgreSQL</text>
+  </g>
+  <g transform="translate(664,434)">
+    <rect width="122" height="44" rx="22" fill="#3a1e1e" stroke="#dc382c" stroke-width="2"/>
+    <text x="61" y="29" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="18" font-weight="600" fill="#ff9a92">Redis</text>
+  </g>
+  <g transform="translate(804,434)">
+    <rect width="148" height="44" rx="22" fill="#1c2f22" stroke="#57965c" stroke-width="2"/>
+    <text x="74" y="29" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="18" font-weight="600" fill="#8fd696">&lt; 20 MB</text>
+  </g>
+  <g transform="translate(970,434)">
+    <rect width="174" height="44" rx="22" fill="#252830" stroke="#454b58" stroke-width="2"/>
+    <text x="87" y="29" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="600" fill="#cfd3dc">amd64 · arm64</text>
+  </g>
+</svg>

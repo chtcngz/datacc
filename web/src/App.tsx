@@ -23,6 +23,7 @@ import {
   CloseIcon,
   CopyIcon,
   DatabaseIcon,
+  DataccLogoIcon,
   MoonIcon,
   PlusIcon,
   PostgresLogoIcon,
@@ -152,7 +153,7 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    document.title = activeEngine === 'redis' ? 'ccdb — Redis Explorer' : 'ccdb — PostgreSQL Explorer';
+    document.title = activeEngine === 'redis' ? 'datacc — Redis Explorer' : 'datacc — PostgreSQL Explorer';
   }, [activeEngine]);
 
   const loadSchema = useCallback(async (withSystem: boolean) => {
@@ -811,7 +812,7 @@ export default function App() {
       <div className="gate-screen">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--text-secondary)' }}>
           <span className="spinner" style={{ width: 16, height: 16 }} />
-          <span>Starting ccdb…</span>
+          <span>Starting datacc…</span>
         </div>
       </div>
     );
@@ -844,8 +845,8 @@ export default function App() {
       <header className="ide-toolbar">
         <div className="toolbar-left">
           <div className="brand">
-            {activeEngine === 'redis' ? <RedisLogoIcon size={18} /> : <PostgresLogoIcon size={18} />}
-            <span>ccdb</span>
+            <DataccLogoIcon size={20} />
+            <span>datacc</span>
           </div>
           {activeEngine === 'postgres' ? (
             <div className="conn-breadcrumb" title={`${hostPart}/${dbPart}`}>

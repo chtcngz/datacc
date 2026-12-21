@@ -35,7 +35,7 @@ func startMockRedis(t *testing.T, password string) (*mockRedisServer, string, in
 	}
 	ms := &mockRedisServer{
 		ln:       ln,
-		strings:  map[string]string{"app:name": "ccdb"},
+		strings:  map[string]string{"app:name": "datacc"},
 		hashes:   map[string]map[string]string{"user:1": {"name": "Ada", "role": "admin"}},
 		lists:    map[string][]string{"queue:jobs": {"job1", "job2"}},
 		sets:     map[string]map[string]bool{"tags:go": {"fast": true, "typed": true}},
@@ -355,7 +355,7 @@ func TestManagerLifecycleAndOperations(t *testing.T) {
 
 	// Inspect string
 	strDet, err := mgr.GetKey(ctx, "app:name")
-	if err != nil || strDet.Type != "string" || *strDet.StringValue != "ccdb" || strDet.TTL != 120 {
+	if err != nil || strDet.Type != "string" || *strDet.StringValue != "datacc" || strDet.TTL != 120 {
 		t.Fatalf("unexpected string detail: %+v err=%v", strDet, err)
 	}
 

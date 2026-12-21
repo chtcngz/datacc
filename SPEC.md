@@ -1,4 +1,4 @@
-# `ccdb` — Faz 1 (MVP) Mimari ve API Sözleşmesi (`SPEC.md`)
+# `datacc` — Faz 1 (MVP) Mimari ve API Sözleşmesi (`SPEC.md`)
 
 Bu doküman, `FROM scratch` tabanlı, tek binary çalışan, DataGrip benzeri IDE arayüzüne sahip hafif **PostgreSQL web istemcisi (Docker sidecar)** için tek ve bağlayıcı teknik sözleşmedir.
 
@@ -32,7 +32,7 @@ Bu doküman, `FROM scratch` tabanlı, tek binary çalışan, DataGrip benzeri ID
 ## 2. Klasör Yapısı
 
 ```text
-ccdb/
+datacc/
 ├── SPEC.md
 ├── Dockerfile
 ├── .dockerignore
@@ -478,6 +478,6 @@ Backend, her hücreyi `rows.RawValues()[i]` ve sütunun `pg_type` bilgisi (`OID`
 
 - Multi-stage `Dockerfile`:
   1. `node:22-alpine`: `web/` bağımlılıkları + `npm run build`.
-  2. `golang:1.24-alpine`: `ca-certificates` + `web/dist` → `internal/api/dist` + `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/ccdb ./cmd/server`.
-  3. `FROM scratch`: `/etc/ssl/certs/ca-certificates.crt`, `/ccdb`, `USER 65532:65532`, `EXPOSE 8080`, `HEALTHCHECK CMD ["/ccdb", "-healthcheck"]`, `ENTRYPOINT ["/ccdb"]`.
+  2. `golang:1.24-alpine`: `ca-certificates` + `web/dist` → `internal/api/dist` + `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/datacc ./cmd/server`.
+  3. `FROM scratch`: `/etc/ssl/certs/ca-certificates.crt`, `/datacc`, `USER 65532:65532`, `EXPOSE 8080`, `HEALTHCHECK CMD ["/datacc", "-healthcheck"]`, `ENTRYPOINT ["/datacc"]`.
 - Final imaj boyutu **20 MB (`20971520` bayt) altında** olmalıdır.

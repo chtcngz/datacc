@@ -9,7 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"ccdb/internal/db"
+	"datacc/internal/db"
 )
 
 type healthResponse struct {

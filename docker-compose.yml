@@ -3,7 +3,7 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ccdbpass
+      POSTGRES_PASSWORD: dataccpass
       POSTGRES_DB: appdb
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d appdb"]
@@ -23,9 +23,9 @@ services:
     ports:
       - "127.0.0.1:6379:6379"
 
-  ccdb:
+  datacc:
     build: .
-    image: ccdb:mvp
+    image: getccapps/datacc:latest
     depends_on:
       postgres:
         condition: service_healthy
@@ -35,7 +35,7 @@ services:
       PG_HOST: postgres
       PG_PORT: "5432"
       PG_USER: postgres
-      PG_PASSWORD: ccdbpass
+      PG_PASSWORD: dataccpass
       PG_DATABASE: appdb
       PG_SSLMODE: disable
       REDIS_HOST: redis

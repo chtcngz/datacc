@@ -22,17 +22,21 @@ RUN rm -rf ./internal/api/dist
 COPY --from=web-builder /src/web/dist ./internal/api/dist
 
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
-    go build -trimpath -ldflags="-s -w" -o /out/ccdb ./cmd/server
+    go build -trimpath -ldflags="-s -w" -o /out/datacc ./cmd/server
 
 # Stage 3: Minimal scratch runtime
 FROM scratch
 
+LABEL org.opencontainers.image.title="datacc" \
+      org.opencontainers.image.description="Lightweight PostgreSQL & Redis web IDE sidecar (< 20 MB)" \
+      org.opencontainers.image.source="https://github.com/chtcngz/datacc"
+
 COPY --from=go-builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
-COPY --from=go-builder /out/ccdb /ccdb
+COPY --from=go-builder /out/datacc /datacc
 
 USER 65532:65532
 EXPOSE 8080
 
-HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 CMD ["/ccdb", "-healthcheck"]
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 CMD ["/datacc", "-healthcheck"]
 
-ENTRYPOINT ["/ccdb"]
+ENTRYPOINT ["/datacc"]

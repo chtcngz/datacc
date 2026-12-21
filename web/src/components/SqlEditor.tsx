@@ -168,8 +168,8 @@ export function SqlEditor({
       if (stmt) onRunRef.current(stmt);
     };
 
-    el.addEventListener('ccdb-run-active', handleExternalRun);
-    return () => el.removeEventListener('ccdb-run-active', handleExternalRun);
+    el.addEventListener('datacc-run-active', handleExternalRun);
+    return () => el.removeEventListener('datacc-run-active', handleExternalRun);
   }, []);
 
   useEffect(() => {

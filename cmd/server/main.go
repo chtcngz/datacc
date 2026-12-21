@@ -15,9 +15,9 @@ import (
 	"syscall"
 	"time"
 
-	"ccdb/internal/api"
-	"ccdb/internal/db"
-	"ccdb/internal/redis"
+	"datacc/internal/api"
+	"datacc/internal/db"
+	"datacc/internal/redis"
 )
 
 type appConfig struct {

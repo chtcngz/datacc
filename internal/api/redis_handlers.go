@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"ccdb/internal/redis"
+	"datacc/internal/redis"
 )
 
 func (s *Server) requireRedis(w http.ResponseWriter) bool {

@@ -101,7 +101,7 @@ export function ConsolePane({
     if (!activeTab || activeTab.running) return;
     const editorHost = document.querySelector(`[data-tab-editor="${activeTab.id}"]`);
     if (editorHost) {
-      editorHost.dispatchEvent(new Event('ccdb-run-active'));
+      editorHost.dispatchEvent(new Event('datacc-run-active'));
     } else if (activeTab.sql.trim()) {
       onRunSQL(activeTab.id, activeTab.sql);
     }

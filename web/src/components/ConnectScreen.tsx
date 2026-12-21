@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import type { ConnectPayload, EngineMode, RedisConnectPayload } from '../types';
-import { CloseIcon, PostgresLogoIcon, RedisLogoIcon } from './Icons';
+import { CloseIcon, DataccLogoIcon, PostgresLogoIcon, RedisLogoIcon } from './Icons';
 
 interface ConnectScreenProps {
   onConnect: (payload: ConnectPayload) => Promise<void>;
@@ -97,9 +97,9 @@ export function ConnectScreen({ onConnect, onConnectRedis, onClose }: ConnectScr
       <form className="gate-card" onSubmit={handleSubmit} onClick={(e) => e.stopPropagation()}>
         <div className="gate-header" style={{ justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            {engine === 'postgres' ? <PostgresLogoIcon size={20} /> : <RedisLogoIcon size={20} />}
+            <DataccLogoIcon size={24} />
             <h1 className="gate-title">
-              Connect to {engine === 'postgres' ? 'PostgreSQL' : 'Redis'}
+              datacc — Connect to {engine === 'postgres' ? 'PostgreSQL' : 'Redis'}
             </h1>
           </div>
           {onClose && (

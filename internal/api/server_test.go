@@ -14,8 +14,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"ccdb/internal/db"
-	"ccdb/internal/redis"
+	"datacc/internal/db"
+	"datacc/internal/redis"
 )
 
 type fakeDB struct {

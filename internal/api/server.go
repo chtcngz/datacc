@@ -12,8 +12,8 @@ import (
 	"path"
 	"strings"
 
-	"ccdb/internal/db"
-	"ccdb/internal/redis"
+	"datacc/internal/db"
+	"datacc/internal/redis"
 )
 
 const (
@@ -58,7 +58,7 @@ type Config struct {
 	Redis        RedisDB
 }
 
-// Server serves the ccdb JSON API and embedded SPA assets.
+// Server serves the datacc JSON API and embedded SPA assets.
 type Server struct {
 	db           DB
 	redis        RedisDB

@@ -704,7 +704,7 @@ func (m *Manager) MutateKey(ctx context.Context, req MutateKeyRequest) (KeyDetai
 		// Safe Lua-free removal by index via unique tombstone.
 		tomb := make([]byte, 16)
 		_, _ = rand.Read(tomb)
-		marker := "__ccdb_del__" + hex.EncodeToString(tomb)
+		marker := "__datacc_del__" + hex.EncodeToString(tomb)
 		if _, err := m.doLocked(ctx, false, "LSET", req.Key, strconv.FormatInt(req.Index, 10), marker); err != nil {
 			return KeyDetailResponse{}, err
 		}

@@ -6,8 +6,8 @@ internal/api/dist/*
 !internal/api/dist/index.html
 
 # Go binaries
-ccdb
-ccdb.exe
+datacc
+datacc.exe
 *.test
 
 # Environment

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { LockIcon } from './Icons';
+import { DataccLogoIcon } from './Icons';
 
 interface TokenScreenProps {
   initialError?: string;
@@ -33,7 +33,7 @@ export function TokenScreen({ initialError, onSubmit }: TokenScreenProps) {
     <div className="gate-screen">
       <form className="gate-card" onSubmit={handleSubmit}>
         <div className="gate-header">
-          <LockIcon size={18} />
+          <DataccLogoIcon size={24} />
           <h1 className="gate-title">Authentication Required</h1>
         </div>
         <p className="gate-subtitle">
@@ -42,9 +42,9 @@ export function TokenScreen({ initialError, onSubmit }: TokenScreenProps) {
 
         <div className="form-grid">
           <div className="form-field">
-            <label htmlFor="ccdb-token">Access Token</label>
+            <label htmlFor="datacc-token">Access Token</label>
             <input
-              id="ccdb-token"
+              id="datacc-token"
               className="input"
               type="password"
               value={token}

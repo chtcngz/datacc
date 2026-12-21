@@ -3,7 +3,6 @@ name: CI
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
     branches: [main]
 
@@ -41,9 +40,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build FROM scratch image
-        run: docker build -t ccdb:ci .
+        run: docker build -t datacc:ci .
       - name: Enforce < 20 MB image size limit
         run: |
-          SIZE=$(docker image inspect ccdb:ci --format '{{.Size}}')
+          SIZE=$(docker image inspect datacc:ci --format '{{.Size}}')
           echo "Image size: ${SIZE} bytes"
           test "${SIZE}" -lt 20971520

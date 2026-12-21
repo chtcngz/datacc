@@ -1,4 +1,4 @@
-module ccdb
+module datacc
 
 go 1.24
 

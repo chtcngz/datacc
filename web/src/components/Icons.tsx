@@ -402,6 +402,28 @@ export function TerminalIcon({ size = 13, ...props }: IconProps) {
   );
 }
 
+export function DataccLogoIcon({ size = 18, ...props }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 64 64"
+      fill="none"
+      aria-hidden="true"
+      {...props}
+    >
+      <rect x="2" y="2" width="60" height="60" rx="15" fill="#1a1d24" stroke="#343b4a" strokeWidth="2.4" />
+      <path d="M13 24 L32 14 L51 24 L32 34 Z" fill="#4f95f5" />
+      <path d="M13 24 L32 34 L32 39.5 L13 29.5 Z" fill="#2150b8" />
+      <path d="M51 24 L32 34 L32 39.5 L51 29.5 Z" fill="#3574f0" />
+      <path d="M19 24 L32 17.2 L45 24" stroke="#b3d8ff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M13 38 L32 48 L51 38 L46.2 35.5 L32 43 L17.8 35.5 Z" fill="#eb574c" />
+      <path d="M13 38 L32 48 L32 52.5 L13 42.5 Z" fill="#a82219" />
+      <path d="M51 38 L32 48 L32 52.5 L51 42.5 Z" fill="#dc382c" />
+    </svg>
+  );
+}
+
 export function ClockIcon({ size = 12, ...props }: IconProps) {
   return (
     <svg {...baseProps(size, props)}>
