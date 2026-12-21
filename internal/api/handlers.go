@@ -1,0 +1,256 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"ccdb/internal/db"
+)
+
+type healthResponse struct {
+	Status        string `json:"status"`
+	DBConnected   bool   `json:"dbConnected"`
+	AutoConnected bool   `json:"autoConnected"`
+	AuthRequired  bool   `json:"authRequired"`
+	DefaultTheme  string `json:"defaultTheme"`
+}
+
+type sessionResponse struct {
+	Connected     bool   `json:"connected"`
+	AutoConnected bool   `json:"autoConnected"`
+	DefaultTheme  string `json:"defaultTheme"`
+	Host          string `json:"host"`
+	Port          int    `json:"port"`
+	Database      string `json:"database"`
+	User          string `json:"user"`
+	SSLMode       string `json:"sslMode"`
+	ServerVersion string `json:"serverVersion"`
+}
+
+type queryRequest struct {
+	SQL     string `json:"sql"`
+	QueryID string `json:"queryId"`
+	Limit   int    `json:"limit"`
+}
+
+type cancelResponse struct {
+	QueryID   string `json:"queryId"`
+	Cancelled bool   `json:"cancelled"`
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, healthResponse{
+		Status:        "ok",
+		DBConnected:   s.db.IsConnected(),
+		AutoConnected: s.db.IsAutoConnected(),
+		AuthRequired:  s.authToken != "",
+		DefaultTheme:  s.defaultTheme,
+	})
+}
+
+func (s *Server) handleSession(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.toSessionResponse(s.db.SessionInfo()))
+}
+
+func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
+	var req db.ConnectParams
+	dec := json.NewDecoder(r.Body)
+	if err := dec.Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, ErrorDetail{
+			Code:    "BAD_REQUEST",
+			Message: "invalid request body",
+		})
+		return
+	}
+
+	info, err := s.db.Connect(r.Context(), req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, ErrorDetail{
+			Code:    "BAD_REQUEST",
+			Message: err.Error(),
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, s.toSessionResponse(info))
+}
+
+func (s *Server) handleSchema(w http.ResponseWriter, r *http.Request) {
+	rawInclude := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("includeSystem")))
+	includeSystem := rawInclude == "true" || rawInclude == "1"
+
+	schema, err := s.db.GetSchema(r.Context(), includeSystem)
+	if err != nil {
+		s.writeDBError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, schema)
+}
+
+func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
+	var req queryRequest
+	dec := json.NewDecoder(r.Body)
+	if err := dec.Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, ErrorDetail{
+			Code:    "BAD_REQUEST",
+			Message: "invalid request body",
+		})
+		return
+	}
+	if strings.TrimSpace(req.SQL) == "" {
+		writeError(w, http.StatusBadRequest, ErrorDetail{
+			Code:    "BAD_REQUEST",
+			Message: "sql must not be empty",
+		})
+		return
+	}
+
+	resp, err := s.db.ExecuteQuery(r.Context(), req.QueryID, req.SQL, req.Limit)
+	if err != nil {
+		s.writeDBError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleCancelQuery(w http.ResponseWriter, r *http.Request, queryID string) {
+	cancelled, err := s.db.Cancel(r.Context(), queryID)
+	if err != nil {
+		s.writeDBError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, cancelResponse{
+		QueryID:   queryID,
+		Cancelled: cancelled,
+	})
+}
+
+func (s *Server) handleMutate(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
+	var req db.MutateRequest
+	dec := json.NewDecoder(r.Body)
+	dec.UseNumber()
+	if err := dec.Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, ErrorDetail{
+			Code:    "BAD_REQUEST",
+			Message: "invalid request body",
+		})
+		return
+	}
+
+	resp, err := s.db.MutateData(r.Context(), req)
+	if err != nil {
+		s.writeDBError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
+	var req db.ExportRequest
+	dec := json.NewDecoder(r.Body)
+	if err := dec.Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, ErrorDetail{
+			Code:    "BAD_REQUEST",
+			Message: "invalid request body",
+		})
+		return
+	}
+	if strings.TrimSpace(req.SQL) == "" {
+		writeError(w, http.StatusBadRequest, ErrorDetail{
+			Code:    "BAD_REQUEST",
+			Message: "sql must not be empty",
+		})
+		return
+	}
+	format := strings.ToLower(strings.TrimSpace(req.Format))
+	if format != "csv" && format != "json" {
+		writeError(w, http.StatusBadRequest, ErrorDetail{
+			Code:    "BAD_REQUEST",
+			Message: "format must be csv or json",
+		})
+		return
+	}
+	req.Format = format
+
+	headersSent := false
+	err := s.db.ExportQuery(r.Context(), w, req, func(filename, contentType string) {
+		headersSent = true
+		w.Header().Set("Content-Type", contentType)
+		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+	})
+	if err != nil && !headersSent {
+		s.writeDBError(w, err)
+	}
+}
+
+func (s *Server) toSessionResponse(info db.SessionInfo) sessionResponse {
+	return sessionResponse{
+		Connected:     info.Connected,
+		AutoConnected: info.AutoConnected,
+		DefaultTheme:  s.defaultTheme,
+		Host:          info.Host,
+		Port:          info.Port,
+		Database:      info.Database,
+		User:          info.User,
+		SSLMode:       info.SSLMode,
+		ServerVersion: info.ServerVersion,
+	}
+}
+
+func (s *Server) writeDBError(w http.ResponseWriter, err error) {
+	if errors.Is(err, db.ErrNotConnected) {
+		writeError(w, http.StatusServiceUnavailable, ErrorDetail{
+			Code:    "NOT_CONNECTED",
+			Message: "not connected to PostgreSQL",
+		})
+		return
+	}
+	if errors.Is(err, db.ErrQueryCancelled) {
+		writeError(w, statusClientClosedRequest, ErrorDetail{
+			Code:    "QUERY_CANCELLED",
+			Message: "query was cancelled",
+		})
+		return
+	}
+	if errors.Is(err, db.ErrRowConflict) {
+		writeError(w, http.StatusConflict, ErrorDetail{
+			Code:    "ROW_CONFLICT",
+			Message: err.Error(),
+		})
+		return
+	}
+	var badReq *db.BadRequestError
+	if errors.As(err, &badReq) {
+		writeError(w, http.StatusBadRequest, ErrorDetail{
+			Code:    "BAD_REQUEST",
+			Message: badReq.Message,
+		})
+		return
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		writeError(w, http.StatusBadRequest, ErrorDetail{
+			Code:     "SQL_ERROR",
+			Message:  pgErr.Message,
+			SQLState: pgErr.Code,
+			Detail:   pgErr.Detail,
+			Hint:     pgErr.Hint,
+			Position: pgErr.Position,
+		})
+		return
+	}
+	writeError(w, http.StatusInternalServerError, ErrorDetail{
+		Code:    "INTERNAL_ERROR",
+		Message: err.Error(),
+	})
+}

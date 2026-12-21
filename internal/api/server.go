@@ -1,0 +1,329 @@
+package api
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"mime"
+	"net/http"
+	"path"
+	"strings"
+
+	"ccdb/internal/db"
+)
+
+const (
+	statusClientClosedRequest = 499
+	maxRequestBodyBytes       = 10 << 20 // 10 MiB
+)
+
+// DB defines the database operations used by the HTTP API handlers.
+type DB interface {
+	IsConnected() bool
+	IsAutoConnected() bool
+	SessionInfo() db.SessionInfo
+	Connect(ctx context.Context, params db.ConnectParams) (db.SessionInfo, error)
+	GetSchema(ctx context.Context, includeSystem bool) (db.SchemaResponse, error)
+	ExecuteQuery(ctx context.Context, queryID, sqlText string, limit int) (db.QueryResponse, error)
+	Cancel(ctx context.Context, queryID string) (bool, error)
+	MutateData(ctx context.Context, req db.MutateRequest) (db.MutateResponse, error)
+	ExportQuery(ctx context.Context, w io.Writer, req db.ExportRequest, setHeaders func(filename, contentType string)) error
+}
+
+// Config configures the HTTP API server.
+type Config struct {
+	AuthToken    string
+	DefaultTheme string
+	DistFS       fs.FS
+}
+
+// Server serves the ccdb JSON API and embedded SPA assets.
+type Server struct {
+	db           DB
+	authToken    string
+	defaultTheme string
+	distFS       fs.FS
+	indexHTML    []byte
+}
+
+// ErrorResponse matches the standard API error envelope in SPEC.md Section 5.
+type ErrorResponse struct {
+	Error ErrorDetail `json:"error"`
+}
+
+// ErrorDetail carries structured error fields.
+type ErrorDetail struct {
+	Code     string `json:"code"`
+	Message  string `json:"message"`
+	SQLState string `json:"sqlState,omitempty"`
+	Detail   string `json:"detail,omitempty"`
+	Hint     string `json:"hint,omitempty"`
+	Position int32  `json:"position,omitempty"`
+}
+
+// NewServer constructs a Server. If cfg.DistFS is nil, the embedded dist/ FS is used.
+func NewServer(database DB, cfg Config) (*Server, error) {
+	theme := normalizeTheme(cfg.DefaultTheme)
+	dist := cfg.DistFS
+	if dist == nil {
+		var err error
+		dist, err = DistFS()
+		if err != nil {
+			return nil, err
+		}
+	}
+	indexHTML, err := fs.ReadFile(dist, "index.html")
+	if err != nil {
+		return nil, err
+	}
+	return &Server{
+		db:           database,
+		authToken:    cfg.AuthToken,
+		defaultTheme: theme,
+		distFS:       dist,
+		indexHTML:    indexHTML,
+	}, nil
+}
+
+// Handler returns the root subpath-tolerant http.Handler.
+func (s *Server) Handler() http.Handler {
+	return http.HandlerFunc(s.serveHTTP)
+}
+
+func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
+	rawPath := r.URL.Path
+
+	// 1. Subpath-tolerant API routing: normalize from first "/api/" segment.
+	if idx := strings.Index(rawPath, "/api/"); idx >= 0 {
+		apiPath := rawPath[idx:]
+		s.serveAPI(w, r, apiPath)
+		return
+	}
+
+	// 2. Subpath-tolerant asset serving: normalize from first "/assets/" segment.
+	if idx := strings.Index(rawPath, "/assets/"); idx >= 0 {
+		assetRel := strings.TrimPrefix(rawPath[idx:], "/")
+		s.serveAsset(w, r, assetRel)
+		return
+	}
+
+	// 3. Static files or SPA index.html fallback (never 301 redirect via http.FileServer).
+	s.serveStaticOrIndex(w, r, rawPath)
+}
+
+func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, apiPath string) {
+	// Health endpoint is always public and never blocked by auth or DB I/O.
+	if apiPath == "/api/health" {
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, ErrorDetail{
+				Code:    "BAD_REQUEST",
+				Message: "method not allowed",
+			})
+			return
+		}
+		s.handleHealth(w, r)
+		return
+	}
+
+	// Enforce cookie-less AUTH_TOKEN for all other /api/* endpoints when configured.
+	if s.authToken != "" && !s.authorize(r) {
+		writeError(w, http.StatusUnauthorized, ErrorDetail{
+			Code:    "UNAUTHORIZED",
+			Message: "missing or invalid authentication token",
+		})
+		return
+	}
+
+	switch apiPath {
+	case "/api/session":
+		if r.Method != http.MethodGet {
+			writeMethodNotAllowed(w)
+			return
+		}
+		s.handleSession(w, r)
+	case "/api/session/connect":
+		if r.Method != http.MethodPost {
+			writeMethodNotAllowed(w)
+			return
+		}
+		s.handleConnect(w, r)
+	case "/api/schema":
+		if r.Method != http.MethodGet {
+			writeMethodNotAllowed(w)
+			return
+		}
+		s.handleSchema(w, r)
+	case "/api/query":
+		if r.Method != http.MethodPost {
+			writeMethodNotAllowed(w)
+			return
+		}
+		s.handleQuery(w, r)
+	case "/api/data/mutate":
+		if r.Method != http.MethodPost {
+			writeMethodNotAllowed(w)
+			return
+		}
+		s.handleMutate(w, r)
+	case "/api/export":
+		if r.Method != http.MethodPost {
+			writeMethodNotAllowed(w)
+			return
+		}
+		s.handleExport(w, r)
+	default:
+		if queryID, ok := matchCancelPath(apiPath); ok {
+			if r.Method != http.MethodPost {
+				writeMethodNotAllowed(w)
+				return
+			}
+			s.handleCancelQuery(w, r, queryID)
+			return
+		}
+		writeError(w, http.StatusNotFound, ErrorDetail{
+			Code:    "BAD_REQUEST",
+			Message: "API endpoint not found",
+		})
+	}
+}
+
+func matchCancelPath(apiPath string) (string, bool) {
+	const prefix = "/api/query/"
+	const suffix = "/cancel"
+	if !strings.HasPrefix(apiPath, prefix) || !strings.HasSuffix(apiPath, suffix) {
+		return "", false
+	}
+	id := strings.TrimSuffix(strings.TrimPrefix(apiPath, prefix), suffix)
+	if id == "" || strings.Contains(id, "/") {
+		return "", false
+	}
+	return id, true
+}
+
+func (s *Server) authorize(r *http.Request) bool {
+	provided := r.Header.Get("X-Auth-Token")
+	if provided == "" {
+		provided = r.URL.Query().Get("token")
+	}
+	if provided == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(provided), []byte(s.authToken)) == 1
+}
+
+func (s *Server) serveAsset(w http.ResponseWriter, r *http.Request, assetRel string) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	clean := path.Clean("/" + assetRel)
+	clean = strings.TrimPrefix(clean, "/")
+	if !strings.HasPrefix(clean, "assets/") || strings.Contains(clean, "..") {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := fs.ReadFile(s.distFS, clean)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", contentTypeForPath(clean))
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodGet {
+		_, _ = w.Write(data)
+	}
+}
+
+func (s *Server) serveStaticOrIndex(w http.ResponseWriter, r *http.Request, rawPath string) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	// Serve direct non-HTML root files (e.g. favicon.svg) if present in dist/.
+	clean := path.Clean("/" + rawPath)
+	base := path.Base(clean)
+	if base != "" && base != "/" && base != "." && base != "index.html" && strings.Contains(base, ".") {
+		if data, err := fs.ReadFile(s.distFS, base); err == nil {
+			w.Header().Set("Content-Type", contentTypeForPath(base))
+			w.Header().Set("Cache-Control", "public, max-age=3600")
+			w.WriteHeader(http.StatusOK)
+			if r.Method == http.MethodGet {
+				_, _ = w.Write(data)
+			}
+			return
+		}
+	}
+
+	// Serve index.html directly with no 301 redirect and no X-Frame-Options / CSP frame-ancestors.
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodGet {
+		_, _ = w.Write(s.indexHTML)
+	}
+}
+
+func contentTypeForPath(p string) string {
+	ext := strings.ToLower(path.Ext(p))
+	switch ext {
+	case ".js", ".mjs":
+		return "application/javascript; charset=utf-8"
+	case ".css":
+		return "text/css; charset=utf-8"
+	case ".html":
+		return "text/html; charset=utf-8"
+	case ".json":
+		return "application/json; charset=utf-8"
+	case ".svg":
+		return "image/svg+xml"
+	case ".png":
+		return "image/png"
+	case ".ico":
+		return "image/x-icon"
+	case ".woff2":
+		return "font/woff2"
+	case ".woff":
+		return "font/woff"
+	case ".map":
+		return "application/json; charset=utf-8"
+	}
+	if ct := mime.TypeByExtension(ext); ct != "" {
+		return ct
+	}
+	return "application/octet-stream"
+}
+
+func normalizeTheme(t string) string {
+	switch strings.ToLower(strings.TrimSpace(t)) {
+	case "light":
+		return "light"
+	default:
+		return "dark"
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func writeError(w http.ResponseWriter, status int, detail ErrorDetail) {
+	writeJSON(w, status, ErrorResponse{Error: detail})
+}
+
+func writeMethodNotAllowed(w http.ResponseWriter) {
+	writeError(w, http.StatusMethodNotAllowed, ErrorDetail{
+		Code:    "BAD_REQUEST",
+		Message: "method not allowed",
+	})
+}

@@ -1,0 +1,198 @@
+import type {
+  ApiErrorInfo,
+  CancelResponse,
+  ConnectPayload,
+  HealthResponse,
+  MutateRequest,
+  MutateResponse,
+  QueryResponse,
+  SchemaResponse,
+  SessionResponse,
+} from './types';
+
+let inMemoryAuthToken = '';
+
+export function setAuthToken(token: string): void {
+  inMemoryAuthToken = token;
+}
+
+export function getAuthToken(): string {
+  return inMemoryAuthToken;
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly info: ApiErrorInfo;
+
+  constructor(status: number, info: ApiErrorInfo) {
+    super(info.message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.info = info;
+  }
+}
+
+async function parseErrorResponse(resp: Response): Promise<ApiError> {
+  const contentType = resp.headers.get('Content-Type') ?? '';
+  const isJson = contentType.includes('application/json');
+  let info: ApiErrorInfo = {
+    code: resp.status === 401 ? 'UNAUTHORIZED' : 'INTERNAL_ERROR',
+    message: `HTTP ${resp.status}`,
+  };
+  if (isJson) {
+    try {
+      const body = (await resp.json()) as { error?: ApiErrorInfo };
+      if (body && body.error && body.error.message) {
+        info = body.error;
+      }
+    } catch {
+      // Keep fallback error info.
+    }
+  } else {
+    try {
+      const text = await resp.text();
+      if (text.trim()) {
+        info.message = text.trim();
+      }
+    } catch {
+      // Keep fallback error info.
+    }
+  }
+  return new ApiError(resp.status, info);
+}
+
+async function apiFetch<T>(relativePath: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (inMemoryAuthToken) {
+    headers.set('X-Auth-Token', inMemoryAuthToken);
+  }
+  if (init?.body !== undefined && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  const resp = await fetch(relativePath, {
+    ...init,
+    headers,
+    credentials: 'omit',
+  });
+
+  if (!resp.ok) {
+    throw await parseErrorResponse(resp);
+  }
+
+  return (await resp.json()) as T;
+}
+
+function parseFilenameFromDisposition(header: string | null, fallback: string): string {
+  if (!header) return fallback;
+  const utf8Match = /filename\*=UTF-8''([^;\r\n]+)/i.exec(header);
+  if (utf8Match && utf8Match[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim());
+    } catch {
+      return utf8Match[1].trim();
+    }
+  }
+  const quotedMatch = /filename="([^"]+)"/i.exec(header);
+  if (quotedMatch && quotedMatch[1]) return quotedMatch[1].trim();
+  const bareMatch = /filename=([^;\r\n]+)/i.exec(header);
+  if (bareMatch && bareMatch[1]) return bareMatch[1].trim();
+  return fallback;
+}
+
+export function fetchHealth(): Promise<HealthResponse> {
+  return apiFetch<HealthResponse>('./api/health');
+}
+
+export function fetchSession(): Promise<SessionResponse> {
+  return apiFetch<SessionResponse>('./api/session');
+}
+
+export function connectSession(payload: ConnectPayload): Promise<SessionResponse> {
+  return apiFetch<SessionResponse>('./api/session/connect', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchSchema(includeSystem: boolean): Promise<SchemaResponse> {
+  const qs = includeSystem ? '?includeSystem=true' : '?includeSystem=false';
+  return apiFetch<SchemaResponse>(`./api/schema${qs}`);
+}
+
+export function executeQuery(
+  sql: string,
+  queryId: string,
+  limit = 500,
+): Promise<QueryResponse> {
+  return apiFetch<QueryResponse>('./api/query', {
+    method: 'POST',
+    body: JSON.stringify({ sql, queryId, limit }),
+  });
+}
+
+export function cancelQuery(queryId: string): Promise<CancelResponse> {
+  return apiFetch<CancelResponse>(
+    `./api/query/${encodeURIComponent(queryId)}/cancel`,
+    { method: 'POST' },
+  );
+}
+
+export function mutateData(payload: MutateRequest): Promise<MutateResponse> {
+  return apiFetch<MutateResponse>('./api/data/mutate', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function exportQueryBlob(payload: {
+  sql: string;
+  format: 'csv' | 'json';
+  limit?: number;
+  filename?: string;
+}): Promise<{ blob: Blob; filename: string }> {
+  const headers = new Headers({ 'Content-Type': 'application/json' });
+  if (inMemoryAuthToken) {
+    headers.set('X-Auth-Token', inMemoryAuthToken);
+  }
+  const resp = await fetch('./api/export', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+    credentials: 'omit',
+  });
+  if (!resp.ok) {
+    throw await parseErrorResponse(resp);
+  }
+  const fallback = `${payload.filename || 'export'}.${payload.format}`;
+  const filename = parseFilenameFromDisposition(resp.headers.get('Content-Disposition'), fallback);
+  const blob = await resp.blob();
+  return { blob, filename };
+}
+
+/**
+ * Generates an RFC 4122 UUIDv4 safely even in non-secure HTTP iframe contexts
+ * where crypto.randomUUID may not be exposed.
+ */
+export function generateQueryId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 16; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/** Safely double-quotes a PostgreSQL identifier, escaping embedded quotes. */
+export function quoteIdent(ident: string): string {
+  return `"${ident.replace(/"/g, '""')}"`;
+}

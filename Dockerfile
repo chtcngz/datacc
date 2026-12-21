@@ -1,0 +1,38 @@
+# Stage 1: Build frontend (Vite, base: './')
+FROM node:22-alpine AS web-builder
+WORKDIR /src/web
+
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+
+COPY web/ ./
+RUN npx tsc --noEmit && npx vite build
+
+# Stage 2: Build static Go binary with embedded frontend
+FROM golang:1.24-alpine AS go-builder
+RUN apk add --no-cache ca-certificates
+
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY cmd/ ./cmd/
+COPY internal/ ./internal/
+RUN rm -rf ./internal/api/dist
+COPY --from=web-builder /src/web/dist ./internal/api/dist
+
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+    go build -trimpath -ldflags="-s -w" -o /out/ccdb ./cmd/server
+
+# Stage 3: Minimal scratch runtime
+FROM scratch
+
+COPY --from=go-builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=go-builder /out/ccdb /ccdb
+
+USER 65532:65532
+EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 CMD ["/ccdb", "-healthcheck"]
+
+ENTRYPOINT ["/ccdb"]

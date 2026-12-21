@@ -1,0 +1,16 @@
+# Frontend
+web/node_modules/
+web/dist/
+web/.vite/
+internal/api/dist/*
+!internal/api/dist/index.html
+
+# Go binaries
+ccdb
+ccdb.exe
+*.test
+
+# Environment
+.env
+.env.*
+!.env.example

@@ -1,0 +1,22 @@
+# Git & metadata
+.git
+.gitignore
+SPEC.md
+
+# Frontend build artifacts & deps
+web/node_modules
+web/dist
+web/.vite
+internal/api/dist/*
+!internal/api/dist/index.html
+
+# Go binaries & test outputs
+ccdb
+ccdb.exe
+ccdb-qa
+*.test
+
+# Environment & secrets
+.env
+.env.*
+!.env.example

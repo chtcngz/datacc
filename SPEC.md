@@ -1,0 +1,445 @@
+# `ccdb` — Faz 1 (MVP) Mimari ve API Sözleşmesi (`SPEC.md`)
+
+Bu doküman, `FROM scratch` tabanlı, tek binary çalışan, DataGrip benzeri IDE arayüzüne sahip hafif **PostgreSQL web istemcisi (Docker sidecar)** için tek ve bağlayıcı teknik sözleşmedir.
+
+## 1. Kapsam
+
+**Faz 1 (MVP) Dahil:**
+- `ENV` ile otomatik veya bellek-içi manuel PostgreSQL bağlantısı.
+- Veritabanı → şema → tablo/view → kolon/tip/primary key/indeks ağacı (`GET /api/schema`).
+- Çoklu SQL konsolu, sorgu çalıştırma (`POST /api/query`), varsayılan `500` satır limiti, sorgu iptali (`POST /api/query/{queryId}/cancel`).
+- Kayıpsız PostgreSQL tip dönüşümleri (`NULL` vs `""`, `JSONB`, `ARRAY`, `UUID`, `NUMERIC`, `TIMESTAMPTZ`, `BYTEA`, vb.).
+- Subpath (`/explorer/<id>/`), ReverseProxy ve `iframe` uyumluluğu; cookie'siz `AUTH_TOKEN` doğrulaması; `?theme=dark|light` / `DEFAULT_THEME`.
+- Multi-stage `Dockerfile` (`FROM scratch`, `< 20 MB`, hedef ~10–15 MB).
+
+**Faz 2 Dahil:**
+- `POST /api/query` yanıtında otomatik düzenlenebilirlik ve kaynak tablo meta verisi (`table`, kolon bazlı `editable`).
+- Primary Key tabanlı atomik transaction ile görsel/inline CRUD: `POST /api/data/mutate` (`DELETE` → `UPDATE` → `INSERT`, `ROW_CONFLICT` koruması, `DEFAULT` değer desteği, SQL önizleme).
+- Akışlı (streaming) CSV ve JSON dışa aktarma: `POST /api/export` (`csv` / `json`, `100000` satıra kadar) + mevcut grid anlık indirme.
+
+**Kapsam Dışı (Bu fazda yapılmayacak):**
+- Redis veya diğer veritabanı motorları (Faz 3). `internal/redis` gibi yer tutucu paketler bırakılmaz.
+- Kullanıcı yönetimi veya kalıcı bağlantı kaydetme (diske hiçbir bağlantı bilgisi yazılmaz).
+
+---
+
+## 2. Klasör Yapısı
+
+```text
+ccdb/
+├── SPEC.md
+├── Dockerfile
+├── .dockerignore
+├── .gitignore
+├── go.mod
+├── go.sum
+├── cmd/
+│   └── server/
+│       └── main.go          # Giriş noktası, ENV okuma, HTTP sunucu, -healthcheck flag, SIGTERM/SIGINT zarif kapanış
+├── internal/
+│   ├── db/                  # pgx/v5 havuz yönetimi, otomatik/manuel bağlantı, katalog ağacı, sorgu yürütme, tip dönüşümü, aktif sorgu kaydı ve iptali
+│   └── api/                 # HTTP router, subpath uyumluluğu, X-Auth-Token middleware, API handler'ları, //go:embed all:dist ile SPA sunumu
+│       └── dist/            # Gömülü frontend derleme çıktısı (Kapı 2 için minimal placeholder index.html; Kapı 3/4'te Vite çıktısı)
+└── web/                     # TypeScript + React + Vite (base: './') + CodeMirror 6 + TanStack Table & Virtual + react-resizable-panels
+```
+
+> **Not (`go:embed`):** Go'da `//go:embed` üst dizine (`..`) çıkamadığı için `internal/api` paketi `//go:embed all:dist` yönergesiyle `internal/api/dist` dizinini gömer. `web/` derlemesi `web/dist` üretir; hem yerel `npm run build` betiği hem de `Dockerfile` bu çıktıyı `internal/api/dist` içine kopyalar.
+
+Önceki yarım kalmış denemelerden kalan ve bu yapıyla çelişen klasörler (`api/`, `internal/config/`, `internal/postgres/`, `internal/redis/`, `internal/ui/`) Kapı 2'de tamamen kaldırılır.
+
+---
+
+## 3. Ortam Değişkenleri (`ENV`) ve Yaşam Döngüsü
+
+| Değişken | Varsayılan | Açıklama |
+|---|---|---|
+| `PG_HOST` | `""` | Boş değilse login ekranı atlanır ve uygulama başlangıçta otomatik bağlanmayı dener (`autoConnected: true`). Başlangıçta PostgreSQL henüz hazır değilse süreç çökmez; havuzu hazır tutup ilk istekte bağlantıyı doğrular. |
+| `PG_PORT` | `5432` | PostgreSQL port numarası (`1–65535`). |
+| `PG_USER` | `postgres` | PostgreSQL kullanıcı adı. |
+| `PG_PASSWORD` | `""` | PostgreSQL parolası. |
+| `PG_DATABASE` | `postgres` | Başlangıç veritabanı adı. |
+| `PG_SSLMODE` | `prefer` | `disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full`. |
+| `PORT` | `8080` | HTTP dinleme portu. `LISTEN_ADDR` tanımlıysa önceliklidir (varsayılan `:8080`). |
+| `AUTH_TOKEN` | `""` | Boşsa kimlik doğrulama kapalıdır. Tanımlıysa `/api/health` ve statik UI dosyaları (`/`, `/assets/*`) hariç tüm `/api/*` uç noktaları doğrulama zorunlu tutar. |
+| `DEFAULT_THEME` | `dark` | `dark` veya `light`. İstemcide `?theme=dark|light` URL query parametresi varsa `DEFAULT_THEME` değerini ezer. |
+
+### `AUTH_TOKEN` Kuralları (Cookie'siz)
+- **`Set-Cookie` / `document.cookie` / `localStorage` / `sessionStorage` kesinlikle kullanılmaz.**
+- Backend token'ı önce `X-Auth-Token` HTTP başlığından, yoksa API isteğindeki `?token=` query parametresinden okur ve `subtle.ConstantTimeCompare` ile doğrular.
+- Başarısız veya eksik token durumunda `401 Unauthorized` ve standart JSON hata nesnesi (`error.code = "UNAUTHORIZED"`) döner.
+- Frontend ilk yüklemede URL'deki `?token=<değer>` parametresini yalnızca **bellekte (in-memory JS state)** saklar, URL çubuğundan `token` parametresini `history.replaceState` ile temizler (diğer query parametrelerini ve trailing slash'i koruyarak) ve tüm `./api/...` isteklerine `X-Auth-Token` başlığını ekler.
+
+### `SIGTERM` / `SIGINT` ve `-healthcheck`
+- `cmd/server/main.go`, `-healthcheck` CLI bayrağını destekler: `http://127.0.0.1:<PORT>/api/health` adresine kısa timeout (2 sn) ile `GET` atar; `200 OK` alırsa `0`, aksi halde `1` koduyla çıkar (`FROM scratch` imajında `HEALTHCHECK` için).
+- `SIGTERM` veya `SIGINT` sinyali alındığında:
+  1. Aktif tüm çalışan sorgular iptal edilir (`CancelAll`).
+  2. `http.Server.Shutdown` en fazla `5 saniye` timeout ile çağrılır.
+  3. `pgxpool.Pool.Close()` ile tüm veritabanı bağlantıları kapatılır.
+  4. Temiz kapanış logu yazılıp `0` çıkış koduyla çıkılır.
+
+---
+
+## 4. Sidecar, ReverseProxy & Iframe Kuralları
+
+1. **Mutlak yol yasağı:**
+   - Vite yapılandırmasında `base: './'` zorunludur. `index.html` içindeki tüm `<script>` ve `<link>` yolları `./assets/...` biçiminde olmalıdır.
+   - Frontend içindeki tüm `fetch` istekleri göreceli `./api/...` olmalıdır (`/api/...` kullanımı yasaktır).
+   - `window.location.pathname` kök (`/`) varsayan istemci yönlendiricisi (client-side router) kullanılmaz.
+2. **Subpath-toleranslı Backend Router:**
+   - Go HTTP katmanı hem kök dizinden (`/api/...`, `/assets/...`, `/`) hem de prefix kırpmayan bir Go ReverseProxy arkasından (`/explorer/<id>/api/...`, `/explorer/<id>/assets/...`, `/explorer/<id>/`) gelen istekleri karşılamalıdır.
+   - Yol içinde `/api/` segmenti varsa ilk `/api/` konumundan itibaren normalize edilerek API router'ına yönlendirilir.
+   - Yol içinde `/assets/` segmenti varsa gömülü `dist/assets/...` dosyası uygun `Content-Type` ve `Cache-Control: public, max-age=31536000, immutable` başlığıyla sunulur.
+   - Uzantısı olmayan sayfa istekleri ve `/index.html` istekleri `http.FileServer`'ın `301` yönlendirmesi tetiklenmeden doğrudan `index.html` (`Content-Type: text/html; charset=utf-8`, `Cache-Control: no-cache`) olarak sunulur.
+3. **Iframe başlıkları:**
+   - `X-Frame-Options` başlığı **kesinlikle gönderilmez**.
+   - `Content-Security-Policy` ile `frame-ancestors 'none'` gibi gömülmeyi engelleyen başlıklar gönderilmez.
+4. **Iframe yerleşimi:**
+   - Arayüz `100%` genişlik ve yükseklikte (`100vw` / `100vh`, `overflow: hidden`) tek çerçeveye oturmalıdır.
+
+---
+
+## 5. HTTP API Sözleşmesi
+
+Tüm API yanıtları `Content-Type: application/json; charset=utf-8` döner.
+
+### Standart Hata Şeması
+```json
+{
+  "error": {
+    "code": "SQL_ERROR | UNAUTHORIZED | NOT_CONNECTED | QUERY_CANCELLED | ROW_CONFLICT | BAD_REQUEST | INTERNAL_ERROR",
+    "message": "İnsan tarafından okunabilir hata mesajı",
+    "sqlState": "42P01",
+    "detail": "Opsiyonel PostgreSQL detail",
+    "hint": "Opsiyonel PostgreSQL hint",
+    "position": 15
+  }
+}
+```
+(`sqlState`, `detail`, `hint`, `position` alanları yoksa `omitempty` ile gizlenir.)
+
+---
+
+### 5.1 `GET /api/health`
+- **Kimlik doğrulama:** Gerekmez.
+- **Performans:** `< 5 ms`, veritabanı ping'i ile **bloklanmaz**; mevcut bağlantı bayrağını anlık olarak döner.
+- **Yanıt (`200 OK`):**
+```json
+{
+  "status": "ok",
+  "dbConnected": true,
+  "autoConnected": true,
+  "authRequired": false,
+  "defaultTheme": "dark"
+}
+```
+
+---
+
+### 5.2 `GET /api/session` ve `POST /api/session/connect`
+- **Kimlik doğrulama:** `AUTH_TOKEN` tanımlıysa zorunludur.
+- **`GET /api/session` (`200 OK`):**
+```json
+{
+  "connected": true,
+  "autoConnected": true,
+  "defaultTheme": "dark",
+  "host": "postgres",
+  "port": 5432,
+  "database": "appdb",
+  "user": "postgres",
+  "sslMode": "disable",
+  "serverVersion": "16.4"
+}
+```
+  `PG_HOST` verilmişse `autoConnected: true` döner ve frontend login ekranını atlar.
+- **`POST /api/session/connect`:**
+  `PG_HOST` ENV ile verilmediği senaryoda yalnızca bellekte geçici bağlantı açmak içindir (diske kaydedilmez).
+  İstek gövdesi:
+  ```json
+  {
+    "host": "127.0.0.1",
+    "port": 5432,
+    "user": "postgres",
+    "password": "secret",
+    "database": "postgres",
+    "sslMode": "disable"
+  }
+  ```
+  Başarılı yanıtta (`200 OK`) güncel `GET /api/session` şemasını döner. Bağlantı hatasında `400 Bad Request` ile standart hata şeması döner.
+
+---
+
+### 5.3 `GET /api/schema`
+- **Kimlik doğrulama:** `AUTH_TOKEN` tanımlıysa zorunludur.
+- **Query parametresi:** `includeSystem=true|false` (varsayılan `false`).
+- **Davranış:**
+  - N+1 sorgu yapmadan `pg_catalog` üzerinden toplu sorgularla **veritabanı → şema → tablo → kolon/tip/primaryKey/indeks** ağacını oluşturur.
+  - `pg_toast*` ve `pg_temp*` şemaları her zaman hariç tutulur.
+  - `includeSystem=false` iken `pg_catalog` ve `information_schema` gizlenir; `includeSystem=true` iken `isSystem: true` olarak dahil edilir.
+  - Sistem dışı şemalar önce gelir; `public` şeması mevcutsa ilk sıradadır.
+  - `kind` alanı: `"table" | "view" | "matview" | "foreign_table"` (`r`/`p` → `table`, `v` → `view`, `m` → `matview`, `f` → `foreign_table`).
+  - Boş diziler `null` yerine `[]` olarak serileştirilir (`schemas`, `tables`, `primaryKey`, `columns`, `indexes`).
+- **Yanıt (`200 OK`):**
+```json
+{
+  "database": "appdb",
+  "serverVersion": "16.4",
+  "schemas": [
+    {
+      "name": "public",
+      "isSystem": false,
+      "tables": [
+        {
+          "name": "users",
+          "kind": "table",
+          "estimatedRows": 120,
+          "primaryKey": ["id"],
+          "columns": [
+            {
+              "name": "id",
+              "type": "uuid",
+              "nullable": false,
+              "default": "gen_random_uuid()",
+              "isPrimaryKey": true
+            }
+          ],
+          "indexes": [
+            {
+              "name": "users_pkey",
+              "primary": true,
+              "unique": true,
+              "method": "btree",
+              "columns": ["id"],
+              "definition": "CREATE UNIQUE INDEX users_pkey ON public.users USING btree (id)"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+  (`estimatedRows` istatistik yoksa (`reltuples < 0`) `null`; `default` yoksa `null`.)
+
+---
+
+### 5.4 `POST /api/query`
+- **Kimlik doğrulama:** `AUTH_TOKEN` tanımlıysa zorunludur.
+- **İstek gövdesi:**
+```json
+{
+  "sql": "SELECT NULL, '', NOW(), '{\"a\":1}'::jsonb",
+  "queryId": "550e8400-e29b-41d4-a716-446655440000",
+  "limit": 500
+}
+```
+  - `sql`: Boş veya sadece whitespace ise `400 Bad Request` (`BAD_REQUEST`).
+  - `queryId`: İstemci tarafından üretilen benzersiz kimlik; boşsa sunucu UUIDv4 üretir.
+  - `limit`: Belirtilmezse veya `<= 0` ise varsayılan **`500`**; üst sınır **`10000`**.
+  - **Satır limiti kuralı:** Kullanıcı SQL metnine string birleştirme ile `LIMIT` **eklenmez** (noktalı virgül, mevcut `LIMIT`, `CTE`, `EXPLAIN`, DDL/DML ifadelerini bozmamak için). Satır sınırı `pgx.Rows` okunurken uygulanır: en fazla `limit` satır toplanır, ardından `limit + 1`. satırın var olup olmadığı kontrol edilerek `truncated: true|false` belirlenir ve `rows.Close()` çağrılır.
+  - **Sorgu yürütme modu:** Basit/esnek çoklu ifade ve tip güvenliği için `pgx.QueryExecModeSimpleProtocol` (veya metin formatında `RawValues()` güvenle alınabilen mod) tercih edilebilir; ancak `pgx.FieldDescription` üzerinden `DataTypeOID` ve `RawValues()` ile Bölüm 6'daki tip dönüşüm kurallarının %100 kayıpsız uygulanması zorunludur.
+- **Yanıt (`200 OK`):**
+```json
+{
+  "queryId": "550e8400-e29b-41d4-a716-446655440000",
+  "columns": [
+    { "name": "?column?", "dataType": "text", "typeOid": 25, "editable": false },
+    { "name": "?column?", "dataType": "text", "typeOid": 25, "editable": false },
+    { "name": "now", "dataType": "timestamptz", "typeOid": 1184, "editable": false },
+    { "name": "jsonb", "dataType": "jsonb", "typeOid": 3802, "editable": false }
+  ],
+  "table": null,
+  "rows": [
+    [null, "", "2026-12-19T01:55:12.345678+03:00", {"a": 1}]
+  ],
+  "rowCount": 1,
+  "truncated": false,
+  "limit": 500,
+  "commandTag": "SELECT 1",
+  "affectedRows": null,
+  "durationMs": 1.84,
+  "notices": []
+}
+```
+  - **Faz 2 Düzenlenebilirlik Meta Verisi (`table` & `columns[].editable`):**
+    PostgreSQL `RowDescription` (`FieldDescription.TableOID` ve `TableAttributeNumber`) kullanılarak sonucun tek bir temel tabloya (`relkind IN ('r', 'p')`) ait olup olmadığı otomatik tespit edilir:
+    ```json
+    "table": {
+      "schema": "public",
+      "name": "users",
+      "editable": true,
+      "readOnlyReason": null,
+      "primaryKey": ["id"],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "hasDefault": true,
+          "default": "gen_random_uuid()",
+          "isPrimaryKey": true
+        }
+      ]
+    }
+    ```
+    - Birden fazla farklı `TableOID` (JOIN) varsa veya hiç `TableOID != 0` kolon yoksa: `table: null`, tüm kolonlar `editable: false`.
+    - Tek `TableOID` bir `view`, `matview` veya `foreign_table` ise: `editable: false`, `readOnlyReason: "Views and foreign tables are read-only"`.
+    - Tek temel tablo fakat Primary Key tanımlı değilse: `editable: false`, `readOnlyReason: "Table has no primary key"`.
+    - Tek temel tablo ve Primary Key var fakat sonuç kolonları tüm PK kolonlarını içermiyorsa (veya aynı PK/kolon birden fazla kez seçilmişse): `editable: false`, `readOnlyReason: "Query result must include all primary key columns"`.
+    - Tüm koşullar sağlanıyorsa: `editable: true`, `readOnlyReason: null`; `fd.TableOID == targetTableOID && fd.TableAttributeNumber > 0` olan kolonlarda `editable: true`, hesaplanmış ifadelerde `editable: false`.
+  - `columns`, `rows`, `notices` boş olsa bile `[]` olarak döner.
+  - DDL veya `RETURNING` içermeyen DML ifadelerinde `columns: []`, `rows: []`, `rowCount: 0`, `affectedRows: <int64>` (örn. `INSERT 0 3` → `3`) döner.
+  - `SELECT` / `RETURNING` gibi satır üreten sorgularda `affectedRows: null` döner.
+  - PostgreSQL SQL hatasında HTTP `400 Bad Request` ve `error.code = "SQL_ERROR"` (`sqlState`, `detail`, `hint`, `position` dolu) döner.
+  - İptal edilen sorgularda HTTP `499` ve `error.code = "QUERY_CANCELLED"` döner.
+
+---
+
+### 5.5 `POST /api/query/{queryId}/cancel`
+- **Kimlik doğrulama:** `AUTH_TOKEN` tanımlıysa zorunludur.
+- **Davranış:**
+  1. Aktif sorgu kaydından `queryId` aranır.
+  2. Bulunursa önce `pgConn.CancelRequest` gönderilir; başarısız olursa havuz üzerinden `SELECT pg_cancel_backend($1)` çağrılır.
+  3. Ardından ilgili sorgunun `context.CancelFunc`'ı çağrılır.
+- **Yanıt (`200 OK`):**
+```json
+{
+  "queryId": "550e8400-e29b-41d4-a716-446655440000",
+  "cancelled": true
+}
+```
+  Sorgu zaten tamamlanmış veya bulunamamışsa hata fırlatmak yerine `200 OK` ve `{"queryId": "...", "cancelled": false}` döner.
+
+---
+
+### 5.6 `POST /api/data/mutate` (Faz 2 — Atomik Transaction ile Toplu CRUD)
+- **Kimlik doğrulama:** `AUTH_TOKEN` tanımlıysa zorunludur (`X-Auth-Token` veya `?token=`). Subpath (`/explorer/<id>/api/data/mutate`) desteklidir.
+- **İstek gövdesi:**
+```json
+{
+  "schema": "public",
+  "table": "users",
+  "inserts": [
+    {
+      "values": {
+        "email": "new@example.com",
+        "nickname": "",
+        "balance": "42.50"
+      }
+    }
+  ],
+  "updates": [
+    {
+      "pk": { "id": "ce3d1746-04dd-4078-8fcb-5acf6e7cb03c" },
+      "changes": {
+        "nickname": null,
+        "balance": "150.000000"
+      }
+    }
+  ],
+  "deletes": [
+    {
+      "pk": { "id": "b8e2b956-e184-49d7-ac32-5777ea06dd74" }
+    }
+  ]
+}
+```
+- **Güvenlik ve İşlem Kuralları:**
+  1. JSON gövdesi `json.Decoder` + `UseNumber()` ile okunur (64-bit tam sayı ve ondalık hassasiyet kaybı yaşanmaz).
+  2. Tüm işlemler tek PostgreSQL transaction'ı (`BEGIN ... COMMIT`) içinde çalışır; herhangi bir hata olursa `ROLLBACK` yapılır.
+  3. Hedef `(schema, table)` `pg_catalog` üzerinden doğrulanır (`relkind IN ('r', 'p')`), gerçek Primary Key listesi ve kolon `pg_type` bilgileri (`typcategory`, `typname`, `typdelim`) okunur. Tüm tanımlayıcılar çift tırnak (`"..."`) ile kaçırılır; tüm değerler **parametreli (`$1, $2, ...`)** gönderilir (**SQL injection sıfır**).
+  4. `updates` ve `deletes` için tabloda Primary Key tanımlı olması ve `pk` nesnesinin tablonun **tüm** PK kolonlarını (tekli veya bileşik) eksiksiz içermesi zorunludur; aksi halde `400 BAD_REQUEST`.
+  5. Yürütme sırası: **`deletes` → `updates` → `inserts`** (benzersiz indeks çakışmalarını önlemek için).
+  6. Her tekil `DELETE` ve `UPDATE` ifadesinde `RowsAffected()` kontrol edilir:
+     - `0` ise HTTP `409 Conflict` (`error.code = "ROW_CONFLICT"`, `"target row no longer matches primary key"`) döner ve transaction `ROLLBACK` edilir.
+     - `> 1` ise güvenlik hatası verilip `ROLLBACK` edilir.
+  7. `inserts` içinde `values` nesnesinde yer almayan kolonlar `INSERT` kolon listesine eklenmez (`DEFAULT` değerler korunur). `values` boşsa (`{}`) `INSERT INTO "schema"."table" DEFAULT VALUES` çalıştırılır.
+  8. Değer serileştirme kuralları:
+     - JSON `null` → SQL `NULL` (`nil` parametre).
+     - JSON `""` → boş string `""` (`NULL` ile kesinlikle karışmaz).
+     - `json.Number` / `bool` / `string` → metin temsili.
+     - Hedef kolon `json` veya `jsonb` ise: JSON nesne/dizi/değer ham JSON metni olarak gönderilir (`null` → SQL `NULL`).
+     - Hedef kolon PostgreSQL `ARRAY` (`typcategory == 'A'`) ise: JSON dizisi kanonik kaçışlı PostgreSQL dizi literaline (`{"a","",NULL}`) dönüştürülür; doğrudan `{...}` string verildiyse olduğu gibi iletilir.
+- **Yanıt (`200 OK`):**
+```json
+{
+  "inserted": 1,
+  "updated": 1,
+  "deleted": 1,
+  "durationMs": 2.14
+}
+```
+
+---
+
+### 5.7 `POST /api/export` (Faz 2 — Akışlı CSV & JSON Dışa Aktarma)
+- **Kimlik doğrulama:** `AUTH_TOKEN` tanımlıysa zorunludur (`X-Auth-Token` veya `?token=`). Subpath (`/explorer/<id>/api/export`) desteklidir.
+- **İstek gövdesi:**
+```json
+{
+  "sql": "SELECT * FROM \"public\".\"big_items\"",
+  "format": "csv",
+  "limit": 50000,
+  "filename": "big_items"
+}
+```
+  - `format`: `"csv"` veya `"json"` (aksi halde `400 BAD_REQUEST`).
+  - `limit`: Belirtilmezse veya `<= 0` ise varsayılan `50000`, üst sınır `100000`.
+  - `filename`: İsteğe bağlı dosya adı kökü (güvenli karakterlere temizlenir, `.csv` veya `.json` uzantısı eklenir).
+- **Davranış:**
+  - Sorgu hatası varsa yanıt başlığı yazılmadan önce standart JSON hata şeması (`400 SQL_ERROR`, vb.) döner.
+  - Sorgu başarılıysa satırlar bellekte biriktirilmeden doğrudan `http.ResponseWriter` üzerine akıtılır:
+    - **`csv`:** `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment; filename="<name>.csv"`. İlk satır başlıklar (RFC 4180 `encoding/csv`). SQL `NULL` ve `''` → boş alan `""`, `JSON`/`JSONB`/`ARRAY` → kompakt JSON metni, diğer tipler kayıpsız string.
+    - **`json`:** `Content-Type: application/json; charset=utf-8`, `Content-Disposition: attachment; filename="<name>.json"`. Her satır `{ "<colName>": <losslessValue>, ... }` nesnesi olarak JSON dizisi şeklinde yazılır (tekrarlı kolon adları `col`, `col_2` olarak tekilleştirilir; `NULL` → `null`, `""` → `""`, `JSONB` → yapısal JSON, `ARRAY` → yapısal dizi, `NUMERIC` → tam string).
+
+---
+
+## 6. PostgreSQL Tip Dönüşüm Kuralları (Kayıpsız & Bozulmasız)
+
+Backend, her hücreyi `rows.RawValues()[i]` ve sütunun `pg_type` bilgisi (`OID`, `typname`, `typcategory`, `typelem`) üzerinden dönüştürür:
+
+| PostgreSQL Tipi | JSON Çıktı Kuralı | Örnek |
+|---|---|---|
+| SQL `NULL` (herhangi bir tip) | JSON `null` (`raw == nil`) | `null` |
+| Boş metin `''` (`TEXT`, `VARCHAR`, `BPCHAR`) | JSON boş string `""` (`null` ile kesinlikle karışmaz) | `""` |
+| `BOOL` | JSON boolean | `true`, `false` |
+| `INT2`, `INT4` | JSON number | `42` |
+| `INT8` (`BIGINT`) | `\|v\| <= 9007199254740991` (`Number.MAX_SAFE_INTEGER`) ise JSON number; aşarsa hassasiyet kaybını önlemek için JSON string | `105` veya `"9223372036854775807"` |
+| `FLOAT4`, `FLOAT8` | Sonlu ise JSON number; `NaN`, `+Inf`, `-Inf` ise JSON string (`encoding/json` hatasını önler) | `3.14`, `"NaN"`, `"Infinity"` |
+| `NUMERIC`, `DECIMAL`, `MONEY` | Tam ondalık **string** (asla `float64`'a çevrilmez, `pgtype.Numeric` struct alanları sızdırılmaz) | `"12345678901234567890.123456789"` |
+| `UUID` | Kanonik küçük harf tireli UUID **string** (`[16]byte` dizisi olarak serileştirilmez) | `"550e8400-e29b-41d4-a716-446655440000"` |
+| `TIMESTAMPTZ` | Mikro-saniye duyarlıklı ISO-8601 / RFC3339 **string** | `"2026-12-19T01:55:12.345678+03:00"` |
+| `TIMESTAMP`, `DATE`, `TIME`, `TIMETZ`, `INTERVAL` | Biçimlendirilmiş **string** (`2006-01-02 15:04:05.999999`, `2006-01-02`, `15:04:05`, vb.) | `"2026-12-19 01:55:12.345678"` |
+| `JSON`, `JSONB` | `RawValues()` ham baytlarından `json.RawMessage` (büyük sayılar `float64` yuvarlamasına uğramadan korunur). **Özel durum:** SQL `NULL::jsonb` → JSON `null`; fakat JSONB literal `'null'::jsonb` → string `"null"` (böylece `cell === null` **yalnızca** SQL `NULL` anlamına gelir). | `{"a": 1}` |
+| `ARRAY` (`_int4`, `_text`, `_uuid`, `_numeric`, `_jsonb`, vb.) | Yapısal JSON dizisi (`[]`); dizi içindeki her eleman aynı tip dönüşüm kurallarından özyinelemeli geçer (`ARRAY[NULL, '', 'x']` → `[null, "", "x"]`). | `["a", "", null]` |
+| `BYTEA` | PostgreSQL standart hex formatlı **string** (`"\x" + hex`, boş bytea `"\x"`) | `"\\xdeadbeef"` |
+| Diğer (`ENUM`, `INET`, `CIDR`, `MACADDR`, `XML`, `TSVECTOR`, domain/composite) | PostgreSQL metin temsili (**string**), asla ham Go struct sızdırılmaz | `"192.168.1.1/24"` |
+
+---
+
+## 7. Frontend (DataGrip-Lite IDE) Kabul Kriterleri (Kapı 3 — Faz 1 & Faz 2)
+
+- **Teknoloji:** TypeScript + React + Vite (`base: './'`), **CodeMirror 6**, **TanStack Table + TanStack Virtual**, **`react-resizable-panels`**.
+- **Tema & Çerçeve:** `100vw x 100vh`, `overflow: hidden`. `?theme=dark|light` > `defaultTheme` (`./api/health` veya `./api/session`); araç çubuğunda tema değiştirme düğmesi.
+- **Auth & Bağlantı:** `?token=...` bellekte tutulup URL'den temizlenir; cookie/`localStorage`/`sessionStorage` kullanılmaz. `autoConnected: true` iken login ekranı atlanır. `401` durumunda minimal bellek-içi token ekranı gösterilir.
+- **Sol Panel:** Veritabanı → Şema → Tablo/View → Kolon (`tip`, `PK` ikonu, `nullable`) ve İndeks ağacı; arama/filtre ve yenileme. Tabloya tıklanınca yeni sekmede `SELECT * FROM "<schema>"."<table>" LIMIT 500;` çalıştırılır.
+- **Üst Panel:** Çoklu SQL konsolu sekmeleri (her sekmenin editör içeriği, `queryId`, çalışma durumu, süresi, sonucu/hatası ve **Faz 2 bekleyen inline CRUD değişiklikleri** bağımsız). CodeMirror 6 PostgreSQL renklendirme ve şema/tablo/kolon otomatik tamamlama. `Ctrl+Enter` / `Cmd+Enter` ile seçili veya imlecin bulunduğu ifadeyi çalıştırma. Sorgu çalışırken **Cancel** butonu (`POST ./api/query/{queryId}/cancel`).
+- **Alt Panel:** TanStack Table + Virtual ile sanal kaydırmalı veri tablosu, sabit başlık (kolon adı + veri tipi), satır numarası kolonu. `cell === null` olan hücreler soluk ve *italik* `NULL` etiketiyle; `""` hücreler boş metin olarak; `JSONB` / `ARRAY` hücreler okunaklı JSON metni olarak (`[object Object]` olmadan) gösterilir. Alt durum çubuğunda satır sayısı, `truncated` uyarısı, `durationMs` ve `commandTag` yer alır.
+- **Faz 2 Görsel/Inline CRUD & Export:**
+  - Grid araç çubuğu: `Editable: schema.table (PK: ...)` veya kilitli salt-okunur nedeni (`readOnlyReason`); **`+ Add Row`**, **`Delete Row`**, değişiklik varsa sayaç rozeti + **`Preview SQL`** + **`Revert`** + **`Apply (Ctrl+S / Cmd+S)`**; sağda **`Export ▾`** (`Current Grid CSV/JSON`, `Full Query / Table CSV/JSON` via `fetch('./api/export')` + `X-Auth-Token` + `Blob`).
+  - Inline düzenleme: çift tık / `Enter` / `Edit`; `bool` hızlı seçim; `[NULL]` ve yeni satırlarda `[DEFAULT]` düğmeleri; `JSONB`/`ARRAY` sözdizimi doğrulaması; `UPDATE`/`DELETE` için daima **orijinal** PK değerleri; hata durumunda bekleyen değişikliklerin korunması.
+- **Faz 2.5 DataGrip New UI (Islands Dark & Light) Standartları:**
+  - **IDE Kabuğu:** Üst ana bar (`36px`, çift tonlu logo + breadcrumb bağlantı kapsülü), sol dikey Tool Window ikon şeridi (`34px`, Veritabanı Gezgini aç/kapa), birleşik alt IDE durum çubuğu (`24px`, bağlantı durumu + editör `Ln, Col` + sorgu özeti).
+  - **Veritabanı Gezgini:** Dikey ağaç kılavuz çizgileri, veri tipine duyarlı renkli kolon ikonları (`PK`, `#`, `T`, `{}`, `[]`, tarih/saat, `bool`, `01`, `uuid`), hover mikro aksiyonu ve ekran sınırına duyarlı sağ tık bağlam menüsü (`Open Data`, `SELECT columns`, `INSERT template`, `Copy Quoted Name`).
+  - **SQL Konsolu:** Tablo vs konsol sekme ikonları, orta tıkla sekme kapatma, DataGrip imzalı yeşil `Execute` düğmesi, güvenli hafif `Format SQL` (literal/yorum/`$$` bloklarını bozmadan) ve CodeMirror 6 imleç/seçim bildirimi.
+  - **Data Editor Grid & Sağ `Value Editor`:** Sürüklenebilir sütun boyutlandırma, başlığa tıklayınca sıralama (`ASC`/`DESC`), anlık `Filter rows...` araması (`row.index` orijinal satır eşlemesiyle güvenli CRUD), crosshair satır/sütun vurgusu, klavye ok tuşlarıyla gezinme, **doğrudan `<td>` hücre-içi düzenleme** (`Tab`/`Shift+Tab`, `Enter`, `Escape`, `Space`, sağ-üst kehribar dirty üçgeni) ve sağ kenarda açılıp kapanabilen **`Value Editor`** (`Format JSON` / `Minify`, `Apply Cell`, `Set NULL`, `Set DEFAULT`).
+
+---
+
+## 8. Docker Kabul Kriterleri (Kapı 4)
+
+- Multi-stage `Dockerfile`:
+  1. `node:22-alpine`: `web/` bağımlılıkları + `npm run build`.
+  2. `golang:1.24-alpine`: `ca-certificates` + `web/dist` → `internal/api/dist` + `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/ccdb ./cmd/server`.
+  3. `FROM scratch`: `/etc/ssl/certs/ca-certificates.crt`, `/ccdb`, `USER 65532:65532`, `EXPOSE 8080`, `HEALTHCHECK CMD ["/ccdb", "-healthcheck"]`, `ENTRYPOINT ["/ccdb"]`.
+- Final imaj boyutu **20 MB (`20971520` bayt) altında** olmalıdır.

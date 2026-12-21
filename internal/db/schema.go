@@ -1,0 +1,269 @@
+package db
+
+import (
+	"context"
+	"strings"
+)
+
+// GetSchema fetches the database -> schema -> table/view -> column/primaryKey/index tree
+// using bulk pg_catalog queries (no N+1).
+func (m *Manager) GetSchema(ctx context.Context, includeSystem bool) (SchemaResponse, error) {
+	pool, err := m.getPool()
+	if err != nil {
+		return SchemaResponse{}, err
+	}
+
+	var dbName, rawVersion string
+	if err := pool.QueryRow(ctx, "SELECT current_database(), current_setting('server_version')").Scan(&dbName, &rawVersion); err != nil {
+		return SchemaResponse{}, err
+	}
+	version := rawVersion
+	if idx := strings.IndexByte(rawVersion, ' '); idx > 0 {
+		version = rawVersion[:idx]
+	}
+	m.markConnected(ctx, pool)
+	m.mu.Lock()
+	m.serverVersion = version
+	m.mu.Unlock()
+
+	// 1. Schemas (pg_toast* and pg_temp* always excluded; public first among non-system schemas).
+	schemaRows, err := pool.Query(ctx, `
+		SELECT n.nspname,
+		       (n.nspname IN ('pg_catalog', 'information_schema')) AS is_system
+		FROM pg_catalog.pg_namespace n
+		WHERE n.nspname NOT LIKE 'pg_toast%'
+		  AND n.nspname NOT LIKE 'pg_temp%'
+		  AND ($1::bool OR n.nspname NOT IN ('pg_catalog', 'information_schema'))
+		ORDER BY
+		  (n.nspname IN ('pg_catalog', 'information_schema')) ASC,
+		  (n.nspname = 'public') DESC,
+		  n.nspname ASC
+	`, includeSystem)
+	if err != nil {
+		return SchemaResponse{}, err
+	}
+	defer schemaRows.Close()
+
+	schemas := make([]SchemaInfo, 0)
+	schemaMap := make(map[string]*SchemaInfo)
+	schemaOrder := make([]string, 0)
+	for schemaRows.Next() {
+		var name string
+		var isSystem bool
+		if err := schemaRows.Scan(&name, &isSystem); err != nil {
+			return SchemaResponse{}, err
+		}
+		info := SchemaInfo{
+			Name:     name,
+			IsSystem: isSystem,
+			Tables:   make([]TableInfo, 0),
+		}
+		schemas = append(schemas, info)
+		schemaOrder = append(schemaOrder, name)
+	}
+	if err := schemaRows.Err(); err != nil {
+		return SchemaResponse{}, err
+	}
+	schemaRows.Close()
+
+	for i := range schemas {
+		schemaMap[schemas[i].Name] = &schemas[i]
+	}
+
+	type tableKey struct {
+		schema string
+		table  string
+	}
+	tableMap := make(map[tableKey]*TableInfo)
+
+	// 2. Relations (tables, partitioned tables, views, materialized views, foreign tables).
+	relRows, err := pool.Query(ctx, `
+		SELECT n.nspname,
+		       c.relname,
+		       CASE c.relkind
+		         WHEN 'r' THEN 'table'
+		         WHEN 'p' THEN 'table'
+		         WHEN 'v' THEN 'view'
+		         WHEN 'm' THEN 'matview'
+		         WHEN 'f' THEN 'foreign_table'
+		       END AS kind,
+		       c.reltuples::bigint AS estimated_rows
+		FROM pg_catalog.pg_class c
+		JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+		WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f')
+		  AND n.nspname NOT LIKE 'pg_toast%'
+		  AND n.nspname NOT LIKE 'pg_temp%'
+		  AND ($1::bool OR n.nspname NOT IN ('pg_catalog', 'information_schema'))
+		ORDER BY n.nspname, c.relname
+	`, includeSystem)
+	if err != nil {
+		return SchemaResponse{}, err
+	}
+	defer relRows.Close()
+
+	for relRows.Next() {
+		var schemaName, tableName, kind string
+		var relTuples int64
+		if err := relRows.Scan(&schemaName, &tableName, &kind, &relTuples); err != nil {
+			return SchemaResponse{}, err
+		}
+		sc, ok := schemaMap[schemaName]
+		if !ok {
+			continue
+		}
+		var est *int64
+		if relTuples >= 0 {
+			v := relTuples
+			est = &v
+		}
+		sc.Tables = append(sc.Tables, TableInfo{
+			Name:          tableName,
+			Kind:          kind,
+			EstimatedRows: est,
+			PrimaryKey:    make([]string, 0),
+			Columns:       make([]ColumnInfo, 0),
+			Indexes:       make([]IndexInfo, 0),
+		})
+	}
+	if err := relRows.Err(); err != nil {
+		return SchemaResponse{}, err
+	}
+	relRows.Close()
+
+	// Build table pointer index after all appends so pointers stay valid.
+	for _, sName := range schemaOrder {
+		sc := schemaMap[sName]
+		for i := range sc.Tables {
+			t := &sc.Tables[i]
+			tableMap[tableKey{schema: sName, table: t.Name}] = t
+		}
+	}
+
+	// 3. Columns (including isPrimaryKey).
+	colRows, err := pool.Query(ctx, `
+		SELECT n.nspname,
+		       c.relname,
+		       a.attname,
+		       pg_catalog.format_type(a.atttypid, a.atttypmod) AS data_type,
+		       NOT a.attnotnull AS nullable,
+		       pg_catalog.pg_get_expr(ad.adbin, ad.adrelid) AS column_default,
+		       COALESCE(pk.is_pk, false) AS is_primary_key
+		FROM pg_catalog.pg_attribute a
+		JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
+		JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+		LEFT JOIN pg_catalog.pg_attrdef ad ON ad.adrelid = a.attrelid AND ad.adnum = a.attnum
+		LEFT JOIN (
+		  SELECT i.indrelid, unnest(i.indkey::int2[]) AS attnum, true AS is_pk
+		  FROM pg_catalog.pg_index i
+		  WHERE i.indisprimary
+		) pk ON pk.indrelid = a.attrelid AND pk.attnum = a.attnum
+		WHERE a.attnum > 0
+		  AND NOT a.attisdropped
+		  AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+		  AND n.nspname NOT LIKE 'pg_toast%'
+		  AND n.nspname NOT LIKE 'pg_temp%'
+		  AND ($1::bool OR n.nspname NOT IN ('pg_catalog', 'information_schema'))
+		ORDER BY n.nspname, c.relname, a.attnum
+	`, includeSystem)
+	if err != nil {
+		return SchemaResponse{}, err
+	}
+	defer colRows.Close()
+
+	for colRows.Next() {
+		var schemaName, tableName, colName, dataType string
+		var nullable, isPK bool
+		var colDefault *string
+		if err := colRows.Scan(&schemaName, &tableName, &colName, &dataType, &nullable, &colDefault, &isPK); err != nil {
+			return SchemaResponse{}, err
+		}
+		t, ok := tableMap[tableKey{schema: schemaName, table: tableName}]
+		if !ok {
+			continue
+		}
+		t.Columns = append(t.Columns, ColumnInfo{
+			Name:         colName,
+			Type:         dataType,
+			Nullable:     nullable,
+			Default:      colDefault,
+			IsPrimaryKey: isPK,
+		})
+	}
+	if err := colRows.Err(); err != nil {
+		return SchemaResponse{}, err
+	}
+	colRows.Close()
+
+	// 4. Indexes (also populates table.PrimaryKey in exact key order).
+	idxRows, err := pool.Query(ctx, `
+		SELECT n.nspname,
+		       t.relname AS table_name,
+		       ic.relname AS index_name,
+		       i.indisprimary,
+		       i.indisunique,
+		       am.amname AS method,
+		       COALESCE(
+		         ARRAY(
+		           SELECT pg_catalog.pg_get_indexdef(i.indexrelid, k.ord::int, true)
+		           FROM unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
+		           WHERE k.ord <= i.indnkeyatts
+		           ORDER BY k.ord
+		         ),
+		         ARRAY[]::text[]
+		       ) AS columns,
+		       pg_catalog.pg_get_indexdef(i.indexrelid) AS definition
+		FROM pg_catalog.pg_index i
+		JOIN pg_catalog.pg_class t ON t.oid = i.indrelid
+		JOIN pg_catalog.pg_class ic ON ic.oid = i.indexrelid
+		JOIN pg_catalog.pg_namespace n ON n.oid = t.relnamespace
+		JOIN pg_catalog.pg_am am ON am.oid = ic.relam
+		WHERE t.relkind IN ('r', 'p', 'm')
+		  AND n.nspname NOT LIKE 'pg_toast%'
+		  AND n.nspname NOT LIKE 'pg_temp%'
+		  AND ($1::bool OR n.nspname NOT IN ('pg_catalog', 'information_schema'))
+		ORDER BY n.nspname, t.relname, i.indisprimary DESC, ic.relname
+	`, includeSystem)
+	if err != nil {
+		return SchemaResponse{}, err
+	}
+	defer idxRows.Close()
+
+	for idxRows.Next() {
+		var schemaName, tableName, indexName, method, definition string
+		var isPrimary, isUnique bool
+		var cols []string
+		if err := idxRows.Scan(&schemaName, &tableName, &indexName, &isPrimary, &isUnique, &method, &cols, &definition); err != nil {
+			return SchemaResponse{}, err
+		}
+		t, ok := tableMap[tableKey{schema: schemaName, table: tableName}]
+		if !ok {
+			continue
+		}
+		if cols == nil {
+			cols = make([]string, 0)
+		}
+		t.Indexes = append(t.Indexes, IndexInfo{
+			Name:       indexName,
+			Primary:    isPrimary,
+			Unique:     isUnique,
+			Method:     method,
+			Columns:    cols,
+			Definition: definition,
+		})
+		if isPrimary && len(t.PrimaryKey) == 0 {
+			pk := make([]string, len(cols))
+			copy(pk, cols)
+			t.PrimaryKey = pk
+		}
+	}
+	if err := idxRows.Err(); err != nil {
+		return SchemaResponse{}, err
+	}
+	idxRows.Close()
+
+	return SchemaResponse{
+		Database:      dbName,
+		ServerVersion: version,
+		Schemas:       schemas,
+	}, nil
+}

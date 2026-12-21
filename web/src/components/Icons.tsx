@@ -1,0 +1,382 @@
+import type { SVGProps } from 'react';
+
+type IconProps = SVGProps<SVGSVGElement> & { size?: number };
+
+function baseProps(size: number, props: IconProps): SVGProps<SVGSVGElement> {
+  const { size: _s, ...rest } = props;
+  return {
+    width: size,
+    height: size,
+    viewBox: '0 0 16 16',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.4,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    'aria-hidden': true,
+    ...rest,
+  };
+}
+
+export function DatabaseIcon({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <ellipse cx="8" cy="3.5" rx="5.5" ry="2" />
+      <path d="M2.5 3.5v9c0 1.1 2.46 2 5.5 2s5.5-.9 5.5-2v-9" />
+      <path d="M2.5 8c0 1.1 2.46 2 5.5 2s5.5-.9 5.5-2" />
+    </svg>
+  );
+}
+
+export function SchemaIcon({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v6a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12V4.5Z" />
+    </svg>
+  );
+}
+
+export function TableIcon({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <rect x="2" y="2.5" width="12" height="11" rx="1.2" />
+      <path d="M2 6h12M6 6v7.5" />
+    </svg>
+  );
+}
+
+export function ViewIcon({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Z" />
+      <circle cx="8" cy="8" r="1.8" />
+    </svg>
+  );
+}
+
+export function ColumnIcon({ size = 13, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <rect x="5" y="2.5" width="6" height="11" rx="1" />
+      <path d="M5 6h6M5 9.5h6" />
+    </svg>
+  );
+}
+
+export function KeyIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <circle cx="5.2" cy="8" r="2.6" />
+      <path d="M7.8 8H14M11.5 8v2.2M13.5 8v1.6" />
+    </svg>
+  );
+}
+
+export function IndexIcon({ size = 13, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M3 4h10M3 8h7M3 12h4" />
+      <path d="M11.5 9.5 13 11l2-2.5" />
+    </svg>
+  );
+}
+
+export function ChevronRightIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="m6 3.5 4.5 4.5L6 12.5" />
+    </svg>
+  );
+}
+
+export function ChevronDownIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="m3.5 6 4.5 4.5L12.5 6" />
+    </svg>
+  );
+}
+
+export function PlayIcon({ size = 13, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} fill="currentColor" stroke="none">
+      <path d="M4 2.8v10.4L13 8 4 2.8Z" />
+    </svg>
+  );
+}
+
+export function StopIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} fill="currentColor" stroke="none">
+      <rect x="3" y="3" width="10" height="10" rx="1.5" />
+    </svg>
+  );
+}
+
+export function PlusIcon({ size = 13, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M8 3v10M3 8h10" />
+    </svg>
+  );
+}
+
+export function CloseIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M4 4l8 8M12 4l-8 8" />
+    </svg>
+  );
+}
+
+export function RefreshIcon({ size = 13, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" />
+      <path d="M13.5 2.5v3h-3" />
+    </svg>
+  );
+}
+
+export function SearchIcon({ size = 13, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <circle cx="7" cy="7" r="4.2" />
+      <path d="m10.2 10.2 3.3 3.3" />
+    </svg>
+  );
+}
+
+export function SunIcon({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <circle cx="8" cy="8" r="2.8" />
+      <path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" />
+    </svg>
+  );
+}
+
+export function MoonIcon({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M13 9.7A5.5 5.5 0 0 1 6.3 3a5.5 5.5 0 1 0 6.7 6.7Z" />
+    </svg>
+  );
+}
+
+export function ConsoleIcon({ size = 13, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="m3 4.5 3.5 3.5L3 11.5M8 11.5h5" />
+    </svg>
+  );
+}
+
+export function CopyIcon({ size = 13, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <rect x="5.5" y="5.5" width="8" height="8" rx="1.2" />
+      <path d="M3 10.5H2.8A1.3 1.3 0 0 1 1.5 9.2V2.8A1.3 1.3 0 0 1 2.8 1.5h6.4a1.3 1.3 0 0 1 1.3 1.3V3" />
+    </svg>
+  );
+}
+
+export function LockIcon({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <rect x="3" y="7" width="10" height="7" rx="1.5" />
+      <path d="M5 7V5a3 3 0 0 1 6 0v2" />
+    </svg>
+  );
+}
+
+export function EditIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M11.4 2.6a1.4 1.4 0 0 1 2 2L5.5 12.5 2.5 13.5l1-3 7.9-7.9Z" />
+    </svg>
+  );
+}
+
+export function TrashIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M2.5 4h11M6 4V2.5h4V4M4.5 4l.6 9.5h5.8l.6-9.5" />
+    </svg>
+  );
+}
+
+export function UndoIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M3 6h6.5a3.5 3.5 0 0 1 0 7H7" />
+      <path d="M5.5 3.5 3 6l2.5 2.5" />
+    </svg>
+  );
+}
+
+export function CheckIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="m3 8.5 3.2 3.2L13 4.8" />
+    </svg>
+  );
+}
+
+export function DownloadIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M8 2.5v7.5M5 7l3 3 3-3M2.5 12.5h11" />
+    </svg>
+  );
+}
+
+export function EyeIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Z" />
+      <circle cx="8" cy="8" r="1.8" />
+    </svg>
+  );
+}
+
+/* Faz 2.5 DataGrip New UI icons */
+
+export function PostgresLogoIcon({ size = 16, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} strokeWidth={1.35}>
+      <rect x="1.5" y="1.5" width="13" height="13" rx="3.2" fill="var(--accent)" stroke="none" />
+      <ellipse cx="8" cy="5.1" rx="3.7" ry="1.4" stroke="#fff" />
+      <path d="M4.3 5.1v5.8c0 .77 1.66 1.4 3.7 1.4s3.7-.63 3.7-1.4V5.1" stroke="#fff" />
+      <path d="M4.3 8c0 .77 1.66 1.4 3.7 1.4s3.7-.63 3.7-1.4" stroke="#fff" />
+    </svg>
+  );
+}
+
+export function TypeNumericIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} strokeWidth={1.5}>
+      <path d="M3.2 6h9.6M3.2 10h9.6M6.4 2.8 5.2 13.2M10.8 2.8 9.6 13.2" />
+    </svg>
+  );
+}
+
+export function TypeTextIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} strokeWidth={1.6}>
+      <path d="M3.2 3.8h9.6M8 3.8v8.8M5.8 12.6h4.4" />
+    </svg>
+  );
+}
+
+export function TypeJsonIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} strokeWidth={1.45}>
+      <path d="M5.6 3c-1.1 0-1.6.6-1.6 1.6v1.8c0 .8-.5 1.3-1.2 1.6.7.3 1.2.8 1.2 1.6v1.8c0 1 .5 1.6 1.6 1.6" />
+      <path d="M10.4 3c1.1 0 1.6.6 1.6 1.6v1.8c0 .8.5 1.3 1.2 1.6-.7.3-1.2.8-1.2 1.6v1.8c0 1-.5 1.6-1.6 1.6" />
+    </svg>
+  );
+}
+
+export function TypeArrayIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} strokeWidth={1.5}>
+      <path d="M5.8 3H3.4v10h2.4M10.2 3h2.4v10h-2.4" />
+    </svg>
+  );
+}
+
+export function TypeDateIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} strokeWidth={1.4}>
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M8 4.8v3.4l2.3 1.4" />
+    </svg>
+  );
+}
+
+export function TypeBoolIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} strokeWidth={1.4}>
+      <rect x="2.5" y="2.5" width="11" height="11" rx="2.2" />
+      <path d="m5.2 8.2 1.9 1.9 3.7-4" />
+    </svg>
+  );
+}
+
+export function TypeBinaryIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} strokeWidth={1.4}>
+      <rect x="2.8" y="3.5" width="4.2" height="9" rx="1.8" />
+      <path d="M10.8 4.5 12.2 3.5v9M10.4 12.5h3.2" />
+    </svg>
+  );
+}
+
+export function TypeUuidIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} strokeWidth={1.45}>
+      <path d="M3.5 4.2v7.6M6.8 4.2h2.1a3.2 3.2 0 0 1 0 7.6H6.8V4.2Z" />
+    </svg>
+  );
+}
+
+export function SidebarToggleIcon({ size = 15, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <rect x="2" y="2.5" width="12" height="11" rx="1.8" />
+      <path d="M6 2.5v11" />
+    </svg>
+  );
+}
+
+export function SidebarRightIcon({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <rect x="2" y="2.5" width="12" height="11" rx="1.8" />
+      <path d="M10 2.5v11" />
+    </svg>
+  );
+}
+
+export function FormatSqlIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M2.5 4h11M4.5 8h9M4.5 12h6.5" />
+    </svg>
+  );
+}
+
+export function FilterIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M2 3.2h12L9.4 8.6v3.7l-2.8 1.2V8.6L2 3.2Z" />
+    </svg>
+  );
+}
+
+export function SortAscIcon({ size = 11, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} strokeWidth={1.5}>
+      <path d="M8 12.5v-9M5 6.5l3-3 3 3" />
+    </svg>
+  );
+}
+
+export function SortDescIcon({ size = 11, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} strokeWidth={1.5}>
+      <path d="M8 3.5v9M5 9.5l3 3 3-3" />
+    </svg>
+  );
+}
+
+export function MoreVerticalIcon({ size = 13, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} fill="currentColor" stroke="none">
+      <circle cx="8" cy="3.5" r="1.2" />
+      <circle cx="8" cy="8" r="1.2" />
+      <circle cx="8" cy="12.5" r="1.2" />
+    </svg>
+  );
+}

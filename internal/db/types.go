@@ -1,0 +1,195 @@
+package db
+
+import "errors"
+
+const (
+	// DefaultQueryLimit is applied when limit is omitted or <= 0.
+	DefaultQueryLimit = 500
+	// MaxQueryLimit caps the maximum number of rows returned per query.
+	MaxQueryLimit = 10000
+	// MaxSafeInteger matches JS Number.MAX_SAFE_INTEGER (2^53 - 1).
+	MaxSafeInteger int64 = 9007199254740991
+	// MinSafeInteger matches JS Number.MIN_SAFE_INTEGER (-(2^53 - 1)).
+	MinSafeInteger int64 = -9007199254740991
+	// DefaultExportLimit is applied when export limit is omitted or <= 0.
+	DefaultExportLimit = 50000
+	// MaxExportLimit caps the maximum number of rows streamed by /api/export.
+	MaxExportLimit = 100000
+)
+
+var (
+	// ErrNotConnected indicates no database connection pool is configured.
+	ErrNotConnected = errors.New("not connected to PostgreSQL")
+	// ErrQueryCancelled indicates a running query was cancelled.
+	ErrQueryCancelled = errors.New("query cancelled")
+	// ErrRowConflict indicates a DELETE or UPDATE affected 0 rows for the supplied primary key.
+	ErrRowConflict = errors.New("target row no longer matches primary key")
+)
+
+// BadRequestError represents a client validation error (HTTP 400 BAD_REQUEST).
+type BadRequestError struct {
+	Message string
+}
+
+func (e *BadRequestError) Error() string {
+	return e.Message
+}
+
+// ConnectParams holds in-memory PostgreSQL connection parameters.
+// Credentials are never persisted to disk.
+type ConnectParams struct {
+	Host     string `json:"host"`
+	Port     int    `json:"port"`
+	User     string `json:"user"`
+	Password string `json:"password"`
+	Database string `json:"database"`
+	SSLMode  string `json:"sslMode"`
+}
+
+// SessionInfo matches the GET /api/session contract (without defaultTheme, added by API layer).
+type SessionInfo struct {
+	Connected     bool   `json:"connected"`
+	AutoConnected bool   `json:"autoConnected"`
+	Host          string `json:"host"`
+	Port          int    `json:"port"`
+	Database      string `json:"database"`
+	User          string `json:"user"`
+	SSLMode       string `json:"sslMode"`
+	ServerVersion string `json:"serverVersion"`
+}
+
+// SchemaResponse matches GET /api/schema.
+type SchemaResponse struct {
+	Database      string       `json:"database"`
+	ServerVersion string       `json:"serverVersion"`
+	Schemas       []SchemaInfo `json:"schemas"`
+}
+
+// SchemaInfo describes a PostgreSQL namespace.
+type SchemaInfo struct {
+	Name     string      `json:"name"`
+	IsSystem bool        `json:"isSystem"`
+	Tables   []TableInfo `json:"tables"`
+}
+
+// TableInfo describes a table, view, materialized view, or foreign table.
+type TableInfo struct {
+	Name          string       `json:"name"`
+	Kind          string       `json:"kind"`
+	EstimatedRows *int64       `json:"estimatedRows"`
+	PrimaryKey    []string     `json:"primaryKey"`
+	Columns       []ColumnInfo `json:"columns"`
+	Indexes       []IndexInfo  `json:"indexes"`
+}
+
+// ColumnInfo describes a column of a relation.
+type ColumnInfo struct {
+	Name         string  `json:"name"`
+	Type         string  `json:"type"`
+	Nullable     bool    `json:"nullable"`
+	Default      *string `json:"default"`
+	IsPrimaryKey bool    `json:"isPrimaryKey"`
+}
+
+// IndexInfo describes an index on a relation.
+type IndexInfo struct {
+	Name       string   `json:"name"`
+	Primary    bool     `json:"primary"`
+	Unique     bool     `json:"unique"`
+	Method     string   `json:"method"`
+	Columns    []string `json:"columns"`
+	Definition string   `json:"definition"`
+}
+
+// QueryColumn describes a result column returned by POST /api/query.
+type QueryColumn struct {
+	Name     string `json:"name"`
+	DataType string `json:"dataType"`
+	TypeOID  uint32 `json:"typeOid"`
+	Editable bool   `json:"editable"`
+}
+
+// TableColumnMeta describes column constraints/defaults for an editable source table.
+type TableColumnMeta struct {
+	Name         string  `json:"name"`
+	Type         string  `json:"type"`
+	Nullable     bool    `json:"nullable"`
+	HasDefault   bool    `json:"hasDefault"`
+	Default      *string `json:"default"`
+	IsPrimaryKey bool    `json:"isPrimaryKey"`
+}
+
+// ResultTableMeta describes source table editability metadata returned with POST /api/query.
+type ResultTableMeta struct {
+	Schema         string            `json:"schema"`
+	Name           string            `json:"name"`
+	Editable       bool              `json:"editable"`
+	ReadOnlyReason *string           `json:"readOnlyReason"`
+	PrimaryKey     []string          `json:"primaryKey"`
+	Columns        []TableColumnMeta `json:"columns"`
+}
+
+// QueryResponse matches POST /api/query.
+type QueryResponse struct {
+	QueryID      string           `json:"queryId"`
+	Columns      []QueryColumn    `json:"columns"`
+	Table        *ResultTableMeta `json:"table"`
+	Rows         [][]any          `json:"rows"`
+	RowCount     int              `json:"rowCount"`
+	Truncated    bool             `json:"truncated"`
+	Limit        int              `json:"limit"`
+	CommandTag   string           `json:"commandTag"`
+	AffectedRows *int64           `json:"affectedRows"`
+	DurationMs   float64          `json:"durationMs"`
+	Notices      []string         `json:"notices"`
+}
+
+// InsertRow represents a single row insertion in POST /api/data/mutate.
+type InsertRow struct {
+	Values map[string]any `json:"values"`
+}
+
+// UpdateRow represents a single row update keyed by original primary key values.
+type UpdateRow struct {
+	PK      map[string]any `json:"pk"`
+	Changes map[string]any `json:"changes"`
+}
+
+// DeleteRow represents a single row deletion keyed by original primary key values.
+type DeleteRow struct {
+	PK map[string]any `json:"pk"`
+}
+
+// MutateRequest matches the POST /api/data/mutate request body.
+type MutateRequest struct {
+	Schema  string      `json:"schema"`
+	Table   string      `json:"table"`
+	Inserts []InsertRow `json:"inserts"`
+	Updates []UpdateRow `json:"updates"`
+	Deletes []DeleteRow `json:"deletes"`
+}
+
+// MutateResponse matches the POST /api/data/mutate response body.
+type MutateResponse struct {
+	Inserted   int     `json:"inserted"`
+	Updated    int     `json:"updated"`
+	Deleted    int     `json:"deleted"`
+	DurationMs float64 `json:"durationMs"`
+}
+
+// ExportRequest matches the POST /api/export request body.
+type ExportRequest struct {
+	SQL      string `json:"sql"`
+	Format   string `json:"format"`
+	Limit    int    `json:"limit"`
+	Filename string `json:"filename"`
+}
+
+// TypeInfo captures minimal pg_type metadata needed for lossless conversion.
+type TypeInfo struct {
+	OID      uint32
+	Name     string
+	Category byte
+	ElemOID  uint32
+	Delim    byte
+}
