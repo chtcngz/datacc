@@ -1,3 +1,4 @@
+import { withUniqueNames } from './resultSource.ts';
 import { splitStatements } from './sqlStatement.ts';
 import type { PendingChanges, QueryResponse, ResultSet } from './types';
 
@@ -29,7 +30,7 @@ function titleOf(set: ResultSet, sql: string | undefined, index: number): string
 
 export function resultTabsOf(sql: string, response: QueryResponse): ResultTab[] {
   const { moreResults = [], ...first } = response;
-  const sets: ResultSet[] = [first, ...moreResults];
+  const sets: ResultSet[] = [first, ...moreResults].map(withUniqueNames);
   const statements = splitStatements(sql);
   const matched = statements.length === sets.length;
   return sets.map((set, i) => ({

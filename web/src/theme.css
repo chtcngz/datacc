@@ -4787,3 +4787,38 @@ button.col-sort-icon:hover {
 .import-error {
   white-space: pre-wrap;
 }
+
+/* Transposed grid: names stay on the left, each record is a column. */
+.grid-transposed .grid-th-name,
+.grid-transposed .grid-td-name {
+  position: sticky;
+  left: 0;
+  width: 200px;
+  min-width: 200px;
+  max-width: 200px;
+  background: var(--bg-header) !important;
+  text-align: left;
+  cursor: pointer;
+}
+.grid-transposed .grid-th-name {
+  z-index: 12;
+}
+.grid-transposed .grid-td-name {
+  z-index: 3;
+  color: var(--text-primary);
+}
+.grid-transposed .grid-td-name .col-name {
+  margin-left: 5px;
+}
+.grid-transposed .grid-td-name.active-row {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.grid-transposed .grid-th-record {
+  cursor: pointer;
+  text-align: center;
+}
+.record-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}

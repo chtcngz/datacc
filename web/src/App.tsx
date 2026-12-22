@@ -51,7 +51,7 @@ import { StructureDialog, type StructureChange } from './components/StructureDia
 import { TokenScreen } from './components/TokenScreen';
 import { UnsavedChangesModal, type UnsavedChangesPrompt } from './components/UnsavedChangesModal';
 import {
-  buildMutatePayload,
+  changesByTable,
   countPendingChanges,
   emptyPendingChanges,
   triggerBlobDownload,
@@ -65,6 +65,7 @@ import { DoubleShift } from './searchRank';
 import type { SqlObject } from './sqlObjects';
 import { pinTab, tabAfterClosing } from './tabList';
 import { ident, qualified } from './tableSql';
+import { sourceTables } from './resultSource';
 import { afterRun, resultTabsOf, withAppliedChanges } from './resultTabs';
 import { lastConsoleNumber, readWorkspace, saveWorkspace, type SavedTab } from './savedWorkspace';
 import { isReadOnlySql, unboundedStatements } from './sqlStatement';
@@ -1247,16 +1248,12 @@ export default function App() {
   const handleApplyChanges = useCallback(
     async (tabId: string): Promise<boolean> => {
       const tab = tabsRef.current.find((t) => t.id === tabId);
-      if (!tab || !tab.result?.table?.editable || tab.applying || tab.running) return false;
+      if (!tab || !tab.result || !sourceTables(tab.result).some((s) => s.editable) || tab.applying || tab.running) return false;
       const counts = countPendingChanges(tab.pendingChanges);
       if (counts.total === 0) return false;
 
-      const payload = buildMutatePayload(
-        tab.result.table,
-        tab.result.rows,
-        tab.result.columns,
-        tab.pendingChanges,
-      );
+      const [changes, ...also] = changesByTable(tab.result, tab.pendingChanges);
+      if (!changes) return false;
 
       setTabs((prev) =>
         prev.map((t) =>
@@ -1265,7 +1262,7 @@ export default function App() {
       );
 
       try {
-        const res = await mutateData({ ...payload, database: tab.database, ...consoleRefOf(tab) });
+        const res = await mutateData({ ...changes, also, database: tab.database, ...consoleRefOf(tab) });
         const notice = `Applied: ${res.inserted} inserted, ${res.updated} updated, ${res.deleted} deleted (${res.durationMs} ms)`;
         setTabs((prev) =>
           prev.map((t) =>
@@ -1508,7 +1505,8 @@ export default function App() {
         const active = tabsRef.current.find((t) => t.id === activeTabId);
         if (
           active &&
-          active.result?.table?.editable &&
+          active.result &&
+          sourceTables(active.result).some((s) => s.editable) &&
           countPendingChanges(active.pendingChanges).total > 0 &&
           !active.applying &&
           !active.running
