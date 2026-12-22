@@ -158,10 +158,16 @@ func mainScenarios() []scenario {
 // groupMain answers the main question: what does using datacc do to an application on the same,
 // already loaded database?
 func groupMain() {
-	cap := app(15, 0)
-	record("main", "capacity", fields{"tps": cap.tps, "p95": cap.p95})
-	for _, level := range []int{50, 90} {
-		rate := int(cap.tps) * level / 100
+	capacity := cfg.capacity
+	if capacity == 0 {
+		most := app(15, 0)
+		record("main", "capacity", fields{"tps": most.tps, "p95": most.p95})
+		capacity = int(most.tps)
+	}
+	for _, percent := range strings.Split(cfg.levels, ",") {
+		level, err := strconv.Atoi(percent)
+		must(err)
+		rate := capacity * level / 100
 		var baseP95 []float64
 		results := map[string][]appResult{}
 		scenarios := []scenario{{"baseline", func(context.Context) {}}}
