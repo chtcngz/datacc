@@ -228,6 +228,11 @@ func (m *Manager) ExecuteQuery(ctx context.Context, req QueryRequest) (resp Quer
 			start := time.Now()
 			fast, err = queue.acquire(qCtx, fastOK, func(w *waiter) { entry.setQueue(queue, w) })
 			entry.setQueue(nil, nil)
+			if err == nil {
+				if err = guard.monitor.rest(qCtx); err != nil {
+					queue.release(fast)
+				}
+			}
 			waited += time.Since(start)
 			if err != nil {
 				return QueryResponse{}, ErrQueryCancelled
@@ -307,12 +312,14 @@ func (m *Manager) runQuery(ctx context.Context, req QueryRequest, entry *activeQ
 	}
 
 	if !endsTransaction(sqlText) {
-		defer m.watchLoad(ctx, pool, func(busy bool, why BusyError) {
-			if busy {
+		if monitor := &m.getGuard().monitor; *m.getGuard().limits.GiveWay {
+			monitor.begin(ctx, pool)
+			defer monitor.finish()
+			defer monitor.track(entry, func(why BusyError) {
 				entry.giveWay(why)
 				m.cancelEntry(context.WithoutCancel(ctx), entry)
-			}
-		})()
+			})()
+		}
 	}
 
 	stop, err := newStopper(ctx, pool, conn, sqlText)

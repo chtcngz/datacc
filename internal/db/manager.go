@@ -54,7 +54,7 @@ type guard struct {
 	queries   *slots
 	transfers *slots // exports and imports
 	yielded   yielded
-	calm      calm
+	monitor   monitor
 }
 
 // maxTransfers is how many exports and imports run at once.

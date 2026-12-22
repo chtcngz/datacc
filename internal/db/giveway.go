@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -17,7 +16,7 @@ import (
 
 // Giving way: a query that is within all limits can still take the processor or disk time that others
 // need. When their transactions pile up while it runs, or get slower on a server that was full before,
-// a query is stopped and an export or import slows down.
+// long queries are stopped, short ones have to pause and an export or import slows down.
 
 const (
 	loadPoll = 400 * time.Millisecond
@@ -28,11 +27,18 @@ const (
 	fullServer = 8
 	// yieldMemory is how long a query that was stopped is not run again.
 	yieldMemory = 30 * time.Second
-	// calmGap is how long after a query the server may still be recovering from it.
+	// calmGap is how long after a query the server may still be recovering from it. Queries with shorter
+	// pauses are measured against the time before the first of them.
 	calmGap = 3 * time.Second
-	// calmMemory is how long the calm before a run of queries is what they are measured against. After
-	// that the others may just have become more.
+	// calmMemory is how long that time counts. After that the others may just have become more.
 	calmMemory = 30 * time.Second
+	// longQuery is how long a query has to run before it is stopped: shorter ones only have to pause.
+	longQuery = 700 * time.Millisecond
+	// busyMemory is how long after the last bad check the server counts as busy. While it does, each
+	// query is followed by a pause of restPerWork times its own duration, at most maxRest.
+	busyMemory  = 10 * time.Second
+	restPerWork = 4
+	maxRest     = 5 * time.Second
 )
 
 // BusyError means that a query was stopped, or not run, to give way to others.
@@ -65,51 +71,14 @@ type load struct {
 // slowdown is by how many percent the others are slower than before on a server that was full. When
 // they just have less to do, fewer of them are open, and that is no slowdown.
 func slowdown(before, now load) int {
-	if before.open < fullServer || before.rate <= 0 || now.rate < 0 || float64(now.open) < 0.8*float64(before.open) {
+	if before.open < fullServer || before.rate < minRate || now.rate < 0 || float64(now.open) < 0.8*float64(before.open) {
 		return 0
 	}
 	return max(0, int(100*(1-now.rate/before.rate)))
 }
 
 // isSlowdown tells whether slowdown is more than the ups and downs of any server.
-func isSlowdown(percent int) bool { return percent >= 15 }
-
-// calm is what the others did before datacc began to run something. A query that starts next to another
-// one, or right after it, would else take the state that one caused for normal.
-type calm struct {
-	mu         sync.Mutex
-	load       load
-	since, end time.Time
-	running    int
-}
-
-func (c *calm) known() bool {
-	return time.Since(c.since) < calmMemory && (c.running > 0 || time.Since(c.end) < calmGap)
-}
-
-// begin returns what a query that starts now is measured against. look is called for the rate if the
-// server is full and it is not known from before.
-func (c *calm) begin(open int, look func() float64) load {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.known() || open < c.load.open/2 {
-		c.load, c.since = load{open: open}, time.Now()
-		if open >= fullServer {
-			c.load.rate = look()
-		}
-	} else {
-		c.load.open = min(c.load.open, open)
-	}
-	c.running++
-	return c.load
-}
-
-func (c *calm) finish() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.running--
-	c.end = time.Now()
-}
+func isSlowdown(percent int) bool { return percent >= 12 }
 
 // sample is the number of the transaction that each connection of others has open. The numbers of a
 // connection count up, so two samples tell how many it did in between.
@@ -160,68 +129,182 @@ func (s sample) rateSince(before sample) float64 {
 // a big part.
 const minRate = 20
 
-// watchLoad calls changed when the server becomes busy, or is no longer, until stop.
-func (m *Manager) watchLoad(ctx context.Context, pool *pgxpool.Pool, changed func(busy bool, why BusyError)) (stop func()) {
-	guard := m.getGuard()
-	if !*guard.limits.GiveWay {
-		return func() {}
+func (s sample) loadSince(before sample) load {
+	return load{open: len(s.txs), rate: s.rateSince(before)}
+}
+
+// monitor compares what the others do before and while datacc runs something, on one server. It goes on
+// between queries, because many short ones can be as much of a burden as a long one.
+type monitor struct {
+	starting sync.Mutex // held while the state before is looked at
+
+	mu        sync.Mutex
+	watching  bool
+	running   int
+	end       time.Time // of what ran last
+	before    load
+	since     time.Time // when before was taken
+	busyUntil time.Time
+	nextAt    time.Time // when the next query may start
+	queries   map[*activeQuery]runningQuery
+}
+
+type runningQuery struct {
+	start time.Time
+	stop  func(BusyError)
+}
+
+// begin tells the monitor that something runs until finish. The first one waits for a look at the server
+// if that has much to do.
+func (g *monitor) begin(ctx context.Context, pool *pgxpool.Pool) {
+	g.starting.Lock()
+	defer g.starting.Unlock()
+	g.mu.Lock()
+	g.running++
+	watching := g.watching
+	g.mu.Unlock()
+	if watching {
+		return
 	}
 	last, err := takeSample(ctx, pool)
 	if err != nil {
-		return func() {}
+		return
 	}
-	before := guard.calm.begin(len(last.txs), func() float64 {
+	before := load{open: len(last.txs)}
+	if before.open >= fullServer {
 		select {
 		case <-ctx.Done():
-			return 0
+			return
 		case <-time.After(loadPoll):
 		}
 		next, err := takeSample(ctx, pool)
 		if err != nil {
-			return 0
+			return
 		}
-		rate := next.rateSince(last)
+		before = next.loadSince(last)
 		last = next
-		if rate < minRate {
-			return 0
+	}
+	g.mu.Lock()
+	g.watching, g.before, g.since = true, before, time.Now()
+	g.mu.Unlock()
+	go g.watch(pool, last)
+}
+
+func (g *monitor) finish() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.running--
+	g.end = time.Now()
+}
+
+// watch goes on until nothing has run for a while.
+func (g *monitor) watch(pool *pgxpool.Pool, last sample) {
+	tick := time.NewTicker(loadPoll)
+	defer tick.Stop()
+	high, failed := 0, 0
+	for range tick.C {
+		g.mu.Lock()
+		if failed > 5 || g.running == 0 && time.Since(g.end) > calmGap {
+			g.watching = false
+			g.mu.Unlock()
+			return
 		}
-		return rate
-	})
-	ctx, cancel := context.WithCancel(ctx)
-	go func() {
-		tick := time.NewTicker(loadPoll)
-		defer tick.Stop()
-		high, busy := 0, false
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-tick.C:
-			}
-			next, err := takeSample(ctx, pool)
-			if err != nil {
-				continue
-			}
-			now := load{open: len(next.txs), rate: next.rateSince(last)}
-			last = next
-			why := BusyError{Before: before.open, Now: now.open}
-			if slower := slowdown(before, now); isPileUp(before.open, now.open) {
-				high++
-			} else if isSlowdown(slower) {
-				why.Slower = slower
-				high++
-			} else {
-				high = 0
-			}
-			if is := high >= loadChecks; is != busy && ctx.Err() == nil {
-				busy = is
-				changed(busy, why)
+		g.mu.Unlock()
+		next, err := takeSample(context.Background(), pool)
+		if err != nil {
+			failed++
+			continue
+		}
+		failed = 0
+		high = g.compare(next.loadSince(last), high)
+		last = next
+	}
+}
+
+// compare returns how many checks in a row, with this one, found the others worse off than before.
+func (g *monitor) compare(now load, high int) int {
+	g.mu.Lock()
+	why := BusyError{Before: g.before.open, Now: now.open}
+	slower := slowdown(g.before, now)
+	switch {
+	case isPileUp(g.before.open, now.open):
+		high++
+	case isSlowdown(slower):
+		why.Slower = slower
+		high++
+	default:
+		high = 0
+	}
+	if time.Since(g.since) > calmMemory {
+		g.before, g.since = now, time.Now()
+	}
+	var stop []func(BusyError)
+	if high >= loadChecks {
+		g.busyUntil = time.Now().Add(busyMemory)
+		for q, r := range g.queries {
+			if time.Since(r.start) > longQuery {
+				stop = append(stop, r.stop)
+				delete(g.queries, q)
 			}
 		}
-	}()
+	}
+	g.mu.Unlock()
+	for _, f := range stop {
+		f(why)
+	}
+	return high
+}
+
+func (g *monitor) busy() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return time.Now().Before(g.busyUntil)
+}
+
+// track lets a query be stopped until done.
+func (g *monitor) track(q *activeQuery, stop func(BusyError)) (done func()) {
+	start := time.Now()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.queries == nil {
+		g.queries = make(map[*activeQuery]runningQuery)
+	}
+	g.queries[q] = runningQuery{start, stop}
 	return func() {
-		cancel()
-		guard.calm.finish()
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		delete(g.queries, q)
+		if now := time.Now(); now.Before(g.busyUntil) {
+			next := g.nextAt
+			if next.Before(now) {
+				next = now
+			}
+			g.nextAt = next.Add(restPerWork * now.Sub(start))
+			if latest := now.Add(maxRest); g.nextAt.After(latest) {
+				g.nextAt = latest
+			}
+		}
+	}
+}
+
+// rest waits until the next query may start: while the server is busy, queries take turns with pauses.
+func (g *monitor) rest(ctx context.Context) error {
+	for {
+		g.mu.Lock()
+		next := g.nextAt
+		if g.busyUntil.Before(next) {
+			next = g.busyUntil
+		}
+		g.mu.Unlock()
+		wait := time.Until(next)
+		if wait <= 0 {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(wait):
+		}
 	}
 }
 
@@ -265,7 +348,7 @@ const (
 // pace slows an export or import down while the server is busy.
 type pace struct {
 	ctx   context.Context
-	busy  atomic.Bool
+	busy  func() bool
 	bytes int
 }
 
@@ -274,7 +357,7 @@ func (p *pace) moved(n int) {
 		return
 	}
 	p.bytes = 0
-	if p.busy.Load() {
+	if p.busy() {
 		select {
 		case <-time.After(pacePause):
 		case <-p.ctx.Done():
@@ -304,6 +387,10 @@ func (r pacedReader) Read(b []byte) (int, error) {
 }
 
 func (m *Manager) newPace(ctx context.Context, pool *pgxpool.Pool) (p *pace, stop func()) {
-	p = &pace{ctx: ctx}
-	return p, m.watchLoad(ctx, pool, func(busy bool, _ BusyError) { p.busy.Store(busy) })
+	guard := m.getGuard()
+	if !*guard.limits.GiveWay {
+		return &pace{ctx: ctx, busy: func() bool { return false }}, func() {}
+	}
+	guard.monitor.begin(ctx, pool)
+	return &pace{ctx: ctx, busy: guard.monitor.busy}, guard.monitor.finish
 }

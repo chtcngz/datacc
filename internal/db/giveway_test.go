@@ -20,34 +20,51 @@ func TestIsPileUp(t *testing.T) {
 	}
 }
 
-func TestCalm(t *testing.T) {
-	var c calm
-	looks := 0
-	begin := func(open int) load { return c.begin(open, func() float64 { looks++; return 100 }) }
-	if got := begin(5); got != (load{open: 5}) || looks != 0 {
-		t.Errorf("the first query: %v", got)
+func TestMonitorStopsLongQueriesAndPausesShortOnes(t *testing.T) {
+	g := monitor{before: load{open: 4}, since: time.Now()}
+	stopped := map[string]int{}
+	query := func(name string, age time.Duration) (done func()) {
+		q := &activeQuery{queryID: name}
+		done = g.track(q, func(why BusyError) { stopped[name] = why.Now })
+		r := g.queries[q]
+		r.start = r.start.Add(-age)
+		g.queries[q] = r
+		return done
 	}
-	if got := begin(18); got.open != 5 {
-		t.Errorf("next to another query: %v", got)
+	query("long", time.Second)
+	short := query("short", 0)
+	high := g.compare(load{open: 20}, 0)
+	if high != 1 || g.busy() || len(stopped) != 0 {
+		t.Fatalf("after one bad check: %d, %v", high, stopped)
 	}
-	c.finish()
-	c.finish()
-	if got := begin(18); got.open != 5 {
-		t.Errorf("right after the others: %v", got)
+	high = g.compare(load{open: 20}, high)
+	if !g.busy() || len(stopped) != 1 || stopped["long"] != 20 {
+		t.Fatalf("after two: %d, %v", high, stopped)
 	}
-	if got := begin(3); got.open != 3 {
-		t.Errorf("when it became calmer: %v", got)
+	time.Sleep(50 * time.Millisecond)
+	short()
+	start := time.Now()
+	if err := g.rest(context.Background()); err != nil || time.Since(start) < 150*time.Millisecond {
+		t.Errorf("paused %s: %v", time.Since(start), err)
 	}
-	c.since = time.Now().Add(-calmMemory)
-	if got := begin(18); got != (load{18, 100}) || looks != 1 {
-		t.Errorf("after a long time: %v", got)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	g.nextAt = time.Now().Add(time.Minute)
+	if err := g.rest(ctx); err == nil {
+		t.Error("a cancelled query went on")
 	}
-	if got := begin(19); got != (load{18, 100}) || looks != 1 {
-		t.Errorf("the rate is known: %v", got)
+	if high = g.compare(load{open: 5}, high); high != 0 || !g.busy() {
+		t.Errorf("after a good check: %d", high)
 	}
-	c.running, c.end = 0, time.Now().Add(-calmGap)
-	if got := begin(20); got != (load{20, 100}) || looks != 2 {
-		t.Errorf("after a pause: %v", got)
+	g.busyUntil = time.Now()
+	if err := g.rest(ctx); err != nil {
+		t.Errorf("not busy any more: %v", err)
+	}
+	// What lasts is the new normal.
+	g.since = time.Now().Add(-calmMemory - time.Second)
+	g.compare(load{open: 20}, 0)
+	if high = g.compare(load{open: 20}, 0); high != 0 {
+		t.Error("measured against an old state")
 	}
 }
 
@@ -119,21 +136,23 @@ func TestQueryGivesWay(t *testing.T) {
 		t.Errorf("run again at once: %v", err)
 	}
 	// Others being there is no reason, only that they became more.
-	f.m.getGuard().calm = calm{}
+	time.Sleep(calmGap + 2*loadPoll)
 	f.run("", "SELECT pg_sleep(1.5)")
 }
 
 func TestPaceSlowsDownOnlyWhileBusy(t *testing.T) {
-	p := &pace{ctx: context.Background()}
+	busy := false
+	no := func() bool { return false }
+	p := &pace{ctx: context.Background(), busy: func() bool { return busy }}
 	copyAll := func() time.Duration {
 		start := time.Now()
-		_, _ = io.Copy(pacedWriter{io.Discard, p}, pacedReader{strings.NewReader(strings.Repeat("x", paceBytes)), &pace{ctx: context.Background()}})
+		_, _ = io.Copy(pacedWriter{io.Discard, p}, pacedReader{strings.NewReader(strings.Repeat("x", paceBytes)), &pace{ctx: context.Background(), busy: no}})
 		return time.Since(start)
 	}
 	if took := copyAll(); took > pacePause/2 {
 		t.Errorf("not busy: %s", took)
 	}
-	p.busy.Store(true)
+	busy = true
 	if took := copyAll(); took < pacePause {
 		t.Errorf("busy: %s", took)
 	}

@@ -213,7 +213,7 @@ On first load, `datacc` reads `?token=` into **in-memory JS state**, strips it f
 | `PG_MAX_CONNECTIONS` | `10` | Connections to the server in total, consoles included (`3–100`) |
 | `PG_MAX_QUERIES` | `3` | Queries that run at once; more of them wait their turn |
 | `PG_READ_ONLY` | `false` | `true`: no changes to data or tables |
-| `PG_GIVE_WAY` | `true` | Stops a query, and slows an export or import down, while it makes the transactions of others pile up or, on a full server, slower |
+| `PG_GIVE_WAY` | `true` | While it makes the transactions of others pile up or slow down: stops long queries, puts pauses between short ones, and slows exports and imports down |
 | `PG_LIVE` | `false` | `true`: a server others depend on. Read-only, with tighter defaults (10 s, 2 s, 60 s, 5 connections, 1 query), and heavy statements ask first |
 | `REDIS_HOST` | `""` | Redis host (if set, auto-connects on startup) |
 | `REDIS_PORT` | `6379` | Redis port (`1–65535`) |
