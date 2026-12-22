@@ -15,6 +15,7 @@ import {
   fetchTableDDL,
   fetchWorkspace,
   generateQueryId,
+  importRows,
   mutateData,
   putWorkspace,
   quoteIdent,
@@ -39,6 +40,7 @@ import {
   TypeTextIcon,
   ViewIcon,
 } from './components/Icons';
+import { ImportDialog, type ImportTarget } from './components/ImportDialog';
 import { ParametersModal } from './components/ParametersModal';
 import { QuickDoc } from './components/QuickDoc';
 import { RedisWorkspace } from './components/RedisWorkspace';
@@ -57,6 +59,7 @@ import {
 } from './sqlPreview';
 import type { RelatedRows } from './cellCondition';
 import { setCellsTo, setRowsDeleted, type CellEdits } from './pendingEdits';
+import { decodeText } from './importFile';
 import { fillParams, findParams, type ParamValue, type QueryParam } from './queryParams';
 import { DoubleShift } from './searchRank';
 import type { SqlObject } from './sqlObjects';
@@ -80,6 +83,7 @@ import type {
   RoutineInfo,
   SchemaResponse,
   SessionResponse,
+  TableInfo,
   ThemeMode,
 } from './types';
 
@@ -1750,6 +1754,27 @@ export default function App() {
     for (const t of open) if (t.viewMode === 'ddl') void loadDDLIntoTab(t.id, relation.schema, table, database);
   };
 
+  const [importTarget, setImportTarget] = useState<(ImportTarget & { database: string }) | null>(null);
+  const closeImport = useCallback(() => setImportTarget(null), []);
+
+  const handleImport = (schemaName: string, table: TableInfo | null, database: string) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.csv,.tsv,.txt,.json,.jsonl,.ndjson,.sql';
+    input.onchange = () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      if (/\.sql$/i.test(file.name)) {
+        void file.arrayBuffer().then((buffer) =>
+          handleOpenCustomSQL(file.name, decodeText(new Uint8Array(buffer)).text, false, database),
+        );
+      } else {
+        setImportTarget({ file, schema: schemaName, table, database });
+      }
+    };
+    input.click();
+  };
+
   const handleOpenRoutine = async (routine: RoutineInfo, database: string) => {
     try {
       const res = await executeQuery(`select pg_get_functiondef(${routine.oid})`, generateQueryId(), 1, database);
@@ -1957,6 +1982,7 @@ export default function App() {
       onQuickDoc={(object, database) => setQuickDoc({ object, database })}
       onChangeStructure={(change, database) => setStructure({ change, database })}
       onOpenRoutine={(routine, database) => void handleOpenRoutine(routine, database)}
+      onImport={handleImport}
       onNewConsole={handleAddTab}
       onOpenProperties={handleOpenProperties}
       onAddDataSource={handleAddDataSource}
@@ -2344,6 +2370,32 @@ export default function App() {
             .flatMap((s) => (s.types ?? []).map((ty) => (s.name === 'public' ? ident(ty.name) : qualified(s.name, ty.name)))) ?? []}
           onRun={handleRunStructure}
           onClose={closeStructure}
+        />
+      )}
+
+      {importTarget && (
+        <ImportDialog
+          target={importTarget}
+          onImport={async (table, columns, csv, createSql) => {
+            const { database, schema: into } = importTarget;
+            const done = await importRows({ database, schema: into, table, columns, createSql }, csv);
+            if (createSql) reloadSchemas(includeSystem);
+            return done.rows;
+          }}
+          onDone={(table) => {
+            const { database, schema: into } = importTarget;
+            setImportTarget(null);
+            const open = tabsRef.current.find(
+              (t) =>
+                t.kind === 'table' &&
+                (t.database || sessionDbRef.current) === database &&
+                t.sourceTablePreview?.schema === into &&
+                t.sourceTablePreview.table === table,
+            );
+            handleOpenTable(into, table, database);
+            if (open?.result) guardTab(open.id, 'reload', () => handleRefreshTable(open.id));
+          }}
+          onClose={closeImport}
         />
       )}
 

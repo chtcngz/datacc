@@ -218,6 +218,12 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, apiPath string
 			return
 		}
 		s.handleMutate(w, r)
+	case "/api/import":
+		if r.Method != http.MethodPost {
+			writeMethodNotAllowed(w)
+			return
+		}
+		s.handleImport(w, r)
 	case "/api/export":
 		if r.Method != http.MethodPost {
 			writeMethodNotAllowed(w)

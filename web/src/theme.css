@@ -4758,3 +4758,32 @@ button.col-sort-icon:hover {
   opacity: 0.55;
   text-decoration: line-through;
 }
+
+/* Import */
+.import-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  font-size: 12.5px;
+}
+.import-dialog td {
+  font-size: 12px;
+}
+.import-dialog td .limit-select {
+  width: 100%;
+}
+.import-dialog tr.skipped {
+  opacity: 0.5;
+}
+.import-values {
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+}
+.import-error {
+  white-space: pre-wrap;
+}

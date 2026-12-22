@@ -271,6 +271,18 @@ export async function exportQueryBlob(payload: ConsoleRef & {
   return { blob, filename };
 }
 
+/** Copies rows (see copyCsv) into a table, made first if `createSql` is given. All go in or none. */
+export function importRows(
+  target: { database: string; schema: string; table: string; columns: string[]; createSql?: string },
+  csv: string[],
+): Promise<{ rows: number; durationMs: number }> {
+  return apiFetch('./api/import', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: new Blob([`${JSON.stringify(target)}\n`, ...csv]),
+  });
+}
+
 /**
  * Generates an RFC 4122 UUIDv4 safely even in non-secure HTTP iframe contexts
  * where crypto.randomUUID may not be exposed.

@@ -19,6 +19,7 @@ var databaseRequests = []struct {
 	{"query", "POST", "/api/query", `{"sql":"select 1","database":"orders"}`, "orders"},
 	{"query, default", "POST", "/api/query", `{"sql":"select 1"}`, ""},
 	{"mutate", "POST", "/api/data/mutate", `{"schema":"public","table":"t","database":"orders"}`, "orders"},
+	{"import", "POST", "/api/import", `{"schema":"public","table":"t","columns":["a"],"database":"orders"}` + "\n1\n", "orders"},
 	{"export", "POST", "/api/export", `{"sql":"select 1","format":"csv","database":"orders"}`, "orders"},
 }
 
@@ -49,7 +50,7 @@ func TestDatabaseThatCannotBeOpened(t *testing.T) {
 			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "3D000") {
 				t.Fatalf("status = %d: %s", rec.Code, rec.Body)
 			}
-			if f.lastMutateReq.Table != "" || f.lastExportReq.SQL != "" {
+			if f.lastMutateReq.Table != "" || f.lastImportReq.Table != "" || f.lastExportReq.SQL != "" {
 				t.Fatal("the operation ran")
 			}
 		})

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -217,6 +218,36 @@ func (s *Server) handleMutate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp, err := sess.MutateData(r.Context(), req)
+	if err != nil {
+		s.writeDBError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// maxImportBodyBytes bounds a file to import. It is streamed, not held in memory.
+const maxImportBodyBytes = 1 << 30
+
+// maxImportHeaderBytes bounds the first line, which says where the rows go.
+const maxImportHeaderBytes = 1 << 20
+
+func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
+	body := bufio.NewReaderSize(http.MaxBytesReader(w, r.Body, maxImportBodyBytes), maxImportHeaderBytes)
+	var req db.ImportRequest
+	line, err := body.ReadSlice('\n')
+	if err != nil || json.Unmarshal(line, &req) != nil {
+		writeError(w, http.StatusBadRequest, ErrorDetail{
+			Code:    "BAD_REQUEST",
+			Message: "the first line of the body must be the JSON of the import, the rows follow it",
+		})
+		return
+	}
+	sess, err := s.db.InDatabase(r.Context(), req.Database)
+	if err != nil {
+		s.writeDBError(w, err)
+		return
+	}
+	resp, err := sess.ImportRows(r.Context(), req, body)
 	if err != nil {
 		s.writeDBError(w, err)
 		return
