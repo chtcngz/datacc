@@ -72,6 +72,14 @@ export function KeyIcon({ size = 12, ...props }: IconProps) {
   );
 }
 
+export function PinIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M5.5 2.5h5M6.5 2.5v4L4.5 9h7l-2-2.5v-4M8 9v4.5" />
+    </svg>
+  );
+}
+
 export function IndexIcon({ size = 13, ...props }: IconProps) {
   return (
     <svg {...baseProps(size, props)}>

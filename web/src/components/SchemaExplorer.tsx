@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { buildJdbcUrl, quoteIdent } from '../api';
 import { isToggleClick } from '../treeClick';
+import type { SqlObject } from '../sqlObjects';
+import { ContextMenu, type MenuItem, type MenuState } from './ContextMenu';
 import type {
   ColumnInfo,
   DatabaseInfo,
@@ -66,6 +68,7 @@ interface SchemaExplorerProps {
   onOpenTable: (schemaName: string, tableName: string, database: string) => void;
   onOpenCustomSQL: (title: string, sql: string, autoRun: boolean, database: string) => void;
   onViewDDL?: (schemaName: string, tableName: string, database: string) => void;
+  onQuickDoc: (object: SqlObject, database: string) => void;
   onNewConsole?: (database?: string) => void;
   onOpenProperties: (dsId?: string) => void;
   onAddDataSource: () => void;
@@ -98,10 +101,17 @@ function isViewKind(kind: TableInfo['kind']): boolean {
   return kind === 'view' || kind === 'matview';
 }
 
-function renderColumnTypeIcon(col: ColumnInfo) {
+function renderColumnTypeIcon(col: ColumnInfo, foreign: boolean) {
   if (col.isPrimaryKey) {
     return (
       <span className="tree-icon pk" title="Primary Key">
+        <KeyIcon />
+      </span>
+    );
+  }
+  if (foreign) {
+    return (
+      <span className="tree-icon fk" title="Foreign Key">
         <KeyIcon />
       </span>
     );
@@ -238,6 +248,14 @@ function filterSchemas(schemas: SchemaInfo[], needle: string): SchemaInfo[] {
   return out;
 }
 
+/** The table selected in the tree, or something under it. */
+interface SelectedNode {
+  database: string;
+  schemaName: string;
+  table: TableInfo;
+  part?: { kind: 'column' | 'key' | 'index'; name: string };
+}
+
 interface DatabaseNode {
   info: DatabaseInfo;
   schema: SchemaResponse | null;
@@ -265,6 +283,7 @@ export function SchemaExplorer({
   onOpenTable,
   onOpenCustomSQL,
   onViewDDL,
+  onQuickDoc,
   onNewConsole,
   onOpenProperties,
   onAddDataSource,
@@ -278,7 +297,9 @@ export function SchemaExplorer({
   const [showFilter, setShowFilter] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [selectedDsId, setSelectedDsId] = useState<string>(activeDataSourceId);
-  const [selectedNode, setSelectedNode] = useState<{ database: string; schemaName: string; table: TableInfo } | null>(null);
+  const [selectedNode, setSelectedNode] = useState<SelectedNode | null>(null);
+  const [objMenu, setObjMenu] = useState<MenuState | null>(null);
+  const closeObjMenu = useCallback(() => setObjMenu(null), []);
   const [ctxMenu, setCtxMenu] = useState<ContextMenuState | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -389,7 +410,7 @@ export function SchemaExplorer({
     e.stopPropagation();
     setSelectedNode({ database, schemaName, table });
     const menuW = 240;
-    const menuH = table.kind === 'table' ? 270 : 176;
+    const menuH = table.kind === 'table' ? 298 : 204;
     const x = Math.min(Math.max(8, e.clientX), window.innerWidth - menuW - 8);
     const y = Math.min(Math.max(8, e.clientY), window.innerHeight - menuH - 8);
     setCtxMenu({ kind: 'table', x, y, database, schemaName, table });
@@ -414,6 +435,21 @@ export function SchemaExplorer({
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
     const targetDsId = selectedDsId || activeDataSourceId;
+
+    if (selectedNode) {
+      const { database, schemaName, table, part } = selectedNode;
+      let handled = true;
+      if (e.key === 'F4') onOpenTable(schemaName, table.name, database);
+      else if (mod && key === 'b') onViewDDL?.(schemaName, table.name, database);
+      else if (e.ctrlKey && !e.altKey && key === 'q') {
+        onQuickDoc({ schemaName, table, column: part?.kind === 'column' ? part.name : undefined }, database);
+      } else if (mod && key === 'c' && !window.getSelection()?.toString()) copyText(part?.name ?? table.name);
+      else handled = false;
+      if (handled) {
+        e.preventDefault();
+        return;
+      }
+    }
 
     if (mod && key === 'c' && !selectedNode && targetDsId) {
       const selText = window.getSelection()?.toString() ?? '';
@@ -484,6 +520,88 @@ export function SchemaExplorer({
   const isOpen = (key: string, forceWhenFiltering = false) =>
     (needle.length > 0 && forceWhenFiltering) || expanded.has(key);
 
+  const copyText = (text: string, what = `'${text}'`) => {
+    void navigator.clipboard?.writeText(text).catch(() => {});
+    flashToast(`Copied ${what}`);
+  };
+
+  const copyNameItem = (name: string): MenuItem => ({
+    label: 'Copy Name',
+    icon: <CopyIcon size={12} />,
+    run: () => copyText(name),
+  });
+
+  const openObjMenu = (e: React.MouseEvent, title: string, items: (MenuItem | null)[]) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setCtxMenu(null);
+    setObjMenu({ x: e.clientX, y: e.clientY, title, items });
+  };
+
+  const openPartMenu = (e: React.MouseEvent, node: SelectedNode & Required<Pick<SelectedNode, 'part'>>, definition?: string) => {
+    const { database, schemaName, table, part } = node;
+    const qualified = `${quoteIdent(schemaName)}.${quoteIdent(table.name)}`;
+    setSelectedNode(node);
+    openObjMenu(e, `${table.name}.${part.name}`, [
+      {
+        label: 'Open Data',
+        icon: <TableDataIcon size={12} />,
+        shortcut: 'F4',
+        run: () => onOpenTable(schemaName, table.name, database),
+      },
+      {
+        label: 'Go to DDL',
+        icon: <ConsoleIcon size={12} />,
+        shortcut: 'Ctrl+B',
+        run: () => onViewDDL?.(schemaName, table.name, database),
+      },
+      {
+        label: 'Quick Documentation',
+        icon: <EyeIcon size={12} />,
+        shortcut: 'Ctrl+Q',
+        run: () =>
+          onQuickDoc({ schemaName, table, column: part.kind === 'column' ? part.name : undefined }, database),
+      },
+      ...(part.kind === 'column'
+        ? [
+            {
+              label: 'New Console: SELECT column',
+              icon: <ConsoleIcon size={12} />,
+              run: () =>
+                onOpenCustomSQL(
+                  table.name,
+                  `select ${quoteIdent(part.name)}\nfrom ${qualified}\nlimit 500;`,
+                  true,
+                  database,
+                ),
+            },
+          ]
+        : []),
+      null,
+      copyNameItem(part.name),
+      {
+        label: 'Copy Quoted Name',
+        icon: <CopyIcon size={12} />,
+        run: () => copyText(quoteIdent(part.name)),
+      },
+      ...(definition
+        ? [{ label: 'Copy Definition', icon: <CopyIcon size={12} />, run: () => copyText(definition, 'definition') }]
+        : []),
+    ]);
+  };
+
+  const refreshItem: MenuItem = { label: 'Refresh', icon: <RefreshIcon size={12} />, run: onRefresh };
+  const newConsoleItem = (database: string): MenuItem => ({
+    label: 'New Query Console',
+    icon: <ConsoleIcon size={12} />,
+    run: () => onNewConsole?.(database),
+  });
+  const openFolderMenu = (e: React.MouseEvent, name: string, key: string) =>
+    openObjMenu(e, name, [
+      { label: expanded.has(key) ? 'Collapse' : 'Expand', run: () => toggleKey(key) },
+      refreshItem,
+    ]);
+
   const handleCopyQuotedName = async (schemaName: string, tableName: string) => {
     const qualified = `${quoteIdent(schemaName)}.${quoteIdent(tableName)}`;
     try {
@@ -507,11 +625,23 @@ export function SchemaExplorer({
     const isSel =
       selectedNode?.database === db && selectedNode.schemaName === scName && selectedNode.table.name === tbl.name;
     const keys = tbl.keys ?? [];
+    const foreign = new Set(keys.filter((k) => k.type === 'foreign').flatMap((k) => k.columns));
+    const indexed = new Set(tbl.indexes.filter((i) => !i.primary).flatMap((i) => i.columns));
+    /** What a column, key or index row needs to be selected and right-clicked. */
+    const partRow = (kind: 'column' | 'key' | 'index', name: string, definition?: string) => {
+      const node = { database: db, schemaName: scName, table: tbl, part: { kind, name } };
+      const selected = isSel && selectedNode?.part?.kind === kind && selectedNode.part.name === name;
+      return {
+        className: `tree-row tree-row-leaf${selected ? ' selected-node' : ''}`,
+        onClick: () => setSelectedNode(node),
+        onContextMenu: (e: React.MouseEvent) => openPartMenu(e, node, definition),
+      };
+    };
 
     return (
       <div key={tKey}>
         <div
-          className={`tree-row tree-row-table${isSel ? ' selected-node' : ''}`}
+          className={`tree-row tree-row-table${isSel && !selectedNode?.part ? ' selected-node' : ''}`}
           tabIndex={0}
           onClick={(e) => {
             setSelectedNode({ database: db, schemaName: scName, table: tbl });
@@ -561,7 +691,11 @@ export function SchemaExplorer({
 
         {tOpen && (
           <div className="tree-children-indent">
-            <div className="tree-row tree-row-section" onClick={() => toggleKey(cKey)}>
+            <div
+              className="tree-row tree-row-section"
+              onClick={() => toggleKey(cKey)}
+              onContextMenu={(e) => openFolderMenu(e, `${tbl.name}: columns`, cKey)}
+            >
               <button
                 type="button"
                 className="chevron-btn"
@@ -584,15 +718,25 @@ export function SchemaExplorer({
                 {tbl.columns.map((col) => (
                   <div
                     key={`${cKey}.${col.name}`}
-                    className="tree-row tree-row-leaf"
+                    {...partRow('column', col.name)}
                     title={`${col.name}: ${col.type}${col.nullable ? ' NULL' : ' NOT NULL'}${col.default ? ` DEFAULT ${col.default}` : ''}`}
                   >
-                    {renderColumnTypeIcon(col)}
+                    {renderColumnTypeIcon(col, foreign.has(col.name))}
                     <span className="tree-label">{col.name}</span>
                     <span className="tree-meta-inline">
                       {col.type}
                       {col.default ? ` = ${col.default}` : ''}
                     </span>
+                    {indexed.has(col.name) && (
+                      <span className="tree-icon idx" title="Indexed">
+                        <IndexIcon size={11} />
+                      </span>
+                    )}
+                    {!col.nullable && !col.isPrimaryKey && (
+                      <span className="badge-nn" title="NOT NULL">
+                        NN
+                      </span>
+                    )}
                   </div>
                 ))}
               </div>
@@ -600,7 +744,11 @@ export function SchemaExplorer({
 
             {keys.length > 0 && (
               <>
-                <div className="tree-row tree-row-section" onClick={() => toggleKey(kKey)}>
+                <div
+                  className="tree-row tree-row-section"
+                  onClick={() => toggleKey(kKey)}
+                  onContextMenu={(e) => openFolderMenu(e, `${tbl.name}: keys`, kKey)}
+                >
                   <button
                     type="button"
                     className="chevron-btn"
@@ -623,7 +771,7 @@ export function SchemaExplorer({
                     {keys.map((k) => (
                       <div
                         key={`${kKey}.${k.name}`}
-                        className="tree-row tree-row-leaf"
+                        {...partRow('key', k.name, k.definition)}
                         title={k.definition}
                       >
                         <span className={`tree-icon ${k.type === 'primary' || k.type === 'unique' ? 'pk' : 'fk'}`}>
@@ -639,7 +787,11 @@ export function SchemaExplorer({
 
             {tbl.indexes.length > 0 && (
               <>
-                <div className="tree-row tree-row-section" onClick={() => toggleKey(iKey)}>
+                <div
+                  className="tree-row tree-row-section"
+                  onClick={() => toggleKey(iKey)}
+                  onContextMenu={(e) => openFolderMenu(e, `${tbl.name}: indexes`, iKey)}
+                >
                   <button
                     type="button"
                     className="chevron-btn"
@@ -662,7 +814,7 @@ export function SchemaExplorer({
                     {tbl.indexes.map((idx) => (
                       <div
                         key={`${iKey}.${idx.name}`}
-                        className="tree-row tree-row-leaf"
+                        {...partRow('index', idx.name, idx.definition)}
                         title={idx.definition}
                       >
                         <span className={`tree-icon ${idx.primary ? 'pk' : 'idx'}`}>
@@ -899,6 +1051,14 @@ export function SchemaExplorer({
                           className={`tree-row tree-row-db${db === currentDatabase ? ' current-db' : ''}${node.info.connectable ? '' : ' unavailable-db'}`}
                           tabIndex={0}
                           onClick={() => toggleDatabase(node)}
+                          onContextMenu={(e) =>
+                            openObjMenu(e, db, [
+                              { ...newConsoleItem(db), disabled: !node.info.connectable },
+                              refreshItem,
+                              null,
+                              copyNameItem(db),
+                            ])
+                          }
                           onKeyDown={(e) => {
                             if (e.target === e.currentTarget && e.key === 'Enter' && !e.shiftKey && !e.altKey) {
                               toggleDatabase(node);
@@ -967,6 +1127,14 @@ export function SchemaExplorer({
                                   <div
                                     className="tree-row tree-row-schema"
                                     onClick={() => toggleKey(sKey)}
+                                    onContextMenu={(e) =>
+                                      openObjMenu(e, `${db}.${sc.name}`, [
+                                        newConsoleItem(db),
+                                        refreshItem,
+                                        null,
+                                        copyNameItem(sc.name),
+                                      ])
+                                    }
                                     title={`Schema: ${sc.name}`}
                                   >
                                     <button
@@ -992,6 +1160,7 @@ export function SchemaExplorer({
                                           <div
                                             className="tree-row tree-row-section"
                                             onClick={() => toggleKey(tFolderKey)}
+                                            onContextMenu={(e) => openFolderMenu(e, 'tables', tFolderKey)}
                                           >
                                             <button
                                               type="button"
@@ -1026,6 +1195,7 @@ export function SchemaExplorer({
                                           <div
                                             className="tree-row tree-row-section"
                                             onClick={() => toggleKey(vFolderKey)}
+                                            onContextMenu={(e) => openFolderMenu(e, 'views', vFolderKey)}
                                           >
                                             <button
                                               type="button"
@@ -1060,6 +1230,7 @@ export function SchemaExplorer({
                                           <div
                                             className="tree-row tree-row-section"
                                             onClick={() => toggleKey(seqFolderKey)}
+                                            onContextMenu={(e) => openFolderMenu(e, 'sequences', seqFolderKey)}
                                           >
                                             <button
                                               type="button"
@@ -1087,6 +1258,23 @@ export function SchemaExplorer({
                                                 <div
                                                   key={`seq:${sc.name}.${seq.name}`}
                                                   className="tree-row tree-row-leaf"
+                                                  onContextMenu={(e) =>
+                                                    openObjMenu(e, seq.name, [
+                                                      {
+                                                        label: 'New Console: SELECT sequence',
+                                                        icon: <ConsoleIcon size={12} />,
+                                                        run: () =>
+                                                          onOpenCustomSQL(
+                                                            seq.name,
+                                                            `select * from ${quoteIdent(sc.name)}.${quoteIdent(seq.name)};`,
+                                                            true,
+                                                            db,
+                                                          ),
+                                                      },
+                                                      null,
+                                                      copyNameItem(seq.name),
+                                                    ])
+                                                  }
                                                   title={`${sc.name}.${seq.name} (${seq.dataType ?? 'bigint'})`}
                                                 >
                                                   <span className="tree-icon seq">
@@ -1115,6 +1303,8 @@ export function SchemaExplorer({
           );
         })}
       </div>
+
+      {objMenu && <ContextMenu menu={objMenu} onClose={closeObjMenu} />}
 
       {/* Data Source Context Menu */}
       {ctxMenu && ctxMenu.kind === 'ds' && (
@@ -1263,6 +1453,7 @@ export function SchemaExplorer({
           >
             <TableDataIcon size={12} />
             <span>Open Data</span>
+            <span className="ctx-shortcut">F4</span>
           </button>
           {onViewDDL && (
             <button
@@ -1275,8 +1466,21 @@ export function SchemaExplorer({
             >
               <ConsoleIcon size={12} />
               <span>Go to DDL</span>
+              <span className="ctx-shortcut">Ctrl+B</span>
             </button>
           )}
+          <button
+            type="button"
+            className="context-menu-item"
+            onClick={() => {
+              onQuickDoc({ schemaName: ctxMenu.schemaName, table: ctxMenu.table }, ctxMenu.database);
+              setCtxMenu(null);
+            }}
+          >
+            <EyeIcon size={12} />
+            <span>Quick Documentation</span>
+            <span className="ctx-shortcut">Ctrl+Q</span>
+          </button>
           <div className="context-menu-divider" />
           <button
             type="button"

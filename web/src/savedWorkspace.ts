@@ -12,6 +12,7 @@ export interface SavedTab {
   whereClause?: string;
   orderByClause?: string;
   manualTx?: boolean;
+  pinned?: boolean;
 }
 
 export interface SavedWorkspace {
@@ -35,6 +36,7 @@ export function saveWorkspace(tabs: ConsoleTab[], activeTabId: string): SavedWor
       ...(t.whereClause ? { whereClause: t.whereClause } : {}),
       ...(t.orderByClause ? { orderByClause: t.orderByClause } : {}),
       ...(t.manualTx ? { manualTx: true } : {}),
+      ...(t.pinned ? { pinned: true } : {}),
     })),
   };
 }
@@ -58,6 +60,7 @@ function readTab(raw: unknown): SavedTab | null {
     whereClause: isText(t.whereClause) ? t.whereClause : undefined,
     orderByClause: isText(t.orderByClause) ? t.orderByClause : undefined,
     manualTx: t.manualTx === true,
+    pinned: t.pinned === true,
   };
 }
 

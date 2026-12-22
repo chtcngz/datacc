@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { firstShown, resultTabsOf, withAppliedChanges } from '../src/resultTabs.ts';
+import { afterRun, firstShown, resultTabsOf, withAppliedChanges, type ResultTab } from '../src/resultTabs.ts';
 import type { QueryResponse, ResultSet } from '../src/types.ts';
 
 const set = (over: Partial<ResultSet>): ResultSet => ({
@@ -41,4 +41,12 @@ test('written edits show without a new run', () => {
   const after = withAppliedChanges(result, { inserts: [], updates: { 0: { name: null } }, deletes: { 1: true } });
   assert.deepEqual(after.rows, [['1', null], ['3', 'c']]);
   assert.equal(after.rowCount, 2);
+});
+
+test('pinned results stay before those of the next run', () => {
+  const tab = (title: string, columns: number, pinned = false) =>
+    ({ title, sql: '', pinned, result: { columns: Array(columns).fill({}), rows: [] } }) as unknown as ResultTab;
+  const { results, activeResult } = afterRun([tab('a', 1, true), tab('b', 1)], [tab('UPDATE 1', 0), tab('c', 1)]);
+  assert.deepEqual(results.map((r) => r.title), ['a', 'UPDATE 1', 'c']);
+  assert.equal(activeResult, 2);
 });

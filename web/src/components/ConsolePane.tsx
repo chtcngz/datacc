@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import type { ConsoleTab, DatabaseInfo, QueryHistoryEntry, SchemaResponse, ThemeMode } from '../types';
+import { ContextMenu, type MenuState } from './ContextMenu';
 import { DdlViewer } from './DdlViewer';
 import {
   AlertCircleIcon,
@@ -11,6 +12,7 @@ import {
   DatabaseIcon,
   EyeIcon,
   FormatSqlIcon,
+  PinIcon,
   PlayIcon,
   PlusIcon,
   SchemaObjectIcon,
@@ -23,6 +25,8 @@ import { countPendingChanges } from '../sqlPreview';
 import type { CellEdits } from '../pendingEdits';
 import { formatSQL } from '../sqlFormat';
 import type { RelatedRows } from '../cellCondition';
+import { findTable, type SqlObject } from '../sqlObjects';
+import { tabsToClose, type CloseScope } from '../tabList';
 
 interface ConsolePaneProps {
   tabs: ConsoleTab[];
@@ -36,7 +40,12 @@ interface ConsolePaneProps {
   exportError: string | null;
   onSelectTab: (tabId: string) => void;
   onAddTab: () => void;
-  onCloseTab: (tabId: string) => void;
+  onCloseTabs: (tabIds: string[]) => void;
+  onPinTab: (tabId: string, pinned: boolean) => void;
+  onPinResult: (tabId: string, index: number, pinned: boolean) => void;
+  onShowObject: (object: SqlObject, how: 'data' | 'ddl' | 'doc') => void;
+  showHistory: boolean;
+  onShowHistory: (show: boolean) => void;
   onUpdateSQL: (tabId: string, sql: string) => void;
   onUpdateLimit: (tabId: string, limit: number) => void;
   onUpdateDatabase: (tabId: string, database: string) => void;
@@ -96,7 +105,12 @@ export function ConsolePane({
   exportError,
   onSelectTab,
   onAddTab,
-  onCloseTab,
+  onCloseTabs,
+  onPinTab,
+  onPinResult,
+  onShowObject,
+  showHistory,
+  onShowHistory: setShowHistory,
   onUpdateSQL,
   onUpdateLimit,
   onUpdateDatabase,
@@ -136,9 +150,19 @@ export function ConsolePane({
   onClearHistory,
 }: ConsolePaneProps) {
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
-  const [showHistory, setShowHistory] = useState(false);
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
   const [histFilter, setHistFilter] = useState('');
   const [syntaxErrors, setSyntaxErrors] = useState(0);
+
+  useEffect(() => {
+    if (!showHistory) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowHistory(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showHistory, setShowHistory]);
 
   const handleRunButton = () => {
     if (!activeTab || activeTab.running) return;
@@ -169,6 +193,48 @@ export function ConsolePane({
     schema?.schemas[0]?.name ||
     '';
 
+  const openTabMenu = (e: React.MouseEvent, tab: ConsoleTab) => {
+    e.preventDefault();
+    const closeAll = (label: string, scope: CloseScope) => {
+      const ids = tabsToClose(tabs, tab.id, scope);
+      return { label, disabled: ids.length === 0, run: () => onCloseTabs(ids) };
+    };
+    setMenu({
+      x: e.clientX,
+      y: e.clientY,
+      title: tab.title,
+      items: [
+        { label: 'Close', icon: <CloseIcon size={10} />, run: () => onCloseTabs([tab.id]) },
+        closeAll('Close Others', 'others'),
+        closeAll('Close Tabs to the Right', 'right'),
+        closeAll('Close All', 'all'),
+        null,
+        {
+          label: tab.pinned ? 'Unpin Tab' : 'Pin Tab',
+          icon: <PinIcon size={12} />,
+          run: () => onPinTab(tab.id, !tab.pinned),
+        },
+      ],
+    });
+  };
+
+  const shownTable = activeTab.result?.table;
+  const gridObject = (column?: string): SqlObject | null => {
+    const found = shownTable && findTable(schema, shownTable.name, shownTable.schema);
+    return found ? { schemaName: found.schema, table: found.table, column } : null;
+  };
+
+  /** SQL of the history goes into the console in view; a table's tab has none, so a new one opens. */
+  const takeFromHistory = (sql: string, run: boolean) => {
+    setShowHistory(false);
+    if (isTableTab) {
+      onOpenCustomSQL('history', sql, run);
+      return;
+    }
+    onUpdateSQL(activeTab.id, sql);
+    if (run) onRunSQL(activeTab.id, sql);
+  };
+
   const renderTabBar = () => (
     <div className="tab-bar dg-tab-bar" role="tablist">
       {tabs.map((tab) => {
@@ -185,9 +251,10 @@ export function ConsolePane({
             onAuxClick={(e) => {
               if (e.button === 1) {
                 e.preventDefault();
-                onCloseTab(tab.id);
+                onCloseTabs([tab.id]);
               }
             }}
+            onContextMenu={(e) => openTabMenu(e, tab)}
             title={`${tab.database ? `${tab.database}: ` : ''}${tab.title}${isTabTable && tab.viewMode === 'ddl' ? ' (DDL)' : ''} (middle-click to close)`}
           >
             {tab.running || tab.ddlLoading ? (
@@ -201,6 +268,11 @@ export function ConsolePane({
                 <ConsoleIcon size={12} />
               </span>
             )}
+            {tab.pinned && (
+              <span className="tab-pin" title="Pinned">
+                <PinIcon size={11} />
+              </span>
+            )}
             <span>{tab.title}</span>
             {pendingTotal > 0 && (
               <span className="tab-dirty-dot" title={`${pendingTotal} pending change(s)`} />
@@ -211,7 +283,7 @@ export function ConsolePane({
               aria-label={`Close ${tab.title}`}
               onClick={(e) => {
                 e.stopPropagation();
-                onCloseTab(tab.id);
+                onCloseTabs([tab.id]);
               }}
             >
               <CloseIcon size={10} />
@@ -278,7 +350,17 @@ export function ConsolePane({
       onGoLastPage={() => onGoLastPage(activeTab.id)}
       onRefresh={isTableTab ? () => onRefreshTable(activeTab.id) : activeTab.executedSql ? () => onReloadResult(activeTab.id) : undefined}
       onCancel={activeTab.running ? () => onCancelTab(activeTab.id) : undefined}
-      onViewDDL={isTableTab ? () => onToggleTabViewMode(activeTab.id, 'ddl') : undefined}
+      onViewDDL={
+        isTableTab
+          ? () => onToggleTabViewMode(activeTab.id, 'ddl')
+          : gridObject()
+            ? () => onShowObject(gridObject()!, 'ddl')
+            : undefined
+      }
+      onQuickDoc={(column) => {
+        const object = gridObject(column);
+        if (object) onShowObject(object, 'doc');
+      }}
     />
   );
 
@@ -356,7 +438,7 @@ export function ConsolePane({
                       type="button"
                       className="btn btn-icon btn-ghost dg-tb-btn"
                       onClick={() => setShowHistory(true)}
-                      title={`Query History (${history.length})`}
+                      title={`Query History (${history.length}, Ctrl+Alt+E)`}
                     >
                       <ClockIcon size={13} />
                     </button>
@@ -498,6 +580,7 @@ export function ConsolePane({
                     onChange={(val) => onUpdateSQL(activeTab.id, val)}
                     onCursorChange={onCursorChange}
                     onErrorCountChange={setSyntaxErrors}
+                    onShowObject={onShowObject}
                     runError={
                       activeTab.failedRun && activeTab.error?.position
                         ? { ...activeTab.failedRun, position: activeTab.error.position, message: activeTab.error.message }
@@ -527,22 +610,39 @@ export function ConsolePane({
 
           <Panel defaultSize={60} minSize={20}>
             <div className="island-panel" style={{ display: 'flex', flexDirection: 'column' }}>
-              {activeTab.results.length > 1 && (
+              {activeTab.results.length > 0 && (
                 <div className="result-tabs" role="tablist" aria-label="Results">
                   {activeTab.results.map((r, i) => {
                     const isActive = i === activeTab.activeResult;
                     return (
-                      <button
+                      <div
                         key={i}
-                        type="button"
                         role="tab"
+                        tabIndex={0}
                         aria-selected={isActive}
                         className={`tab-item${isActive ? ' active' : ''}`}
                         title={r.sql.slice(0, 500)}
                         onClick={() => onSelectResult(activeTab.id, i)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && e.target === e.currentTarget) onSelectResult(activeTab.id, i);
+                        }}
                       >
-                        {r.title}
-                      </button>
+                        <span>{r.title}</span>
+                        <button
+                          type="button"
+                          className={`result-pin${r.pinned ? ' on' : ''}`}
+                          aria-pressed={r.pinned ?? false}
+                          aria-label={r.pinned ? `Unpin ${r.title}` : `Pin ${r.title}`}
+                          title={r.pinned ? 'Unpin: the next run replaces it' : 'Pin: keep this result on the next run'}
+                          disabled={activeTab.running}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onPinResult(activeTab.id, i, !r.pinned);
+                          }}
+                        >
+                          <PinIcon size={11} />
+                        </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -554,6 +654,8 @@ export function ConsolePane({
           </Panel>
         </PanelGroup>
       )}
+
+      {menu && <ContextMenu menu={menu} onClose={closeMenu} />}
 
       {showHistory && (
         <div className="modal-backdrop" onClick={() => setShowHistory(false)}>
@@ -607,10 +709,7 @@ export function ConsolePane({
                           type="button"
                           className="btn"
                           style={{ height: 20, padding: '0 6px', fontSize: 10.5 }}
-                          onClick={() => {
-                            onUpdateSQL(activeTab.id, h.sql);
-                            setShowHistory(false);
-                          }}
+                          onClick={() => takeFromHistory(h.sql, false)}
                         >
                           Load
                         </button>
@@ -618,11 +717,7 @@ export function ConsolePane({
                           type="button"
                           className="btn btn-execute"
                           style={{ height: 20, padding: '0 6px', fontSize: 10.5 }}
-                          onClick={() => {
-                            onUpdateSQL(activeTab.id, h.sql);
-                            setShowHistory(false);
-                            onRunSQL(activeTab.id, h.sql);
-                          }}
+                          onClick={() => takeFromHistory(h.sql, true)}
                         >
                           Run
                         </button>

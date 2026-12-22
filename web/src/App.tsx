@@ -24,6 +24,8 @@ import { ConsolePane } from './components/ConsolePane';
 import { ConnectScreen } from './components/ConnectScreen';
 import { DataSourcesModal, makeCopyName } from './components/DataSourcesModal';
 import {
+  ClockIcon,
+  ConsoleIcon,
   DataccLogoIcon,
   DatabaseIcon,
   MoonIcon,
@@ -32,9 +34,14 @@ import {
   RedisLogoIcon,
   RefreshIcon,
   SunIcon,
+  TableIcon,
+  TypeTextIcon,
+  ViewIcon,
 } from './components/Icons';
+import { QuickDoc } from './components/QuickDoc';
 import { RedisWorkspace } from './components/RedisWorkspace';
 import { SchemaExplorer } from './components/SchemaExplorer';
+import { SearchEverywhere, type SearchItem } from './components/SearchEverywhere';
 import type { CursorPosition } from './components/SqlEditor';
 import { TokenScreen } from './components/TokenScreen';
 import { UnsavedChangesModal, type UnsavedChangesPrompt } from './components/UnsavedChangesModal';
@@ -47,7 +54,10 @@ import {
 } from './sqlPreview';
 import type { RelatedRows } from './cellCondition';
 import { setCellsTo, setRowsDeleted, type CellEdits } from './pendingEdits';
-import { firstShown, resultTabsOf, withAppliedChanges } from './resultTabs';
+import { DoubleShift } from './searchRank';
+import type { SqlObject } from './sqlObjects';
+import { pinTab, tabAfterClosing } from './tabList';
+import { afterRun, resultTabsOf, withAppliedChanges } from './resultTabs';
 import { lastConsoleNumber, readWorkspace, saveWorkspace, type SavedTab } from './savedWorkspace';
 import { isReadOnlySql, unboundedStatements } from './sqlStatement';
 import { describeLoss, lossOf } from './tabLoss';
@@ -128,6 +138,7 @@ function restoreTab(saved: SavedTab): ConsoleTab {
     whereClause: saved.whereClause ?? '',
     orderByClause: saved.orderByClause ?? '',
     manualTx: saved.manualTx ?? false,
+    pinned: saved.pinned ?? false,
   };
 }
 
@@ -327,6 +338,8 @@ export default function App() {
   const enterConnection = useCallback((prev: SessionResponse | null, next: SessionResponse) => {
     connectionSeqRef.current += 1;
     setOtherSchemas({});
+    // Closed tables of another connection cannot be opened from this one.
+    recentRef.current = recentRef.current.filter((r) => tabsRef.current.some((t) => t.id === r.id));
     const sameServer = prev !== null && prev.host === next.host && prev.port === next.port;
     setTabs((tabsNow) =>
       // The server has closed the consoles of the connection before.
@@ -615,11 +628,11 @@ export default function App() {
                 applyNotice: res.commandTag === 'COMMIT' ? 'Transaction committed' : 'Transaction rolled back',
               };
             }
-            let results = resultTabsOf(trimmed, res);
-            let activeResult = firstShown(results);
+            const fresh = resultTabsOf(trimmed, res);
+            let { results, activeResult } = afterRun(tab.results, fresh);
             const replaced = options?.replaceResult;
-            if (replaced !== undefined && results.length === 1 && tab.results[replaced]) {
-              results = tab.results.map((r, i) => (i === replaced ? { ...r, result: results[0].result } : r));
+            if (replaced !== undefined && fresh.length === 1 && tab.results[replaced]) {
+              results = tab.results.map((r, i) => (i === replaced ? { ...r, result: fresh[0].result } : r));
               activeResult = replaced;
             }
             return {
@@ -1007,31 +1020,23 @@ export default function App() {
     [activeTabId, handleRunSQL],
   );
 
-  const handleCloseTab = useCallback(
-    (tabId: string) => {
-      const closing = tabsRef.current.find((t) => t.id === tabId);
-      if (closing?.running && closing.activeQueryId) {
-        void cancelQuery(closing.activeQueryId).catch(() => {});
-      }
-      if (closing?.kind === 'console') closeConsole(tabId);
-      setTabs((prev) => {
-        const remaining = prev.filter((t) => t.id !== tabId);
-        if (remaining.length === 0) {
-          consoleSeqRef.current += 1;
-          const fresh = createTab(`console_${consoleSeqRef.current}`, closing?.database ?? '', '', null, 'console');
-          setActiveTabId(fresh.id);
-          return [fresh];
-        }
-        if (activeTabId === tabId) {
-          const closedIdx = prev.findIndex((t) => t.id === tabId);
-          const nextTab = remaining[Math.max(0, closedIdx - 1)];
-          setActiveTabId(nextTab.id);
-        }
-        return remaining;
-      });
-    },
-    [activeTabId],
-  );
+  const closeTabsNow = useCallback((ids: string[]) => {
+    const gone = new Set(ids);
+    const closing = tabsRef.current.filter((t) => gone.has(t.id));
+    if (closing.length === 0) return;
+    for (const t of closing) {
+      if (t.running && t.activeQueryId) void cancelQuery(t.activeQueryId).catch(() => {});
+      if (t.kind === 'console') closeConsole(t.id);
+    }
+    if (closing.length === tabsRef.current.length) consoleSeqRef.current += 1;
+    const fresh = createTab(`console_${consoleSeqRef.current}`, closing[0].database, '', null, 'console');
+    setTabs((prev) => {
+      const remaining = prev.filter((t) => !gone.has(t.id));
+      setActiveTabId((active) => tabAfterClosing(prev, active, gone) ?? fresh.id);
+      if (remaining.length > 0) return remaining;
+      return [fresh];
+    });
+  }, []);
 
   const handleUpdateSQL = useCallback((tabId: string, sql: string) => {
     setTabs((prev) =>
@@ -1324,6 +1329,37 @@ export default function App() {
     },
     [handleApplyChanges, handleRunSQL],
   );
+
+  /** Closes tabs: those with nothing to lose at once, then the others one question at a time. */
+  const handleCloseTabs = useCallback(
+    (ids: string[]) => {
+      const losing = ids.filter((id) => lossOf(tabsRef.current.find((t) => t.id === id), 'close'));
+      closeTabsNow(ids.filter((id) => !losing.includes(id)));
+      const askNext = () => {
+        const id = losing.shift();
+        if (!id) return;
+        setActiveTabId(id);
+        guardTab(id, 'close', () => {
+          closeTabsNow([id]);
+          askNext();
+        });
+      };
+      askNext();
+    },
+    [closeTabsNow, guardTab],
+  );
+
+  const handlePinTab = useCallback((tabId: string, pinned: boolean) => {
+    setTabs((prev) => pinTab(prev, tabId, pinned));
+  }, []);
+
+  const handlePinResult = useCallback((tabId: string, index: number, pinned: boolean) => {
+    setTabs((prev) =>
+      prev.map((t) =>
+        t.id === tabId ? { ...t, results: t.results.map((r, i) => (i === index ? { ...r, pinned } : r)) } : t,
+      ),
+    );
+  }, []);
 
   /** Runs the user's SQL, after asking about what it would lose or change unasked. */
   const handleRunUserSQL = useCallback(
@@ -1627,6 +1663,150 @@ export default function App() {
     [confirmDisconnect, enterConnection, includeSystem, loadSchema, session],
   );
 
+  const [showHistory, setShowHistory] = useState(false);
+  const [quickDoc, setQuickDoc] = useState<{ object: SqlObject; database: string } | null>(null);
+  const closeQuickDoc = useCallback(() => setQuickDoc(null), []);
+  const [palette, setPalette] = useState<{ recent: boolean; items: SearchItem[] } | null>(null);
+
+  /** The tabs looked at, latest first; a table's can be opened again after it is closed. */
+  const recentRef = useRef<{ id: string; title: string; database: string; source: ConsoleTab['sourceTablePreview'] }[]>([]);
+  useEffect(() => {
+    const tab = tabsRef.current.find((t) => t.id === activeTabId);
+    if (!tab) return;
+    const { id, title, database, sourceTablePreview: source } = tab;
+    recentRef.current = [
+      { id, title, database: database || sessionDbRef.current, source },
+      ...recentRef.current.filter((r) => r.id !== id),
+    ].slice(0, 50);
+  }, [activeTabId]);
+
+  const recentItems = (): SearchItem[] => {
+    const seen = new Set<string>();
+    const items: SearchItem[] = [];
+    for (const { id, title, database, source } of recentRef.current) {
+      const open = tabs.some((t) => t.id === id);
+      const key = open ? id : source ? JSON.stringify([database, source.schema, source.table]) : '';
+      if (id === activeTabId || !key || seen.has(key)) continue;
+      seen.add(key);
+      items.push({
+        id: key,
+        label: open || !source ? title : source.table,
+        detail: `${source ? `${database}.${source.schema}` : database || 'console'}${open ? '' : ' (closed)'}`,
+        icon: source ? <TableIcon size={13} /> : <ConsoleIcon size={13} />,
+        run: () => {
+          if (open) setActiveTabId(id);
+          else if (source) handleOpenTable(source.schema, source.table, database);
+        },
+      });
+    }
+    return items;
+  };
+
+  const searchItems = (): SearchItem[] => {
+    const items: SearchItem[] = tabs.map((t) => ({
+      id: `tab:${t.id}`,
+      label: t.title,
+      detail: 'open tab',
+      icon: t.kind === 'table' ? <TableIcon size={13} /> : <ConsoleIcon size={13} />,
+      run: () => setActiveTabId(t.id),
+    }));
+    const columns: SearchItem[] = [];
+    const loaded = [schema, ...Object.values(otherSchemas).map((o) => o.schema)];
+    for (const meta of loaded) {
+      for (const sc of meta?.schemas ?? []) {
+        for (const tbl of sc.tables) {
+          const place = `${meta!.database}.${sc.name}`;
+          const run = () => handleOpenTable(sc.name, tbl.name, meta!.database);
+          const isView = tbl.kind === 'view' || tbl.kind === 'matview';
+          items.push({
+            id: `table:${place}.${tbl.name}`,
+            label: tbl.name,
+            detail: place,
+            icon: isView ? <ViewIcon size={13} /> : <TableIcon size={13} />,
+            run,
+          });
+          for (const c of tbl.columns) {
+            columns.push({
+              id: `column:${place}.${tbl.name}.${c.name}`,
+              label: c.name,
+              detail: `${c.type} in ${sc.name}.${tbl.name}`,
+              icon: <TypeTextIcon size={13} />,
+              minChars: 2,
+              run,
+            });
+          }
+        }
+      }
+    }
+    const action = (label: string, detail: string, icon: JSX.Element, run: () => void): SearchItem => ({
+      id: `action:${label}`,
+      label,
+      detail: `action${detail}`,
+      icon,
+      run,
+    });
+    return [
+      ...items,
+      action('New Console', '', <PlusIcon size={13} />, () => handleAddTab()),
+      action('Query History', ' · Ctrl+Alt+E', <ClockIcon size={13} />, () => setShowHistory(true)),
+      action('Refresh Schema', '', <RefreshIcon size={13} />, () => reloadSchemas(includeSystem)),
+      action('Toggle Theme', '', <SunIcon size={13} />, handleToggleTheme),
+      action('Toggle Explorer', '', <DatabaseIcon size={13} />, () => setShowExplorer((v) => !v)),
+      ...columns,
+    ];
+  };
+
+  const handleShowObject = (object: SqlObject, how: 'data' | 'ddl' | 'doc', database: string) => {
+    if (how === 'doc') setQuickDoc({ object, database });
+    else (how === 'ddl' ? handleViewDDL : handleOpenTable)(object.schemaName, object.table.name, database);
+  };
+
+  const doubleShiftRef = useRef(new DoubleShift());
+  const shortcutsRef = useRef<{ down: (e: KeyboardEvent) => void; search: () => void }>({ down: () => {}, search: () => {} });
+  shortcutsRef.current = {
+    search: () => setPalette({ recent: false, items: searchItems() }),
+    down: (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey) return;
+      if (e.altKey) {
+        // With AltGr the same key types a character, such as € on a Turkish keyboard.
+        if (e.code !== 'KeyE' || e.getModifierState('AltGraph')) return;
+        e.preventDefault();
+        setShowHistory(true);
+      } else if (e.key.toLowerCase() === 'e') {
+        e.preventDefault();
+        setPalette({ recent: true, items: recentItems() });
+      } else if (e.key.toLowerCase() === 'b' && !e.defaultPrevented) {
+        const tab = tabs.find((t) => t.id === activeTabId);
+        if (tab?.kind !== 'table') return;
+        e.preventDefault();
+        handleToggleTabViewMode(tab.id, tab.viewMode === 'ddl' ? 'data' : 'ddl');
+      }
+    },
+  };
+  useEffect(() => {
+    if (stage !== 'ide' || activeEngine !== 'postgres') return;
+    const inDialog = () => document.querySelector('.modal-backdrop') !== null;
+    const taps = doubleShiftRef.current;
+    const onDown = (e: KeyboardEvent) => {
+      taps.down(e.key, e.repeat);
+      if (!inDialog()) shortcutsRef.current.down(e);
+    };
+    const onUp = (e: KeyboardEvent) => {
+      if (taps.up(e.key, e.timeStamp) && !inDialog()) shortcutsRef.current.search();
+    };
+    const onMouse = () => taps.interrupt();
+    window.addEventListener('keydown', onDown);
+    window.addEventListener('keyup', onUp);
+    window.addEventListener('mousedown', onMouse, true);
+    window.addEventListener('blur', onMouse);
+    return () => {
+      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keyup', onUp);
+      window.removeEventListener('mousedown', onMouse, true);
+      window.removeEventListener('blur', onMouse);
+    };
+  }, [stage, activeEngine]);
+
   // A table tab brought back by a page reload reads its rows when it is first looked at.
   const tabToLoad = tabs.find(
     (t) =>
@@ -1668,6 +1848,7 @@ export default function App() {
       onOpenTable={handleOpenTable}
       onOpenCustomSQL={handleOpenCustomSQL}
       onViewDDL={handleViewDDL}
+      onQuickDoc={(object, database) => setQuickDoc({ object, database })}
       onNewConsole={handleAddTab}
       onOpenProperties={handleOpenProperties}
       onAddDataSource={handleAddDataSource}
@@ -1705,6 +1886,7 @@ export default function App() {
   const connectionLabel = session?.host ? `${dbPart || session.user}@${session.host}` : dbPart;
   const redisHostPart = redisSession?.host ? `${redisSession.host}:${redisSession.port}` : 'Redis';
   const activeTab = tabInView;
+  const connectionColor = dataSources.find((d) => d.id === activeDataSourceId)?.color ?? 'none';
   const activeSchema =
     activeTab?.sourceTablePreview?.schema ||
     activeTab?.result?.table?.schema ||
@@ -1712,7 +1894,7 @@ export default function App() {
     '';
 
   return (
-    <div className="ide-shell">
+    <div className={`ide-shell${activeEngine === 'postgres' ? ` conn-c-${connectionColor}` : ''}`}>
       {/* Top IDE Bar (36px) */}
       <header className="ide-toolbar">
         <div className="toolbar-left">
@@ -1723,6 +1905,7 @@ export default function App() {
           {activeEngine === 'postgres' ? (
             <div className="conn-breadcrumb" title={`${hostPart}/${dbPart}`}>
               <span className={`status-dot ${session?.connected ? 'ok' : 'err'}`} />
+              {connectionColor !== 'none' && <span className={`ds-color-dot c-${connectionColor}`} />}
               <span className="conn-breadcrumb-host">{hostPart}</span>
               {dbPart && (
                 <>
@@ -1874,7 +2057,12 @@ export default function App() {
                   exportError={exportError}
                   onSelectTab={setActiveTabId}
                   onAddTab={() => handleAddTab()}
-                  onCloseTab={(tabId) => guardTab(tabId, 'close', () => handleCloseTab(tabId))}
+                  onCloseTabs={handleCloseTabs}
+                  onPinTab={handlePinTab}
+                  onPinResult={handlePinResult}
+                  onShowObject={(object, how) => handleShowObject(object, how, dbPart)}
+                  showHistory={showHistory}
+                  onShowHistory={setShowHistory}
                   onUpdateSQL={handleUpdateSQL}
                   onUpdateLimit={handleUpdateLimit}
                   onUpdateDatabase={(tabId, database) =>
@@ -2026,6 +2214,30 @@ export default function App() {
           onToggleSystem={handleToggleSystem}
           onSave={handleSaveDataSources}
           onClose={() => setPropertiesModal({ open: false, initialSelectedId: null })}
+        />
+      )}
+
+      {palette && (
+        <SearchEverywhere
+          title={palette.recent ? 'Recent Tabs' : 'Search Everywhere'}
+          placeholder={palette.recent ? 'Recent tabs and tables' : 'Search tabs, tables, columns and actions'}
+          items={palette.items}
+          onClose={() => setPalette(null)}
+        />
+      )}
+
+      {quickDoc && (
+        <QuickDoc
+          object={quickDoc.object}
+          onOpenData={() => {
+            setQuickDoc(null);
+            handleShowObject(quickDoc.object, 'data', quickDoc.database);
+          }}
+          onViewDDL={() => {
+            setQuickDoc(null);
+            handleShowObject(quickDoc.object, 'ddl', quickDoc.database);
+          }}
+          onClose={closeQuickDoc}
         />
       )}
 
