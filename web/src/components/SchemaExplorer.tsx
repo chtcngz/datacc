@@ -49,6 +49,7 @@ import {
   TypeNumericIcon,
   TypeTextIcon,
   TypeUuidIcon,
+  UploadIcon,
   ViewIcon,
 } from './Icons';
 
@@ -78,6 +79,8 @@ interface SchemaExplorerProps {
   /** Opens the dialog that makes, changes, renames or drops something. */
   onChangeStructure: (change: StructureChange, database: string) => void;
   onOpenRoutine: (routine: RoutineInfo, database: string) => void;
+  /** Asks for a file and imports it into the table, or into a new one. */
+  onImport: (schemaName: string, table: TableInfo | null, database: string) => void;
   onNewConsole?: (database?: string) => void;
   onOpenProperties: (dsId?: string) => void;
   onAddDataSource: () => void;
@@ -307,6 +310,7 @@ export function SchemaExplorer({
   onQuickDoc,
   onChangeStructure,
   onOpenRoutine,
+  onImport,
   onNewConsole,
   onOpenProperties,
   onAddDataSource,
@@ -433,7 +437,7 @@ export function SchemaExplorer({
     e.stopPropagation();
     setSelectedNode({ database, schemaName, table });
     const menuW = 240;
-    const menuH = table.kind === 'table' ? 422 : 300;
+    const menuH = table.kind === 'table' ? 446 : 300;
     const x = Math.min(Math.max(8, e.clientX), window.innerWidth - menuW - 8);
     const y = Math.min(Math.max(8, e.clientY), window.innerHeight - menuH - 8);
     setCtxMenu({ kind: 'table', x, y, database, schemaName, table });
@@ -639,6 +643,12 @@ export function SchemaExplorer({
     label: 'New Table…',
     icon: <PlusIcon size={12} />,
     run: () => onChangeStructure({ kind: 'table', schema: schemaName, table: null }, database),
+  });
+
+  const importItem = (schemaName: string, table: TableInfo | null, database: string): MenuItem => ({
+    label: 'Import from File…',
+    icon: <UploadIcon size={12} />,
+    run: () => onImport(schemaName, table, database),
   });
 
   /** A folder of the tree with its rows, shown once it is opened. */
@@ -1286,6 +1296,7 @@ export function SchemaExplorer({
                                       openObjMenu(e, `${db}.${sc.name}`, [
                                         newConsoleItem(db),
                                         newTableItem(sc.name, db),
+                                        importItem(sc.name, null, db),
                                         refreshItem,
                                         null,
                                         ...structureItems({ kind: 'schema', schema: sc.name, name: sc.name }, db),
@@ -1767,6 +1778,7 @@ export function SchemaExplorer({
                         ctxMenu.database,
                       ),
                   },
+                  importItem(ctxMenu.schemaName, ctxMenu.table, ctxMenu.database),
                 ]
               : []),
             ...structureItems(

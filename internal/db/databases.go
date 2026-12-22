@@ -16,6 +16,7 @@ type Session interface {
 	GetTableDDL(ctx context.Context, schemaName, tableName string) (TableDDLResponse, error)
 	ExecuteQuery(ctx context.Context, req QueryRequest) (QueryResponse, error)
 	MutateData(ctx context.Context, req MutateRequest) (MutateResponse, error)
+	ImportRows(ctx context.Context, req ImportRequest, rows io.Reader) (ImportResponse, error)
 	ExportQuery(ctx context.Context, w io.Writer, req ExportRequest, setHeaders func(filename, contentType string)) error
 }
 

@@ -41,6 +41,8 @@ type fakeDB struct {
 	exportType     string
 	databases      []string // names asked of InDatabase
 	databaseErr    error
+	lastImportReq  db.ImportRequest
+	importedRows   string
 }
 
 func (f *fakeDB) InDatabase(_ context.Context, name string) (db.Session, error) {
@@ -106,6 +108,12 @@ func (f *fakeDB) MutateData(_ context.Context, req db.MutateRequest) (db.MutateR
 		return db.MutateResponse{}, f.mutateErr
 	}
 	return f.mutateResp, nil
+}
+func (f *fakeDB) ImportRows(_ context.Context, req db.ImportRequest, rows io.Reader) (db.ImportResponse, error) {
+	f.lastImportReq = req
+	b, err := io.ReadAll(rows)
+	f.importedRows = string(b)
+	return db.ImportResponse{Rows: 1}, err
 }
 func (f *fakeDB) ExportQuery(_ context.Context, w io.Writer, req db.ExportRequest, setHeaders func(filename, contentType string)) error {
 	f.lastExportReq = req

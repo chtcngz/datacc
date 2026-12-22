@@ -446,6 +446,16 @@ Tüm API yanıtları `Content-Type: application/json; charset=utf-8` döner.
 
 ---
 
+### 5.7.1 `POST /api/import`
+- **İstek gövdesi:** İlk satır (en çok 1 MB) JSON'dur, satırlar onun ardından gelir ve bellekte biriktirilmeden `COPY ... FROM STDIN (FORMAT csv)` ile yazılır (en çok 1 GB). Tırnaksız boş alan `NULL`, tırnaklı boş alan boş metindir.
+```
+{"database":"","schema":"public","table":"orders","columns":["id","note"],"createSql":""}
+1,"a, b"
+2,
+```
+  - `createSql` doluysa tablo aynı transaction içinde önce oluşturulur. Hata olursa hiçbir satır ve yeni tablo kalmaz; hatanın `detail` alanı satırı ve kolonu söyler.
+- **Yanıt (`200 OK`):** `{ "rows": 2, "durationMs": 3.1 }`
+
 ### 5.8 Faz 3 — Redis API Uç Noktaları (`/api/redis/*`)
 Tüm `/api/redis/*` uç noktaları `AUTH_TOKEN` doğrulaması ve subpath (`/explorer/<id>/api/redis/...`) kurallarına tabidir.
 - `GET /api/redis/session` — Mevcut Redis bağlantı durumu, sürüm, `dbSize`, `usedMemoryHuman`, `databases`.
@@ -505,6 +515,7 @@ Backend, her hücreyi `rows.RawValues()[i]` ve sütunun `pg_type` bilgisi (`OID`
   - **SQL Konsolu:** Tablo vs konsol sekme ikonları, orta tıkla sekme kapatma, DataGrip imzalı yeşil `Execute` düğmesi, güvenli hafif `Format SQL` (literal/yorum/`$$` bloklarını bozmadan) ve CodeMirror 6 imleç/seçim bildirimi.
   - **Gezinme ve kısayollar:** `Shift Shift` her yerde arama (sekme, tablo, kolon, eylem), `Ctrl+E` son bakılan sekmeler (kapatılmış tablolar dahil), `Ctrl+Alt+E` sorgu geçmişi. Ağaçta, konsolda (imlecin altındaki ad, takma adlar çözülerek) ve tabloda `F4` veriyi açar (tabloda yabancı anahtara gider), `Ctrl+B` DDL'i açar (tablo sekmesinde veri ile DDL arasında gider gelir), `Ctrl+Q` tablo/kolon bilgisini gösterir. Konsolda `Ctrl+W` ya da `Shift+Alt+Sağ` seçimi genişletir, `Shift+Alt+Sol` daraltır (tarayıcı sekmesinde `Ctrl+W` sekmeyi kapatır); ifadeler ve çok satırlı parantezler katlanır.
   - **Yapı değişiklikleri:** Ağaçta sağ tıkla tablo oluşturma ve değiştirme (kolon ekleme, silme, adlandırma, tip, `DEFAULT`, `NOT NULL`, birincil anahtar), her nesnede adlandırma ve silme (`cascade` seçeneğiyle). Pencere çalışacak SQL'i gösterir; hepsi tek istekte, ya hep ya hiç çalışır. Konsoldaki `CREATE`/`ALTER`/`DROP` da ağacı yeniler. Fonksiyon, tip ve trigger çift tıkla konsolda açılır.
+  - **Dosyadan içe aktarma:** Ağaçta tabloya ya da (yeni tablo için) şemaya sağ tıkla CSV, TSV ve JSON (nesne listesi ya da satır başına nesne; en çok 200 MB). Ayraç, kodlama (UTF-8, UTF-16, Windows-1254) ve yeni tablonun tipleri tahmin edilir, kolonlar ada göre eşlenir; hepsi değiştirilebilir. `.sql` dosyası konsolda açılır.
   - **Sorgu parametreleri:** `:ad`, `$1` ve `${ad}` için çalıştırmadan önce değer sorulur (tırnaklı değer, olduğu gibi SQL ya da `NULL`); son değerler sayfa açık kaldıkça hatırlanır. Tip dönüşümü (`::`), dizi dilimi, metin, yorum ve fonksiyon tanımları parametre sayılmaz.
   - **Sekmeler:** Sağ tıkta kapatma seçenekleri ve sabitleme. Sabit sekmeler başta durur, toplu kapatmada kalır ve sayfa yenilenince sabit gelir. Toplu kapatmada kaybı olmayan sekmeler hemen kapanır, öbürleri tek tek sorulur. Sabitlenen sonuç sekmesi yeni çalıştırmada silinmez.
   - **Ağaç:** Kolon, anahtar, indeks, sequence, şema ve veritabanında da sağ tık menüsü; kolonlarda yabancı anahtar, indeks ve `NN` işareti. Bağlantının rengi üst çubukta ve sekme çubuğunda da görünür.
