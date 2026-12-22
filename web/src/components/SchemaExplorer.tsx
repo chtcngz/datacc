@@ -84,6 +84,7 @@ interface SchemaExplorerProps {
   onImport: (schemaName: string, table: TableInfo | null, database: string) => void;
   /** The diagram of a table and its neighbours, or of the whole schema. */
   onShowDiagram: (schemaName: string, table: string | null, database: string) => void;
+  onCompare: (schemaName: string, table: string | null, database: string) => void;
   onNewConsole?: (database?: string) => void;
   onOpenProperties: (dsId?: string) => void;
   onAddDataSource: () => void;
@@ -315,6 +316,7 @@ export function SchemaExplorer({
   onOpenRoutine,
   onImport,
   onShowDiagram,
+  onCompare,
   onNewConsole,
   onOpenProperties,
   onAddDataSource,
@@ -659,6 +661,12 @@ export function SchemaExplorer({
     label: 'Show Diagram',
     icon: <DiagramIcon size={12} />,
     run: () => onShowDiagram(schemaName, table, database),
+  });
+
+  const compareItem = (schemaName: string, table: string | null, database: string): MenuItem => ({
+    label: 'Compare With…',
+    icon: <DockSwapIcon size={12} />,
+    run: () => onCompare(schemaName, table, database),
   });
 
   /** A folder of the tree with its rows, shown once it is opened. */
@@ -1308,6 +1316,7 @@ export function SchemaExplorer({
                                         newTableItem(sc.name, db),
                                         importItem(sc.name, null, db),
                                         diagramItem(sc.name, null, db),
+                                        compareItem(sc.name, null, db),
                                         refreshItem,
                                         null,
                                         ...structureItems({ kind: 'schema', schema: sc.name, name: sc.name }, db),
@@ -1791,6 +1800,7 @@ export function SchemaExplorer({
                   },
                   importItem(ctxMenu.schemaName, ctxMenu.table, ctxMenu.database),
                   diagramItem(ctxMenu.schemaName, ctxMenu.table.name, ctxMenu.database),
+                  compareItem(ctxMenu.schemaName, ctxMenu.table.name, ctxMenu.database),
                 ]
               : []),
             ...structureItems(

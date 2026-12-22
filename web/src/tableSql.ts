@@ -15,6 +15,8 @@ export interface TableDraft {
   schema: string;
   name: string;
   columns: ColumnDraft[];
+  /** The primary key's columns by original name, in its order; others go behind them. */
+  keyOrder?: string[];
 }
 
 const PLAIN = /^[a-z_][a-z0-9_]*$/;
@@ -42,6 +44,7 @@ export function draftOf(schema: string, table: TableInfo): TableDraft {
   return {
     schema,
     name: table.name,
+    keyOrder: table.primaryKey,
     columns: table.columns.map((c) => ({
       original: c.name,
       name: c.name,
@@ -79,7 +82,17 @@ function columnSql(c: ColumnDraft): string {
   ].join(' ');
 }
 
-const keyColumns = (draft: TableDraft) => draft.columns.filter((c) => c.primaryKey).map((c) => ident(c.name.trim()));
+/** The columns of the primary key, in its order. */
+function keyDrafts(draft: TableDraft): ColumnDraft[] {
+  const place = (c: ColumnDraft) => {
+    const at = draft.keyOrder?.indexOf(c.original ?? c.name) ?? -1;
+    return at < 0 ? Infinity : at;
+  };
+  const keys = draft.columns.filter((c) => c.primaryKey);
+  return keys.sort((a, b) => (place(a) === place(b) ? 0 : place(a) - place(b)));
+}
+
+const keyColumns = (draft: TableDraft) => keyDrafts(draft).map((c) => ident(c.name.trim()));
 
 export function createTableSql(draft: TableDraft): string {
   const keys = keyColumns(draft);
@@ -98,10 +111,10 @@ export function alterTableSql(table: TableInfo, draft: TableDraft): string {
 
   const kept = new Map(draft.columns.filter((c) => c.original).map((c) => [c.original!, c]));
   const oldKey = table.primaryKey;
-  const newKey = draft.columns.filter((c) => c.primaryKey);
-  // A renamed column stays in the key by itself; the key's own column order is kept.
+  const newKey = keyDrafts(draft);
+  // A renamed column stays in the key by itself.
   const keyChanged =
-    oldKey.length !== newKey.length || newKey.some((c) => !c.original || !oldKey.includes(c.original));
+    oldKey.length !== newKey.length || newKey.some((c, i) => c.original !== oldKey[i]);
   const constraint = table.keys?.find((k) => k.type === 'primary')?.name;
   if (keyChanged && constraint) alter(`drop constraint ${ident(constraint)}`);
 
