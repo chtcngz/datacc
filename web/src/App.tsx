@@ -44,6 +44,7 @@ import {
 import type {
   ConnectPayload,
   ConsoleTab,
+  DatabaseSchemaState,
   DataSourceConfig,
   EngineMode,
   QueryHistoryEntry,
@@ -103,6 +104,7 @@ function buildTableSelectSQL(
 
 function createTab(
   title: string,
+  database: string,
   sql = '',
   sourceTablePreview: { schema: string; table: string } | null = null,
   kind: 'console' | 'table' = sourceTablePreview ? 'table' : 'console',
@@ -113,6 +115,7 @@ function createTab(
     kind,
     viewMode,
     title,
+    database,
     sql,
     executedSql: '',
     sourceTablePreview,
@@ -158,6 +161,12 @@ export default function App() {
   const [schema, setSchema] = useState<SchemaResponse | null>(null);
   const [schemaLoading, setSchemaLoading] = useState(false);
   const [schemaError, setSchemaError] = useState<string | null>(null);
+  // Schemas of the server's other databases, by name, and the connection they were read on: an
+  // answer that comes after another server was connected is dropped.
+  const [otherSchemas, setOtherSchemas] = useState<Record<string, DatabaseSchemaState>>({});
+  const otherSchemasRef = useRef(otherSchemas);
+  otherSchemasRef.current = otherSchemas;
+  const connectionSeqRef = useRef(0);
   const [includeSystem, setIncludeSystem] = useState(false);
   const [showExplorer, setShowExplorer] = useState(true);
   const [explorerSide, setExplorerSide] = useState<'left' | 'right'>('left');
@@ -178,8 +187,10 @@ export default function App() {
   const dataSourcesRef = useRef(dataSources);
   dataSourcesRef.current = dataSources;
 
-  const [tabs, setTabs] = useState<ConsoleTab[]>(() => [createTab('console_1', '', null, 'console')]);
+  const [tabs, setTabs] = useState<ConsoleTab[]>(() => [createTab('console_1', '', '', null, 'console')]);
   const [activeTabId, setActiveTabId] = useState<string>(() => tabs[0].id);
+  const sessionDbRef = useRef('');
+  sessionDbRef.current = session?.database ?? '';
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
 
@@ -218,6 +229,57 @@ export default function App() {
     } finally {
       setSchemaLoading(false);
     }
+  }, []);
+
+  const loadDatabase = useCallback(async (database: string, withSystem: boolean) => {
+    const connection = connectionSeqRef.current;
+    const update = (patch: Partial<DatabaseSchemaState>) => {
+      if (connection !== connectionSeqRef.current) return;
+      setOtherSchemas((prev) => ({
+        ...prev,
+        [database]: { ...(prev[database] ?? { schema: null, loading: false, error: null }), ...patch },
+      }));
+    };
+    update({ loading: true, error: null });
+    try {
+      update({ schema: await fetchSchema(withSystem, database), loading: false });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setAuthError('Session token rejected. Please enter a valid token.');
+        setStage('auth');
+        return;
+      }
+      update({ loading: false, error: err instanceof Error ? err.message : 'Failed to load schema.' });
+    }
+  }, []);
+
+  /** Reads again the connected database and the others that are open. */
+  const reloadSchemas = useCallback(
+    (withSystem: boolean) => {
+      void loadSchema(withSystem);
+      for (const name of Object.keys(otherSchemasRef.current)) void loadDatabase(name, withSystem);
+    },
+    [loadSchema, loadDatabase],
+  );
+
+  /**
+   * After a connect. A tab stays in its database on the same server (one with a table's rows is
+   * pinned to it, so its edits cannot go to the new default); on another server it follows the
+   * connection.
+   */
+  const enterConnection = useCallback((prev: SessionResponse | null, next: SessionResponse) => {
+    connectionSeqRef.current += 1;
+    setOtherSchemas({});
+    const sameServer = prev !== null && prev.host === next.host && prev.port === next.port;
+    setTabs((tabsNow) =>
+      tabsNow.map((t) => {
+        if (!sameServer) return t.database ? { ...t, database: '' } : t;
+        return !t.database && (t.sourceTablePreview || t.result?.table)
+          ? { ...t, database: prev.database }
+          : t;
+      }),
+    );
+    setSession(next);
   }, []);
 
   const seedInitialDataSource = useCallback((sess: SessionResponse) => {
@@ -342,7 +404,7 @@ export default function App() {
   const handleConnect = async (payload: ConnectPayload) => {
     try {
       const sess = await connectSession(payload);
-      setSession(sess);
+      enterConnection(session, sess);
       applyDefaultTheme(sess.defaultTheme);
       const id = generateQueryId();
       setDataSources([
@@ -395,7 +457,7 @@ export default function App() {
 
   const handleToggleSystem = (next: boolean) => {
     setIncludeSystem(next);
-    void loadSchema(next);
+    reloadSchemas(next);
   };
 
   const handleToggleTheme = () => {
@@ -412,6 +474,8 @@ export default function App() {
         pageOverride?: number;
         keepNotice?: string | null;
         sourcePreview?: { schema: string; table: string } | null;
+        /** For a tab opened just now, which tabsRef does not hold yet. */
+        database?: string;
       },
     ) => {
       const trimmed = sqlText.trim();
@@ -420,6 +484,7 @@ export default function App() {
       const queryId = generateQueryId();
       const startedAt = Date.now();
       const currentTab = tabsRef.current.find((t) => t.id === tabId);
+      const database = options?.database ?? currentTab?.database ?? '';
       const effectiveLimit = options?.limitOverride ?? currentTab?.limit ?? 500;
       const effectivePage = options?.pageOverride ?? currentTab?.page ?? 0;
       const keepSourcePreview =
@@ -447,7 +512,7 @@ export default function App() {
       );
 
       try {
-        const res = await executeQuery(trimmed, queryId, effectiveLimit);
+        const res = await executeQuery(trimmed, queryId, effectiveLimit, database);
         setTabs((prev) =>
           prev.map((tab) => {
             if (tab.id !== tabId || tab.activeQueryId !== queryId) return tab;
@@ -618,7 +683,7 @@ export default function App() {
     const countSQL = `SELECT count(*) FROM ${quoteIdent(s)}.${quoteIdent(t)}${w ? ` WHERE ${w}` : ''};`;
     setTabs((prev) => prev.map((x) => (x.id === tabId ? { ...x, countingRows: true } : x)));
     try {
-      const res = await executeQuery(countSQL, generateQueryId(), 1);
+      const res = await executeQuery(countSQL, generateQueryId(), 1, tab.database);
       const raw = res.rows[0]?.[0];
       const total = typeof raw === 'number' ? raw : Number(raw);
       const validTotal = Number.isFinite(total) ? total : null;
@@ -650,12 +715,12 @@ export default function App() {
     [handleCountRows, handleChangePage],
   );
 
-  const loadDDLIntoTab = useCallback(async (tabId: string, schemaName: string, tableName: string) => {
+  const loadDDLIntoTab = useCallback(async (tabId: string, schemaName: string, tableName: string, database: string) => {
     setTabs((prev) =>
       prev.map((x) => (x.id === tabId ? { ...x, ddlLoading: true, ddlError: null } : x)),
     );
     try {
-      const res = await fetchTableDDL(schemaName, tableName);
+      const res = await fetchTableDDL(schemaName, tableName, database);
       setTabs((prev) =>
         prev.map((x) => (x.id === tabId ? { ...x, ddlLoading: false, ddlData: res, ddlError: null } : x)),
       );
@@ -679,7 +744,7 @@ export default function App() {
     (tabId: string) => {
       const tab = tabsRef.current.find((t) => t.id === tabId);
       if (!tab?.sourceTablePreview) return;
-      void loadDDLIntoTab(tabId, tab.sourceTablePreview.schema, tab.sourceTablePreview.table);
+      void loadDDLIntoTab(tabId, tab.sourceTablePreview.schema, tab.sourceTablePreview.table, tab.database);
     },
     [loadDDLIntoTab],
   );
@@ -690,7 +755,7 @@ export default function App() {
       if (!tab?.sourceTablePreview) return;
       setTabs((prev) => prev.map((x) => (x.id === tabId ? { ...x, viewMode: mode } : x)));
       if (mode === 'ddl' && !tab.ddlData && !tab.ddlLoading) {
-        void loadDDLIntoTab(tabId, tab.sourceTablePreview.schema, tab.sourceTablePreview.table);
+        void loadDDLIntoTab(tabId, tab.sourceTablePreview.schema, tab.sourceTablePreview.table, tab.database);
       } else if (mode === 'data' && !tab.result && !tab.running) {
         handleRefreshTable(tabId);
       }
@@ -699,10 +764,11 @@ export default function App() {
   );
 
   const handleViewDDL = useCallback(
-    (schemaName: string, tableName: string) => {
+    (schemaName: string, tableName: string, database: string) => {
       const existing = tabsRef.current.find(
         (t) =>
           t.kind === 'table' &&
+          (t.database || sessionDbRef.current) === database &&
           t.sourceTablePreview?.schema === schemaName &&
           t.sourceTablePreview?.table === tableName,
       );
@@ -710,16 +776,16 @@ export default function App() {
         setActiveTabId(existing.id);
         setTabs((prev) => prev.map((x) => (x.id === existing.id ? { ...x, viewMode: 'ddl' } : x)));
         if (!existing.ddlData && !existing.ddlLoading) {
-          void loadDDLIntoTab(existing.id, schemaName, tableName);
+          void loadDDLIntoTab(existing.id, schemaName, tableName, database);
         }
         return;
       }
       const sql = buildTableSelectSQL(schemaName, tableName, '', '', 500, 0);
       const src = { schema: schemaName, table: tableName };
-      const newTab = createTab(tableName, sql, src, 'table', 'ddl');
+      const newTab = createTab(tableName, database, sql, src, 'table', 'ddl');
       setTabs((prev) => [...prev, newTab]);
       setActiveTabId(newTab.id);
-      void loadDDLIntoTab(newTab.id, schemaName, tableName);
+      void loadDDLIntoTab(newTab.id, schemaName, tableName, database);
     },
     [loadDDLIntoTab],
   );
@@ -740,18 +806,42 @@ export default function App() {
     }
   }, []);
 
-  const handleAddTab = useCallback(() => {
+  // A new console runs in the database given, else in that of the tab in view.
+  const handleAddTab = useCallback((database?: string) => {
     consoleSeqRef.current += 1;
-    const newTab = createTab(`console_${consoleSeqRef.current}`, '', null, 'console');
+    const inView = tabsRef.current.find((t) => t.id === activeTabId)?.database ?? '';
+    const newTab = createTab(`console_${consoleSeqRef.current}`, database ?? inView, '', null, 'console');
     setTabs((prev) => [...prev, newTab]);
     setActiveTabId(newTab.id);
+  }, [activeTabId]);
+
+  // Its result is another database's: it goes, so nothing of it is applied to the new one.
+  const handleUpdateDatabase = useCallback((tabId: string, database: string) => {
+    setTabs((prev) =>
+      prev.map((t) =>
+        t.id === tabId
+          ? {
+              ...t,
+              database,
+              activeSchema: 'public',
+              result: null,
+              executedSql: '',
+              error: null,
+              mutateError: null,
+              applyNotice: null,
+              pendingChanges: emptyPendingChanges(),
+            }
+          : t,
+      ),
+    );
   }, []);
 
   const handleOpenTable = useCallback(
-    (schemaName: string, tableName: string) => {
+    (schemaName: string, tableName: string, database: string) => {
       const existing = tabsRef.current.find(
         (t) =>
           t.kind === 'table' &&
+          (t.database || sessionDbRef.current) === database &&
           t.sourceTablePreview?.schema === schemaName &&
           t.sourceTablePreview?.table === tableName,
       );
@@ -765,24 +855,26 @@ export default function App() {
       }
       const sql = buildTableSelectSQL(schemaName, tableName, '', '', 500, 0);
       const src = { schema: schemaName, table: tableName };
-      const newTab = createTab(tableName, sql, src, 'table', 'data');
+      const newTab = createTab(tableName, database, sql, src, 'table', 'data');
       setTabs((prev) => [...prev, newTab]);
       setActiveTabId(newTab.id);
-      void handleRunSQL(newTab.id, sql, { limitOverride: 500, sourcePreview: src });
+      void handleRunSQL(newTab.id, sql, { limitOverride: 500, sourcePreview: src, database });
     },
     [handleRunSQL, handleRefreshTable],
   );
 
   const handleOpenCustomSQL = useCallback(
-    (title: string, sql: string, autoRun: boolean) => {
-      const newTab = createTab(title, sql, null, 'console');
+    (title: string, sql: string, autoRun: boolean, database?: string) => {
+      const target =
+        database ?? tabsRef.current.find((t) => t.id === activeTabId)?.database ?? '';
+      const newTab = createTab(title, target, sql, null, 'console');
       setTabs((prev) => [...prev, newTab]);
       setActiveTabId(newTab.id);
       if (autoRun) {
-        void handleRunSQL(newTab.id, sql, { limitOverride: 500, sourcePreview: null });
+        void handleRunSQL(newTab.id, sql, { limitOverride: 500, sourcePreview: null, database: target });
       }
     },
-    [handleRunSQL],
+    [activeTabId, handleRunSQL],
   );
 
   const handleCloseTab = useCallback(
@@ -795,7 +887,7 @@ export default function App() {
         const remaining = prev.filter((t) => t.id !== tabId);
         if (remaining.length === 0) {
           consoleSeqRef.current += 1;
-          const fresh = createTab(`console_${consoleSeqRef.current}`, '', null, 'console');
+          const fresh = createTab(`console_${consoleSeqRef.current}`, closing?.database ?? '', '', null, 'console');
           setActiveTabId(fresh.id);
           return [fresh];
         }
@@ -985,7 +1077,7 @@ export default function App() {
       );
 
       try {
-        const res = await mutateData(payload);
+        const res = await mutateData({ ...payload, database: tab.database });
         const notice = `Applied: ${res.inserted} inserted, ${res.updated} updated, ${res.deleted} deleted (${res.durationMs} ms)`;
         setTabs((prev) =>
           prev.map((t) =>
@@ -1068,6 +1160,7 @@ export default function App() {
         format,
         limit: 100000,
         filename,
+        database: tab.database,
       });
       triggerBlobDownload(blob, serverFilename);
     } catch (err) {
@@ -1158,7 +1251,7 @@ export default function App() {
           database: ds.database,
           sslMode: ds.sslMode || 'prefer',
         });
-        setSession(sess);
+        enterConnection(session, sess);
         setActiveDataSourceId(ds.id);
         setDataSources((prev) =>
           prev.map((x) => (x.id === ds.id ? { ...x, serverVersion: sess.serverVersion } : x)),
@@ -1173,7 +1266,7 @@ export default function App() {
         setSchemaError(err instanceof Error ? err.message : 'Failed to switch data source.');
       }
     },
-    [includeSystem, loadSchema],
+    [enterConnection, includeSystem, loadSchema, session],
   );
 
   const handleRemoveDataSource = useCallback(
@@ -1202,7 +1295,7 @@ export default function App() {
           database: target.database,
           sslMode: target.sslMode || 'prefer',
         });
-        setSession(sess);
+        enterConnection(session, sess);
         setActiveDataSourceId(target.id);
         setDataSources(
           nextList.map((d) =>
@@ -1217,12 +1310,26 @@ export default function App() {
         setPropertiesModal({ open: false, initialSelectedId: null });
       }
     },
-    [includeSystem, loadSchema],
+    [enterConnection, includeSystem, loadSchema, session],
   );
+
+  // The tab in view decides the database shown in the bars, the console and its completion.
+  const tabInView = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
+  const connectedDb = session?.database || schema?.database || '';
+  const dbPart = tabInView?.database || connectedDb;
+  const dbInViewIsOther = dbPart !== connectedDb;
+  const schemaInView = dbInViewIsOther ? otherSchemas[dbPart]?.schema ?? null : schema;
+  const needsDatabase = stage === 'ide' && Boolean(connectedDb) && dbInViewIsOther && !otherSchemas[dbPart];
+  useEffect(() => {
+    if (needsDatabase) void loadDatabase(dbPart, includeSystem);
+  }, [needsDatabase, dbPart, includeSystem, loadDatabase]);
 
   const renderExplorer = () => (
     <SchemaExplorer
       schema={schema}
+      otherSchemas={otherSchemas}
+      currentDatabase={dbPart}
+      onLoadDatabase={(name) => void loadDatabase(name, includeSystem)}
       dataSources={dataSources}
       activeDataSourceId={activeDataSourceId}
       hasCopiedDataSource={Boolean(copiedDataSource)}
@@ -1233,7 +1340,7 @@ export default function App() {
       dockSide={explorerSide}
       onToggleDockSide={() => setExplorerSide((s) => (s === 'right' ? 'left' : 'right'))}
       onToggleSystem={handleToggleSystem}
-      onRefresh={() => void loadSchema(includeSystem)}
+      onRefresh={() => reloadSchemas(includeSystem)}
       onOpenTable={handleOpenTable}
       onOpenCustomSQL={handleOpenCustomSQL}
       onViewDDL={handleViewDDL}
@@ -1271,14 +1378,13 @@ export default function App() {
   const redisReady = Boolean(redisSession && (redisSession.autoConnected || redisSession.connected));
 
   const hostPart = session?.host ? `${session.user}@${session.host}:${session.port}` : 'PostgreSQL';
-  const dbPart = session?.database || schema?.database || '';
   const connectionLabel = session?.host ? `${dbPart || session.user}@${session.host}` : dbPart;
   const redisHostPart = redisSession?.host ? `${redisSession.host}:${redisSession.port}` : 'Redis';
-  const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
+  const activeTab = tabInView;
   const activeSchema =
     activeTab?.sourceTablePreview?.schema ||
     activeTab?.result?.table?.schema ||
-    schema?.schemas.find((s) => !s.isSystem)?.name ||
+    schemaInView?.schemas.find((s) => !s.isSystem)?.name ||
     '';
 
   return (
@@ -1323,7 +1429,7 @@ export default function App() {
               <button
                 type="button"
                 className="btn"
-                onClick={handleAddTab}
+                onClick={() => handleAddTab()}
                 title="Open a new SQL console tab"
               >
                 <PlusIcon size={12} />
@@ -1333,7 +1439,7 @@ export default function App() {
               <button
                 type="button"
                 className="btn btn-icon btn-ghost"
-                onClick={() => void loadSchema(includeSystem)}
+                onClick={() => reloadSchemas(includeSystem)}
                 title="Refresh database schema"
                 disabled={schemaLoading}
               >
@@ -1436,16 +1542,18 @@ export default function App() {
                   tabs={tabs}
                   activeTabId={activeTabId}
                   theme={theme}
-                  schema={schema}
+                  schema={schemaInView}
+                  databases={schema?.databases ?? []}
                   dbName={dbPart}
                   connectionLabel={connectionLabel}
                   exporting={exporting}
                   exportError={exportError}
                   onSelectTab={setActiveTabId}
-                  onAddTab={handleAddTab}
+                  onAddTab={() => handleAddTab()}
                   onCloseTab={handleCloseTab}
                   onUpdateSQL={handleUpdateSQL}
                   onUpdateLimit={handleUpdateLimit}
+                  onUpdateDatabase={handleUpdateDatabase}
                   onUpdateActiveSchema={handleUpdateActiveSchema}
                   onRunSQL={(tabId, sql) => void handleRunSQL(tabId, sql)}
                   onCancelTab={(tabId) => void handleCancelTab(tabId)}

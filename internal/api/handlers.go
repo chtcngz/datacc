@@ -36,9 +36,10 @@ type sessionResponse struct {
 }
 
 type queryRequest struct {
-	SQL     string `json:"sql"`
-	QueryID string `json:"queryId"`
-	Limit   int    `json:"limit"`
+	SQL      string `json:"sql"`
+	QueryID  string `json:"queryId"`
+	Limit    int    `json:"limit"`
+	Database string `json:"database"`
 }
 
 type cancelResponse struct {
@@ -119,7 +120,12 @@ func (s *Server) handleSchema(w http.ResponseWriter, r *http.Request) {
 	rawInclude := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("includeSystem")))
 	includeSystem := rawInclude == "true" || rawInclude == "1"
 
-	schema, err := s.db.GetSchema(r.Context(), includeSystem)
+	sess, err := s.db.InDatabase(r.Context(), r.URL.Query().Get("database"))
+	if err != nil {
+		s.writeDBError(w, err)
+		return
+	}
+	schema, err := sess.GetSchema(r.Context(), includeSystem)
 	if err != nil {
 		s.writeDBError(w, err)
 		return
@@ -137,7 +143,12 @@ func (s *Server) handleTableDDL(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	ddl, err := s.db.GetTableDDL(r.Context(), schemaName, tableName)
+	sess, err := s.db.InDatabase(r.Context(), r.URL.Query().Get("database"))
+	if err != nil {
+		s.writeDBError(w, err)
+		return
+	}
+	ddl, err := sess.GetTableDDL(r.Context(), schemaName, tableName)
 	if err != nil {
 		s.writeDBError(w, err)
 		return
@@ -164,7 +175,12 @@ func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := s.db.ExecuteQuery(r.Context(), req.QueryID, req.SQL, req.Limit)
+	sess, err := s.db.InDatabase(r.Context(), req.Database)
+	if err != nil {
+		s.writeDBError(w, err)
+		return
+	}
+	resp, err := sess.ExecuteQuery(r.Context(), req.QueryID, req.SQL, req.Limit)
 	if err != nil {
 		s.writeDBError(w, err)
 		return
@@ -197,7 +213,12 @@ func (s *Server) handleMutate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := s.db.MutateData(r.Context(), req)
+	sess, err := s.db.InDatabase(r.Context(), req.Database)
+	if err != nil {
+		s.writeDBError(w, err)
+		return
+	}
+	resp, err := sess.MutateData(r.Context(), req)
 	if err != nil {
 		s.writeDBError(w, err)
 		return
@@ -233,8 +254,13 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Format = format
 
+	sess, err := s.db.InDatabase(r.Context(), req.Database)
+	if err != nil {
+		s.writeDBError(w, err)
+		return
+	}
 	headersSent := false
-	err := s.db.ExportQuery(r.Context(), w, req, func(filename, contentType string) {
+	err = sess.ExportQuery(r.Context(), w, req, func(filename, contentType string) {
 		headersSent = true
 		w.Header().Set("Content-Type", contentType)
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))

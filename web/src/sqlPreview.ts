@@ -79,7 +79,7 @@ export function buildMutatePayload(
   rows: unknown[][],
   columns: QueryColumn[],
   pending: PendingChanges,
-): MutateRequest {
+): Omit<MutateRequest, 'database'> {
   const deletes = Object.keys(pending.deletes)
     .map(Number)
     .filter((idx) => pending.deletes[idx] && rows[idx] !== undefined)

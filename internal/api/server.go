@@ -5,7 +5,6 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
-	"io"
 	"io/fs"
 	"mime"
 	"net/http"
@@ -28,12 +27,9 @@ type DB interface {
 	SessionInfo() db.SessionInfo
 	Connect(ctx context.Context, params db.ConnectParams) (db.SessionInfo, error)
 	TestConnection(ctx context.Context, params db.ConnectParams) (db.TestConnectionResult, error)
-	GetSchema(ctx context.Context, includeSystem bool) (db.SchemaResponse, error)
-	GetTableDDL(ctx context.Context, schemaName, tableName string) (db.TableDDLResponse, error)
-	ExecuteQuery(ctx context.Context, queryID, sqlText string, limit int) (db.QueryResponse, error)
+	// InDatabase is the session of a database on the connected server ("": the connected one).
+	InDatabase(ctx context.Context, name string) (db.Session, error)
 	Cancel(ctx context.Context, queryID string) (bool, error)
-	MutateData(ctx context.Context, req db.MutateRequest) (db.MutateResponse, error)
-	ExportQuery(ctx context.Context, w io.Writer, req db.ExportRequest, setHeaders func(filename, contentType string)) error
 }
 
 // RedisDB defines the Redis operations used by the HTTP API handlers.

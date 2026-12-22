@@ -16,6 +16,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// mainIdleTime is how long an unused connection to the connected database is kept.
+const mainIdleTime = 5 * time.Minute
+
 var validSSLModes = map[string]bool{
 	"disable":     true,
 	"allow":       true,
@@ -32,6 +35,7 @@ type Manager struct {
 	params        ConnectParams
 	serverVersion string
 	autoConnected bool
+	siblings      map[string]*Manager // other databases of the server, by name (InDatabase)
 
 	connected atomic.Bool
 	typeCache *TypeCache
@@ -59,7 +63,7 @@ func NewManager(ctx context.Context, autoCfg ConnectParams) *Manager {
 	m.autoConnected = true
 	m.params = normalized
 
-	pool, err := m.newPool(ctx, normalized)
+	pool, err := m.newPool(ctx, normalized, mainIdleTime)
 	if err != nil {
 		log.Printf("db: failed to prepare initial pool for %s:%d/%s: %v", normalized.Host, normalized.Port, normalized.Database, err)
 		return m
@@ -102,7 +106,7 @@ func (m *Manager) TestConnection(ctx context.Context, params ConnectParams) (Tes
 	defer cancel()
 
 	start := time.Now()
-	tmpPool, err := m.newPool(testCtx, normalized)
+	tmpPool, err := m.newPool(testCtx, normalized, mainIdleTime)
 	if err != nil {
 		return TestConnectionResult{}, fmt.Errorf("create pool: %w", err)
 	}
@@ -132,7 +136,7 @@ func (m *Manager) Connect(ctx context.Context, params ConnectParams) (SessionInf
 	connectCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
-	newPool, err := m.newPool(connectCtx, normalized)
+	newPool, err := m.newPool(connectCtx, normalized, mainIdleTime)
 	if err != nil {
 		return SessionInfo{}, fmt.Errorf("create pool: %w", err)
 	}
@@ -152,8 +156,9 @@ func (m *Manager) Connect(ctx context.Context, params ConnectParams) (SessionInf
 	m.CancelAll()
 
 	m.mu.Lock()
-	oldPool := m.pool
+	oldPool, oldSiblings := m.pool, m.siblings
 	m.pool = newPool
+	m.siblings = nil
 	m.params = normalized
 	m.serverVersion = version
 	m.mu.Unlock()
@@ -166,6 +171,7 @@ func (m *Manager) Connect(ctx context.Context, params ConnectParams) (SessionInf
 	if oldPool != nil {
 		oldPool.Close()
 	}
+	closeSiblings(oldSiblings)
 
 	log.Printf("db: connected manually to PostgreSQL at %s:%d/%s", normalized.Host, normalized.Port, normalized.Database)
 	return m.SessionInfo(), nil
@@ -204,14 +210,15 @@ func (m *Manager) Close() {
 	m.CancelAll()
 
 	m.mu.Lock()
-	pool := m.pool
-	m.pool = nil
+	pool, siblings := m.pool, m.siblings
+	m.pool, m.siblings = nil, nil
 	m.mu.Unlock()
 
 	m.connected.Store(false)
 	if pool != nil {
 		pool.Close()
 	}
+	closeSiblings(siblings)
 }
 
 func (m *Manager) getPool() (*pgxpool.Pool, error) {
@@ -224,7 +231,7 @@ func (m *Manager) getPool() (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-func (m *Manager) newPool(ctx context.Context, p ConnectParams) (*pgxpool.Pool, error) {
+func (m *Manager) newPool(ctx context.Context, p ConnectParams, idleTime time.Duration) (*pgxpool.Pool, error) {
 	dsn := buildDSN(p)
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
@@ -232,7 +239,7 @@ func (m *Manager) newPool(ctx context.Context, p ConnectParams) (*pgxpool.Pool, 
 	}
 	cfg.MaxConns = 10
 	cfg.MinConns = 0
-	cfg.MaxConnIdleTime = 5 * time.Minute
+	cfg.MaxConnIdleTime = idleTime
 	cfg.ConnConfig.ConnectTimeout = 10 * time.Second
 	cfg.ConnConfig.OnNotice = func(c *pgconn.PgConn, n *pgconn.Notice) {
 		if c == nil || n == nil {
