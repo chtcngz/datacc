@@ -754,6 +754,17 @@ textarea {
 .tree-row-db {
   font-weight: 600;
 }
+.tree-row-db.current-db .tree-label {
+  color: var(--dg-match-blue);
+}
+.tree-row-db.unavailable-db {
+  opacity: 0.5;
+  cursor: default;
+}
+.tree-spinner {
+  margin-left: 6px;
+  flex-shrink: 0;
+}
 .tree-row-schema {
   font-weight: 500;
 }
@@ -790,6 +801,7 @@ textarea {
   border-color: var(--execute);
   color: var(--text-inverse);
 }
+.tree-row-db:hover .tree-hover-action,
 .tree-row-table:hover .tree-hover-action {
   display: inline-flex;
 }

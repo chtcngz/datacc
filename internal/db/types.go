@@ -68,10 +68,18 @@ type SessionInfo struct {
 
 // SchemaResponse matches GET /api/schema.
 type SchemaResponse struct {
-	Database       string       `json:"database"`
-	ServerVersion  string       `json:"serverVersion"`
-	TotalDatabases int          `json:"totalDatabases,omitempty"`
-	Schemas        []SchemaInfo `json:"schemas"`
+	Database       string         `json:"database"`
+	ServerVersion  string         `json:"serverVersion"`
+	TotalDatabases int            `json:"totalDatabases,omitempty"`
+	Databases      []DatabaseInfo `json:"databases"`
+	Schemas        []SchemaInfo   `json:"schemas"`
+}
+
+// DatabaseInfo is a database of the connected server.
+type DatabaseInfo struct {
+	Name string `json:"name"`
+	// Connectable is false where the database takes no connections or the user may not open one.
+	Connectable bool `json:"connectable"`
 }
 
 // SequenceInfo describes a PostgreSQL sequence in a schema.
@@ -187,11 +195,12 @@ type DeleteRow struct {
 
 // MutateRequest matches the POST /api/data/mutate request body.
 type MutateRequest struct {
-	Schema  string      `json:"schema"`
-	Table   string      `json:"table"`
-	Inserts []InsertRow `json:"inserts"`
-	Updates []UpdateRow `json:"updates"`
-	Deletes []DeleteRow `json:"deletes"`
+	Database string      `json:"database,omitempty"` // "": the connected database
+	Schema   string      `json:"schema"`
+	Table    string      `json:"table"`
+	Inserts  []InsertRow `json:"inserts"`
+	Updates  []UpdateRow `json:"updates"`
+	Deletes  []DeleteRow `json:"deletes"`
 }
 
 // MutateResponse matches the POST /api/data/mutate response body.
@@ -204,6 +213,7 @@ type MutateResponse struct {
 
 // ExportRequest matches the POST /api/export request body.
 type ExportRequest struct {
+	Database string `json:"database,omitempty"` // "": the connected database
 	SQL      string `json:"sql"`
 	Format   string `json:"format"`
 	Limit    int    `json:"limit"`

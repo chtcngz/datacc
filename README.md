@@ -174,6 +174,7 @@ On first load, `datacc` reads `?token=` into **in-memory JS state**, strips it f
 ## Features
 
 ### PostgreSQL
+- **All databases of the connection:** every database on the server is in the tree and opens on click; each table tab and console keeps its own database, and a console switches with the selector in its toolbar.
 - **Schema Explorer:** Database → Schema → Table/View/MatView/Foreign Table → Columns (color-coded type icons, `PK`/`NN` badges) & Indexes; search/filter; hover quick-open; right-click actions (`Open Data`, `SELECT columns`, `INSERT` / `UPDATE` / `DELETE` templates, `View DDL`, `Copy Quoted Name`).
 - **SQL Console:** Multi-tab CodeMirror 6 editor with PostgreSQL highlighting and schema-aware autocomplete, `Ctrl+Enter` / `Cmd+Enter` execution, active query cancellation (`POST /api/query/{queryId}/cancel`), safe `Format SQL`, **`Explain`** (`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` visual execution plan tree with timing bars & buffer stats), and in-memory **Query History**.
 - **Data Editor Grid & Value Editor:** Virtualized TanStack Table with resizable columns, sorting, quick filter, crosshair highlights, server-side pagination (`Prev`/`Next` with `LIMIT`/`OFFSET`), direct in-cell editing (`NULL`/`DEFAULT`/bool chips, top-right amber dirty triangle), right-docked **Value Editor** (`Format JSON`/`Minify`), atomic PK-based transactions (`DELETE` → `UPDATE` → `INSERT`, `409 ROW_CONFLICT` guard, DML preview modal).

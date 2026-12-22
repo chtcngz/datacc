@@ -14,8 +14,11 @@ func (m *Manager) GetSchema(ctx context.Context, includeSystem bool) (SchemaResp
 	}
 
 	var dbName, rawVersion string
-	var totalDatabases int
-	if err := pool.QueryRow(ctx, "SELECT current_database(), current_setting('server_version'), (SELECT count(*)::int FROM pg_catalog.pg_database WHERE NOT datistemplate)").Scan(&dbName, &rawVersion, &totalDatabases); err != nil {
+	if err := pool.QueryRow(ctx, "SELECT current_database(), current_setting('server_version')").Scan(&dbName, &rawVersion); err != nil {
+		return SchemaResponse{}, err
+	}
+	databases, err := listDatabases(ctx, pool)
+	if err != nil {
 		return SchemaResponse{}, err
 	}
 	version := rawVersion
@@ -365,7 +368,8 @@ func (m *Manager) GetSchema(ctx context.Context, includeSystem bool) (SchemaResp
 	return SchemaResponse{
 		Database:       dbName,
 		ServerVersion:  version,
-		TotalDatabases: totalDatabases,
+		TotalDatabases: len(databases),
+		Databases:      databases,
 		Schemas:        schemas,
 	}, nil
 }
