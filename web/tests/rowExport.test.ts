@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setCellsTo, setRowsDeleted } from '../src/pendingEdits.ts';
-import { buildMutatePayload, buildPreviewSQL } from '../src/sqlPreview.ts';
+import { buildPreviewSQL, changesByTable } from '../src/sqlPreview.ts';
 import { buildRowsText, type ExportRow } from '../src/rowExport.ts';
 import { emptyPendingChanges } from '../src/sqlPreview.ts';
 import type { QueryResponse } from '../src/types.ts';
 
-const col = (name: string, dataType: string) => ({ name, dataType, typeOid: 0, editable: true });
+const col = (name: string, dataType: string) => ({ name, dataType, typeOid: 0, editable: true, source: { table: 0, column: name } });
 const result = {
   columns: [col('id', 'int4'), col('name', 'text'), col('meta', 'json')],
   table: { schema: 'public', name: 'users', primaryKey: ['id'], columns: [], editable: true },
@@ -95,9 +95,8 @@ test('DEFAULT is sent as a column name and written as DEFAULT', () => {
     undefined,
   );
   assert.deepEqual(next.inserts[0].values, {});
-  const table = result.table!;
-  assert.deepEqual(buildMutatePayload(table, result.rows, result.columns, next).updates, [
+  assert.deepEqual(changesByTable(result, next)[0].updates, [
     { pk: { id: 1 }, changes: {}, defaults: ['name'] },
   ]);
-  assert.match(buildPreviewSQL(table, result.rows, result.columns, next), /SET "name" = DEFAULT WHERE "id" = 1;/);
+  assert.match(buildPreviewSQL(result, next), /SET "name" = DEFAULT WHERE "id" = 1;/);
 });

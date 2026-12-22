@@ -536,6 +536,15 @@ export function TransposeIcon({ size = 13, ...props }: IconProps) {
   );
 }
 
+export function RecordIcon({ size = 13, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <rect x="2.5" y="2" width="11" height="12" rx="1" />
+      <path d="M6.5 2v12M2.5 6h11M2.5 10h11" />
+    </svg>
+  );
+}
+
 export function DuplicateIcon({ size = 12, ...props }: IconProps) {
   return (
     <svg {...baseProps(size, props)}>

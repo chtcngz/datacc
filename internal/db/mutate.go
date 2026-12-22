@@ -36,10 +36,11 @@ func newBadRequest(format string, args ...any) error {
 // MutateData executes deletes, updates, and inserts atomically inside a single PostgreSQL transaction.
 // Execution order is strictly: deletes -> updates -> inserts.
 func (m *Manager) MutateData(ctx context.Context, req MutateRequest) (resp MutateResponse, err error) {
-	schema := strings.TrimSpace(req.Schema)
-	table := strings.TrimSpace(req.Table)
-	if schema == "" || table == "" {
-		return MutateResponse{}, newBadRequest("schema and table are required")
+	changes := append([]MutateRequest{req}, req.Also...)
+	for _, c := range changes {
+		if strings.TrimSpace(c.Schema) == "" || strings.TrimSpace(c.Table) == "" {
+			return MutateResponse{}, newBadRequest("schema and table are required")
+		}
 	}
 
 	start := time.Now()
@@ -55,10 +56,31 @@ func (m *Manager) MutateData(ctx context.Context, req MutateRequest) (resp Mutat
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	for _, c := range changes {
+		done, err := mutateTable(ctx, tx, c)
+		if err != nil {
+			return MutateResponse{}, err
+		}
+		resp.Deleted += done.Deleted
+		resp.Updated += done.Updated
+		resp.Inserted += done.Inserted
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return MutateResponse{}, err
+	}
+	resp.DurationMs = math.Round(float64(time.Since(start).Microseconds())/10.0) / 100.0
+	return resp, nil
+}
+
+// mutateTable makes the changes of one table.
+func mutateTable(ctx context.Context, tx editTx, req MutateRequest) (MutateResponse, error) {
+	schema := strings.TrimSpace(req.Schema)
+	table := strings.TrimSpace(req.Table)
+
 	// 1. Validate target relation exists and is a base/partitioned table.
 	var tableOID uint32
 	var relKindStr string
-	err = tx.QueryRow(ctx, `
+	err := tx.QueryRow(ctx, `
 		SELECT c.oid, c.relkind::text
 		FROM pg_catalog.pg_class c
 		JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
@@ -283,17 +305,7 @@ func (m *Manager) MutateData(ctx context.Context, req MutateRequest) (resp Mutat
 		inserted++
 	}
 
-	if err := tx.Commit(ctx); err != nil {
-		return MutateResponse{}, err
-	}
-
-	durationMs := math.Round(float64(time.Since(start).Microseconds())/10.0) / 100.0
-	return MutateResponse{
-		Inserted:   inserted,
-		Updated:    updated,
-		Deleted:    deleted,
-		DurationMs: durationMs,
-	}, nil
+	return MutateResponse{Inserted: inserted, Updated: updated, Deleted: deleted}, nil
 }
 
 func buildPKWhere(pk map[string]any, pkCols []string, colMap map[string]mutateColMeta, startIdx int) (string, []any, error) {

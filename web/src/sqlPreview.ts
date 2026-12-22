@@ -1,10 +1,13 @@
 import { quoteIdent } from './api.ts';
+import { columnsIn, sourceTables } from './resultSource.ts';
 import type {
-  MutateRequest,
   PendingChanges,
   QueryColumn,
   QueryResponse,
+  ResultSet,
   ResultTableMeta,
+  TableChanges,
+  UpdateRow,
 } from './types';
 
 export function emptyPendingChanges(): PendingChanges {
@@ -51,70 +54,66 @@ export function valuesEqual(original: unknown, next: unknown): boolean {
   return false;
 }
 
-/**
- * Extracts original primary key values for a given rowIndex strictly from result.rows
- * (never from edited pending changes).
- */
-export function extractOriginalPK(
-  table: ResultTableMeta,
-  columns: QueryColumn[],
-  row: unknown[],
-): Record<string, unknown> {
+/** The original primary key of a row, never the edited one. `columns` have their names in the table. */
+function extractOriginalPK(table: ResultTableMeta, columns: QueryColumn[], row: unknown[]): Record<string, unknown> {
   const pk: Record<string, unknown> = {};
-  for (const pkCol of table.primaryKey) {
-    const colIdx = columns.findIndex((c) => c.editable && c.name === pkCol);
-    if (colIdx >= 0) {
-      pk[pkCol] = row[colIdx];
-    }
+  for (const name of table.primaryKey) {
+    const at = columns.findIndex((c) => c.name === name);
+    if (at >= 0) pk[name] = row[at];
   }
   return pk;
 }
 
-/**
- * Builds the MutateRequest payload from tab pendingChanges.
- * Execution order on backend is strictly deletes -> updates -> inserts.
- */
-export function buildMutatePayload(
-  table: ResultTableMeta,
-  rows: unknown[][],
-  columns: QueryColumn[],
-  pending: PendingChanges,
-): Omit<MutateRequest, 'database'> {
+/** Splits the changes of a row into those of its table's columns, under their names in the table. */
+function splitChanges(changes: Record<string, unknown>, result: ResultSet, own: QueryColumn[]) {
+  const set: Record<string, unknown> = {};
+  const defaults: string[] = [];
+  result.columns.forEach((c, i) => {
+    if (!own[i].name || !(c.name in changes)) return;
+    if (changes[c.name] === undefined) defaults.push(own[i].name);
+    else set[own[i].name] = changes[c.name];
+  });
+  return { set, defaults };
+}
+
+/** The pending changes of one of the result's tables. */
+function tableChanges(result: ResultSet, table: ResultTableMeta, at: number, pending: PendingChanges): TableChanges {
+  const own = columnsIn(result.columns, at);
   const deletes = Object.keys(pending.deletes)
     .map(Number)
-    .filter((idx) => pending.deletes[idx] && rows[idx] !== undefined)
+    .filter((idx) => pending.deletes[idx] && result.rows[idx] !== undefined)
     .sort((a, b) => a - b)
-    .map((idx) => ({
-      pk: extractOriginalPK(table, columns, rows[idx]),
-    }));
+    .map((idx) => ({ pk: extractOriginalPK(table, own, result.rows[idx]) }));
 
-  const updates = Object.keys(pending.updates)
+  // A join repeats a row of one table; all edits of it make one update.
+  const byKey = new Map<string, UpdateRow & { defaults: string[] }>();
+  const edited = Object.keys(pending.updates)
     .map(Number)
-    .filter((idx) => !pending.deletes[idx] && rows[idx] !== undefined)
-    .sort((a, b) => a - b)
-    .map((idx) => ({ idx, changes: pending.updates[idx] }))
-    .filter((entry) => entry.changes && Object.keys(entry.changes).length > 0)
-    .map((entry) => {
-      const names = Object.keys(entry.changes);
-      const defaults = names.filter((n) => entry.changes[n] === undefined);
-      return {
-        pk: extractOriginalPK(table, columns, rows[entry.idx]),
-        changes: Object.fromEntries(names.filter((n) => entry.changes[n] !== undefined).map((n) => [n, entry.changes[n]])),
-        ...(defaults.length > 0 ? { defaults } : {}),
-      };
-    });
+    .filter((idx) => !pending.deletes[idx] && result.rows[idx] !== undefined)
+    .sort((a, b) => a - b);
+  for (const idx of edited) {
+    const { set, defaults } = splitChanges(pending.updates[idx] ?? {}, result, own);
+    if (Object.keys(set).length + defaults.length === 0) continue;
+    const pk = extractOriginalPK(table, own, result.rows[idx]);
+    const update = byKey.get(JSON.stringify(pk)) ?? { pk, changes: {}, defaults: [] };
+    // The last edit of a column wins, whichever kind it is.
+    update.defaults = [...new Set([...update.defaults.filter((n) => !(n in set)), ...defaults])];
+    update.changes = { ...update.changes, ...set };
+    for (const n of defaults) delete update.changes[n];
+    byKey.set(JSON.stringify(pk), update);
+  }
+  const updates = [...byKey.values()].map(({ defaults, ...u }) => (defaults.length > 0 ? { ...u, defaults } : u));
 
-  const inserts = pending.inserts.map((row) => ({
-    values: { ...row.values },
-  }));
+  const inserts = pending.inserts.map((row) => ({ values: splitChanges(row.values, result, own).set }));
+  return { schema: table.schema, table: table.name, inserts, updates, deletes };
+}
 
-  return {
-    schema: table.schema,
-    table: table.name,
-    inserts,
-    updates,
-    deletes,
-  };
+/** The pending changes by table: one for a table, for a join those that have any. */
+export function changesByTable(result: ResultSet, pending: PendingChanges): TableChanges[] {
+  if (result.table) return [tableChanges(result, result.table, 0, pending)];
+  return sourceTables(result)
+    .map((t, i) => tableChanges(result, t, i, { ...emptyPendingChanges(), updates: pending.updates }))
+    .filter((c) => c.updates.length > 0);
 }
 
 function isPGArrayType(pgType?: string): boolean {
@@ -272,20 +271,19 @@ export function buildMultiRowInsertSQL(result: QueryResponse): string {
 }
 
 /** Builds a human-readable BEGIN ... COMMIT SQL preview matching mutateData execution order. */
-export function buildPreviewSQL(
-  table: ResultTableMeta,
-  rows: unknown[][],
-  columns: QueryColumn[],
-  pending: PendingChanges,
-): string {
-  const payload = buildMutatePayload(table, rows, columns, pending);
-  const qualified = `${quoteIdent(table.schema)}.${quoteIdent(table.name)}`;
-  const colTypeMap = new Map<string, string>();
-  for (const c of table.columns) {
-    colTypeMap.set(c.name, c.type);
-  }
-
+export function buildPreviewSQL(result: ResultSet, pending: PendingChanges): string {
   const lines: string[] = ['BEGIN;'];
+  for (const change of changesByTable(result, pending)) {
+    const table = sourceTables(result).find((t) => t.schema === change.schema && t.name === change.table);
+    lines.push(...changeStatements(change, new Map(table?.columns.map((c) => [c.name, c.type]))));
+  }
+  lines.push('COMMIT;');
+  return lines.join('\n');
+}
+
+function changeStatements(payload: TableChanges, colTypeMap: Map<string, string>): string[] {
+  const qualified = `${quoteIdent(payload.schema)}.${quoteIdent(payload.table)}`;
+  const lines: string[] = [];
 
   for (const del of payload.deletes) {
     const where = Object.entries(del.pk)
@@ -316,8 +314,7 @@ export function buildPreviewSQL(
     }
   }
 
-  lines.push('COMMIT;');
-  return lines.join('\n');
+  return lines;
 }
 
 function escapeCSVField(value: string): string {
@@ -339,7 +336,7 @@ function cellToCSVString(value: unknown): string {
 }
 
 export function buildCSVFromGrid(result: QueryResponse): string {
-  const header = result.columns.map((c) => escapeCSVField(c.name)).join(',');
+  const header = result.columns.map((c) => escapeCSVField(c.label ?? c.name)).join(',');
   const lines = [header];
   for (const row of result.rows) {
     const fields = result.columns.map((_, i) => escapeCSVField(cellToCSVString(row[i])));
@@ -349,7 +346,7 @@ export function buildCSVFromGrid(result: QueryResponse): string {
 }
 
 export function buildDelimitedFromGrid(result: QueryResponse, delim: string): string {
-  const lines = [result.columns.map((c) => c.name).join(delim)];
+  const lines = [result.columns.map((c) => c.label ?? c.name).join(delim)];
   for (const row of result.rows) {
     lines.push(row.map((v) => cellToCSVString(v).replace(/\r?\n|\t/g, ' ')).join(delim));
   }
@@ -362,7 +359,7 @@ export function buildMarkdownFromGrid(result: QueryResponse): string {
       ? 'NULL'
       : cellToCSVString(v).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
   const lines = [
-    `| ${result.columns.map((c) => c.name).join(' | ')} |`,
+    `| ${result.columns.map((c) => c.label ?? c.name).join(' | ')} |`,
     `| ${result.columns.map(() => '---').join(' | ')} |`,
   ];
   for (const row of result.rows) {

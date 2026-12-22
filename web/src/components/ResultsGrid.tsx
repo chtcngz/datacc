@@ -42,6 +42,7 @@ import {
 } from '../gridSelection';
 import { addCondition, conditionsFor, relatedRows, type RelatedRows } from '../cellCondition';
 import { aggregate } from '../aggregates';
+import { columnMetaOf, columnsIn, editableCells, sourceTables, tableOf } from '../resultSource';
 import { arrangeColumns, moveColumn } from '../gridColumns';
 import { nextOrderBy, nextSort, parseOrderBy, type SortKey } from '../sortClause';
 import { isDateTimeType, readableDate, typedCharacter } from '../cellText';
@@ -53,7 +54,9 @@ import type {
   PendingChanges,
   PendingInsertRow,
   QueryResponse,
+  ResultTableMeta,
   TableColumnMeta,
+  TableRelation,
 } from '../types';
 import {
   CheckIcon,
@@ -76,6 +79,7 @@ import {
   OrderByIcon,
   PlusIcon,
   PrevPageIcon,
+  RecordIcon,
   RefreshIcon,
   SearchIcon,
   SidebarRightIcon,
@@ -456,6 +460,9 @@ function hitFromElement(el: Element | null, order: GridOrder): GridHit | null {
 
 const GRID_ROW_HEIGHT = 26;
 const ROWNUM_WIDTH = 50;
+/** The transposed view: the column of names, and each record. */
+const NAME_WIDTH = 200;
+const RECORD_WIDTH = 180;
 
 const PAGE_SIZE_OPTIONS = [100, 250, 500, 1000, 5000];
 
@@ -551,7 +558,9 @@ export function ResultsGrid({
   const [dropAt, setDropAt] = useState<{ colIndex: number; after: boolean } | null>(null);
   const [headMenu, setHeadMenu] = useState<{ x: number; y: number; colIndex: number } | null>(null);
   const [showColMenu, setShowColMenu] = useState(false);
-  const [transpose, setTranspose] = useState(false);
+  /** 'record' is the transposed view of the active row alone. */
+  const [view, setView] = useState<'grid' | 'transpose' | 'record'>('grid');
+  const transposed = view !== 'grid';
   const [exportFormat, setExportFormat] = useState<'csv' | 'json' | 'sql' | 'tsv' | 'md'>('csv');
   const [whereDraft, setWhereDraft] = useState(whereClause);
   const [orderDraft, setOrderDraft] = useState(orderByClause);
@@ -720,29 +729,38 @@ export function ResultsGrid({
     setShowPageMoreMenu(false);
   }, [result?.queryId]);
 
+  /** By result column name. */
   const colMetaMap = useMemo(() => {
     const map = new Map<string, TableColumnMeta>();
-    if (result?.table) {
-      for (const col of result.table.columns) {
-        map.set(col.name, col);
-      }
-    }
-    return map;
-  }, [result?.table]);
-
-  /** The columns that point to another table, with its name; keys not wholly in the result are left out. */
-  const foreignCols = useMemo(() => {
-    const names = new Set(result?.columns.map((c) => c.name));
-    const map = new Map<string, string>();
-    for (const key of result?.table?.foreignKeys ?? []) {
-      if (!key.columns.every((c) => names.has(c))) continue;
-      for (const c of key.columns) if (!map.has(c)) map.set(c, key.table);
+    for (const col of result?.columns ?? []) {
+      const meta = result && columnMetaOf(result, col);
+      if (meta) map.set(col.name, meta);
     }
     return map;
   }, [result]);
 
+  /** The columns that point to another table, with its name; keys not wholly in the result are left out. */
+  const foreignCols = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!result) return map;
+    sourceTables(result).forEach((t, i) => {
+      const own = columnsIn(result.columns, i).map((c) => c.name);
+      for (const key of t.foreignKeys) {
+        if (!key.columns.every((c) => own.includes(c))) continue;
+        for (const c of key.columns) {
+          const name = result.columns[own.indexOf(c)].name;
+          if (!map.has(name)) map.set(name, key.table);
+        }
+      }
+    });
+    return map;
+  }, [result]);
+
   const pendingCounts = useMemo(() => countPendingChanges(pendingChanges), [pendingChanges]);
+  /** Rows can be added and deleted. In a join only the cells can be changed. */
   const isEditableTable = Boolean(result?.table?.editable);
+  const canEdit = result ? sourceTables(result).some((t) => t.editable) : false;
+  const isEditableCell = useMemo(() => (result ? editableCells(result) : () => false), [result]);
   const explainPlan = useMemo(() => detectExplainPlan(result), [result]);
 
   const activeColFilterCount = useMemo(
@@ -786,7 +804,7 @@ export function ResultsGrid({
             title={`${col.name} (${col.dataType}, oid ${col.typeOid})${meta?.isPrimaryKey ? ' · PK' : ''}${foreignCols.has(col.name) ? ` · FK to ${foreignCols.get(col.name)}` : ''}${col.editable ? ' · editable' : ''}\nClick: select · Arrow: sort · Drag: move`}
           >
             {renderColumnTypeIcon(col.dataType, Boolean(meta?.isPrimaryKey), foreignCols.has(col.name))}
-            <span className="col-name">{col.name || '?column?'}</span>
+            <span className="col-name">{(col.label ?? col.name) || '?column?'}</span>
             <button
               type="button"
               className={`col-filter-btn${isColFiltered ? ' active' : ''}`}
@@ -908,6 +926,25 @@ export function ResultsGrid({
     }),
     [pendingChanges.inserts, tableRows, visibleColumnsMeta],
   );
+  const boxWidth = scrollRef.current?.clientWidth ?? 800;
+  const recordWidth = view === 'record' ? Math.max(RECORD_WIDTH, boxWidth - NAME_WIDTH - 2) : RECORD_WIDTH;
+  const recordVirtualizer = useVirtualizer({
+    horizontal: true,
+    count: view === 'transpose' ? order.rows.length : 0,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => RECORD_WIDTH,
+    scrollMargin: NAME_WIDTH,
+    overscan: 4,
+  });
+  const recordItems = recordVirtualizer.getVirtualItems();
+  const recordRow = selection.lead && order.rows.includes(selection.lead.row) ? selection.lead.row : order.rows[0];
+  const shownRecords =
+    view === 'record' ? (recordRow === undefined ? [] : [recordRow]) : recordItems.map((v) => order.rows[v.index]);
+  const recordPadLeft = view === 'transpose' ? (recordItems[0]?.index ?? 0) * RECORD_WIDTH : 0;
+  const recordPadRight =
+    view === 'transpose' && recordItems.length > 0
+      ? (order.rows.length - 1 - recordItems[recordItems.length - 1].index) * RECORD_WIDTH
+      : 0;
   const orderRef = useRef(order);
   orderRef.current = order;
   const summary = useMemo(() => summarizeSelection(selection, order), [selection, order]);
@@ -937,6 +974,18 @@ export function ResultsGrid({
     const box = scrollRef.current;
     if (!box || !sel.lead) return;
     const headHeight = box.querySelector('thead')?.offsetHeight ?? 0;
+    if (transposed) {
+      const lineTop = order.cols.indexOf(sel.lead.col) * GRID_ROW_HEIGHT;
+      const lineEnd = lineTop + GRID_ROW_HEIGHT + headHeight;
+      if (lineTop < box.scrollTop) box.scrollTop = lineTop;
+      else if (lineEnd > box.scrollTop + box.clientHeight) box.scrollTop = lineEnd - box.clientHeight;
+      if (view === 'record') return;
+      const start = order.rows.indexOf(sel.lead.row) * RECORD_WIDTH;
+      const end = start + RECORD_WIDTH + NAME_WIDTH;
+      if (start < box.scrollLeft) box.scrollLeft = start;
+      else if (end > box.scrollLeft + box.clientWidth) box.scrollLeft = end - box.clientWidth;
+      return;
+    }
     // Row offsets are counted below the sticky header, which covers the top of the box.
     const top = order.rows.indexOf(sel.lead.row) * GRID_ROW_HEIGHT;
     const bottom = top + GRID_ROW_HEIGHT + headHeight;
@@ -964,12 +1013,12 @@ export function ResultsGrid({
       if (!box) return;
       const rect = box.getBoundingClientRect();
       const top = rect.top + (box.querySelector('thead')?.offsetHeight ?? 0) + 2;
-      const left = rect.left + ROWNUM_WIDTH + 2;
+      const left = rect.left + (transposed ? NAME_WIDTH : ROWNUM_WIDTH) + 2;
       const right = rect.left + box.clientWidth - 2;
       const bottom = rect.top + box.clientHeight - 2;
       if (y < top) box.scrollTop -= GRID_ROW_HEIGHT;
       else if (y > bottom) box.scrollTop += GRID_ROW_HEIGHT;
-      if (start.kind === 'cell') {
+      if (start.kind === 'cell' || transposed) {
         if (x < left) box.scrollLeft -= 30;
         else if (x > right) box.scrollLeft += 30;
       }
@@ -1052,12 +1101,12 @@ export function ResultsGrid({
         hasValue: true,
         isDirty,
         isDeleted,
-        editable: isEditableTable && col.editable && !isDeleted,
+        editable: !isDeleted && isEditableCell(target.rowIndex, target.colIndex),
         nullable: meta?.nullable ?? true,
         hasDefault: false,
       };
     },
-    [result, colMetaMap, pendingChanges, isEditableTable],
+    [result, colMetaMap, pendingChanges, isEditableTable, isEditableCell],
   );
 
   const selectedInfo = useMemo(
@@ -1094,7 +1143,7 @@ export function ResultsGrid({
 
   const openEditorForCell = useCallback(
     (target: SelectedCellTarget, typed?: string) => {
-      if (!result || !isEditableTable) return;
+      if (!result || !canEdit) return;
       const info = getCellMetaAndValue(target);
       if (!info || !info.editable) return;
 
@@ -1139,7 +1188,7 @@ export function ResultsGrid({
         validationError: null,
       });
     },
-    [result, isEditableTable, getCellMetaAndValue],
+    [result, canEdit, getCellMetaAndValue],
   );
 
   // Dynamically flip/align floating in-cell pills so they never clip under sticky thead, sticky rownum, or container edges.
@@ -1198,23 +1247,13 @@ export function ResultsGrid({
     let at = order.cols.indexOf(ed.colIndex) + dir;
     while (at >= 0 && at < order.cols.length) {
       const nextCol = order.cols[at];
-      if (result.columns[nextCol].editable) {
-        const nextTarget: SelectedCellTarget =
-          ed.kind === 'existing' && ed.rowIndex !== undefined
-            ? {
-                kind: 'existing',
-                rowIndex: ed.rowIndex,
-                colIndex: nextCol,
-                colName: result.columns[nextCol].name,
-                dataType: result.columns[nextCol].dataType,
-              }
-            : {
-                kind: 'insert',
-                tempId: ed.tempId!,
-                colIndex: nextCol,
-                colName: result.columns[nextCol].name,
-                dataType: result.columns[nextCol].dataType,
-              };
+      const nextTarget: SelectedCellTarget = {
+        ...(ed.kind === 'insert' ? { kind: 'insert', tempId: ed.tempId! } : { kind: 'existing', rowIndex: ed.rowIndex! }),
+        colIndex: nextCol,
+        colName: result.columns[nextCol].name,
+        dataType: result.columns[nextCol].dataType,
+      };
+      if (getCellMetaAndValue(nextTarget)?.editable) {
         window.requestAnimationFrame(() => openEditorForCell(nextTarget));
         return;
       }
@@ -1338,12 +1377,22 @@ export function ResultsGrid({
     return items;
   };
 
+  /** The rows that a cell's row is tied to by keys of the table its column comes from. */
+  const relatedRowsOf = (target: SelectedCellTarget, relations: (t: ResultTableMeta) => TableRelation[]): RelatedRows[] => {
+    const col = result?.columns[target.colIndex];
+    const from = result && col && tableOf(result, col);
+    const row = from ? getRowDataForTarget(target)?.effectiveRow : undefined;
+    if (!result || !col?.source || !from || !row) return [];
+    const own = columnsIn(result.columns, col.source.table);
+    return relations(from)
+      .map((r) => relatedRows(r, own, row))
+      .filter((r): r is RelatedRows => r !== null);
+  };
+
   /** The rows that the foreign keys on a cell's column point to. */
   const foreignRowsOf = (target: SelectedCellTarget): RelatedRows[] => {
-    const keys = result?.table?.foreignKeys.filter((k) => k.columns.includes(target.colName)) ?? [];
-    const row = keys.length > 0 ? getRowDataForTarget(target)?.effectiveRow : undefined;
-    if (!result || !row) return [];
-    return keys.map((k) => relatedRows(k, result.columns, row)).filter((r): r is RelatedRows => r !== null);
+    const column = result?.columns[target.colIndex]?.source?.column;
+    return relatedRowsOf(target, (t) => t.foreignKeys.filter((k) => column !== undefined && k.columns.includes(column)));
   };
 
   const handleGridContextMenu = (e: React.MouseEvent) => {
@@ -1474,7 +1523,7 @@ export function ResultsGrid({
   /** The selected cells that can be NULL, or with 'default' set to DEFAULT. */
   const settableSelection = (to: 'null' | 'default'): CellEdits => {
     const edits: CellEdits = { existing: [], inserts: [] };
-    if (!result || !isEditableTable) return edits;
+    if (!result || !canEdit) return edits;
     const cols = summary.cols.filter((c) => {
       const col = result.columns[c];
       const meta = colMetaMap.get(col.name);
@@ -1486,7 +1535,7 @@ export function ResultsGrid({
         if (!isCellSelected(selection, key, colIndex)) continue;
         if (ref.kind === 'insert') {
           edits.inserts.push({ tempId: ref.tempId, colName: result.columns[colIndex].name });
-        } else if (!pendingChanges.deletes[ref.rowIndex]) {
+        } else if (!pendingChanges.deletes[ref.rowIndex] && isEditableCell(ref.rowIndex, colIndex)) {
           edits.existing.push({ rowIndex: ref.rowIndex, colIndex });
         }
       }
@@ -1542,6 +1591,17 @@ export function ResultsGrid({
     if (copies.length === 0) return;
     onDuplicateRows(copies);
     flashCopyToast(`Duplicated ${rowsLabel(copies.length)} (staged NEW)`);
+  };
+
+  const toggleRecord = () => {
+    if (view === 'record') {
+      setView('grid');
+      return;
+    }
+    if (!selection.lead && order.rows.length > 0 && order.cols.length > 0) {
+      setSelection(selectCell({ row: order.rows[0], col: order.cols[0] }));
+    }
+    setView('record');
   };
 
   // Full Grid keyboard navigation + DataGrip shortcuts (Ctrl+D, Delete/Ctrl+Y, Alt+Insert, Ctrl+Enter, Ctrl+Shift+C, Ctrl+F, Ctrl+B)
@@ -1605,13 +1665,19 @@ export function ResultsGrid({
       return;
     }
 
-    if (mod && key === 'enter' && isEditableTable && pendingCounts.total > 0 && !applying) {
+    if (mod && e.shiftKey && key === 'enter') {
+      e.preventDefault();
+      toggleRecord();
+      return;
+    }
+
+    if (mod && key === 'enter' && canEdit && pendingCounts.total > 0 && !applying) {
       e.preventDefault();
       onApplyChanges();
       return;
     }
 
-    if (mod && key === 'a' && !transpose) {
+    if (mod && key === 'a') {
       e.preventDefault();
       setSelection(selectAll(selection, order));
       return;
@@ -1639,7 +1705,7 @@ export function ResultsGrid({
 
     if (!selectedCell) return;
 
-    if (e.key === 'Tab' && !mod && !e.altKey && !transpose) {
+    if (e.key === 'Tab' && !mod && !e.altKey) {
       const next = tabSelection(selection, order, e.shiftKey ? -1 : 1);
       if (next) {
         e.preventDefault();
@@ -1692,7 +1758,8 @@ export function ResultsGrid({
     const move = moves[e.key];
     if (move) {
       e.preventDefault();
-      const next = moveSelection(selection, order, move[0], move[1], e.shiftKey);
+      const [down, across] = transposed ? [move[1], move[0]] : move;
+      const next = moveSelection(selection, order, down, across, e.shiftKey);
       setSelection(next);
       scrollLeadIntoView(next);
       return;
@@ -1705,9 +1772,299 @@ export function ResultsGrid({
     }
   };
 
+  /** The editor inside a cell: a row of choices for booleans, a text input for the rest. */
+  const cellEditor = (editing: InCellEditState) =>
+      editing.isBool ? (
+        <div
+          className="in-cell-bool-picker in-cell-bool"
+          tabIndex={-1}
+          ref={(el) => {
+            positionFloatingOverlay(el, false);
+            if (el && document.activeElement !== el && !el.contains(document.activeElement)) {
+              el.focus();
+            }
+          }}
+          onBlur={(e) => {
+            if (
+              !skipBlurCommitRef.current &&
+              !e.currentTarget.contains(e.relatedTarget as Node | null)
+            ) {
+              setEditing(null);
+            }
+          }}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              skipBlurCommitRef.current = true;
+              setEditing(null);
+              rootRef.current?.focus();
+            } else if (e.key.toLowerCase() === 't' || e.key === '1') {
+              e.preventDefault();
+              commitSpecialForEdit(true, editing);
+            } else if (e.key.toLowerCase() === 'f' || e.key === '0') {
+              e.preventDefault();
+              commitSpecialForEdit(false, editing);
+            } else if (
+              editing.nullable &&
+              (e.key.toLowerCase() === 'n' || e.key === 'Backspace' || e.key === 'Delete')
+            ) {
+              e.preventDefault();
+              commitSpecialForEdit(null, editing);
+            } else if (editing.hasDefault && e.key.toLowerCase() === 'd') {
+              e.preventDefault();
+              commitSpecialForEdit(undefined, editing);
+            } else if (e.key === 'Tab') {
+              e.preventDefault();
+              skipBlurCommitRef.current = true;
+              setEditing(null);
+              moveToAdjacentEditableCol(editing, e.shiftKey ? -1 : 1);
+            }
+          }}
+        >
+          <button
+            type="button"
+            className={`in-cell-chip${editing.hasCurrentValue && (editing.currentValue === true || editing.currentValue === 'true') ? ' active' : ''}`}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => commitSpecialForEdit(true, editing)}
+          >
+            true
+          </button>
+          <button
+            type="button"
+            className={`in-cell-chip${editing.hasCurrentValue && (editing.currentValue === false || editing.currentValue === 'false') ? ' active' : ''}`}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => commitSpecialForEdit(false, editing)}
+          >
+            false
+          </button>
+          {editing.nullable && (
+            <button
+              type="button"
+              className={`in-cell-chip muted${editing.hasCurrentValue && editing.currentValue === null ? ' active' : ''}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => commitSpecialForEdit(null, editing)}
+            >
+              NULL
+            </button>
+          )}
+          {editing.hasDefault && (
+            <button
+              type="button"
+              className={`in-cell-chip accent${!editing.hasCurrentValue ? ' active' : ''}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => commitSpecialForEdit(undefined, editing)}
+            >
+              DEF
+            </button>
+          )}
+        </div>
+      ) : (
+        <>
+          <input
+            type="text"
+            className="in-cell-input"
+            value={editing.draftText}
+            autoFocus
+            onFocus={(e) => {
+              const end = e.currentTarget.value.length;
+              e.currentTarget.setSelectionRange(end, end);
+            }}
+            onChange={(e) =>
+              setEditing({
+                ...editing,
+                touched: true,
+                draftText: e.target.value,
+                validationError: null,
+              })
+            }
+            onBlur={() => {
+              if (!skipBlurCommitRef.current) {
+                if (!editing.touched && editing.initialUnsetOrNull) {
+                  setEditing(null);
+                } else {
+                  commitInCellDraft(editing);
+                }
+              }
+            }}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                skipBlurCommitRef.current = true;
+                setEditing(null);
+                rootRef.current?.focus();
+              } else if (e.key === 'Enter') {
+                e.preventDefault();
+                commitInCellDraft(editing);
+              } else if (e.key === 'Tab') {
+                e.preventDefault();
+                moveEditWithTab(editing, e.shiftKey ? -1 : 1);
+              }
+            }}
+          />
+          {(editing.nullable || editing.hasDefault || editing.validationError) && (
+            <div
+              className="in-cell-actions"
+              ref={(el) => positionFloatingOverlay(el, true)}
+            >
+              {editing.nullable && (
+                <button
+                  type="button"
+                  className="in-cell-chip muted"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => commitSpecialForEdit(null, editing)}
+                >
+                  NULL
+                </button>
+              )}
+              {editing.hasDefault && (
+                <button
+                  type="button"
+                  className="in-cell-chip accent"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => commitSpecialForEdit(undefined, editing)}
+                >
+                  DEFAULT
+                </button>
+              )}
+              {editing.validationError && (
+                <span className="in-cell-err">{editing.validationError}</span>
+              )}
+            </div>
+          )}
+        </>
+      );
+
+  /** One cell, drawn the same in the grid and in the transposed view. */
+  const gridCell = (rowKey: string, cIdx: number, width: number) => {
+    const target = targetAt(rowKey, cIdx);
+    const info = getCellMetaAndValue(target);
+    if (!target || !info) return null;
+    const { col, value, hasValue, isDirty } = info;
+    const isLead = selection.lead?.row === rowKey && selection.lead.col === cIdx;
+    const editingHere =
+      editing !== null && editing.colIndex === cIdx && editing.kind === target.kind &&
+      (target.kind === 'existing' ? editing.rowIndex === target.rowIndex : editing.tempId === target.tempId);
+    const left = transposed ? undefined : pinnedLeft.get(cIdx);
+    const classes = [
+      'grid-td',
+      isCellSelected(selection, rowKey, cIdx) && 'selected',
+      isLead && 'lead',
+      isDirty && 'cell-dirty',
+      editingHere && 'editing',
+      info.editable && 'editable-cell',
+      !transposed && isNumericDataType(col.dataType) && 'cell-align-right',
+      left !== undefined && 'pinned',
+    ];
+    const foreign = foreignCols.get(col.name);
+    return (
+      <td
+        key={`${rowKey}_${cIdx}`}
+        data-row={rowKey}
+        data-col={cIdx}
+        className={classes.filter(Boolean).join(' ')}
+        style={{ width, minWidth: width, maxWidth: width, left }}
+        title={
+          !hasValue
+            ? info.hasDefault
+              ? 'DEFAULT (double-click to override)'
+              : 'NULL (double-click to edit)'
+            : value === undefined
+              ? 'DEFAULT'
+              : value === null
+                ? 'SQL NULL'
+                : value === ''
+                  ? 'Empty string ""'
+                  : formatCellPlainText(value)
+        }
+        onDoubleClick={() => openEditorForCell(target)}
+      >
+        {editingHere ? (
+          cellEditor(editing)
+        ) : hasValue ? (
+          renderCellContent(value, col.dataType)
+        ) : info.hasDefault ? (
+          <span className="cell-default">DEFAULT</span>
+        ) : (
+          <span className="cell-null">NULL</span>
+        )}
+        {!editingHere && target.kind === 'existing' && value !== null && foreign && onOpenRelated && (
+          <button
+            type="button"
+            className="cell-fk-btn"
+            tabIndex={-1}
+            title={`Go to ${foreign} (F4)`}
+            aria-label={`Go to ${foreign}`}
+            onMouseDown={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+            onClick={() => {
+              const related = foreignRowsOf(target)[0];
+              if (related) onOpenRelated(related);
+            }}
+          >
+            <ChevronRightIcon size={11} />
+          </button>
+        )}
+      </td>
+    );
+  };
+
+  const rowLabel = (rowKey: string) => {
+    const ref = parseRowKey(rowKey);
+    return ref.kind === 'insert' ? <span className="new-row-badge">NEW</span> : ref.rowIndex + 1;
+  };
+
+  /** The header of the record view: which row it is, and the way to its neighbours. */
+  const recordNav = (rowKey: string) => {
+    const at = order.rows.indexOf(rowKey);
+    const step = (by: number) => (
+      <button
+        type="button"
+        className="btn btn-icon btn-ghost dg-tb-btn"
+        disabled={order.rows[at + by] === undefined}
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={() => {
+          setSelection(selectCell({ row: order.rows[at + by], col: selection.lead?.col ?? order.cols[0] ?? 0 }));
+          rootRef.current?.focus();
+        }}
+        title={by < 0 ? 'Previous row (Left)' : 'Next row (Right)'}
+        aria-label={by < 0 ? 'Previous row' : 'Next row'}
+      >
+        {by < 0 ? <PrevPageIcon size={12} /> : <NextPageIcon size={12} />}
+      </button>
+    );
+    return (
+      <span className="record-nav">
+        {step(-1)}
+        <span>
+          Row {rowLabel(rowKey)} · {at + 1} of {order.rows.length}
+        </span>
+        {step(1)}
+      </span>
+    );
+  };
+
+  const rowNumberCell = (rowKey: string) => (
+    <td
+      className={`grid-td grid-td-rownum${selection.cells.has(rowKey) ? ' active-row' : ''}${isRowSelected(selection, order, rowKey) ? ' row-selected' : ''}`}
+    >
+      {rowLabel(rowKey)}
+    </td>
+  );
+
+  /** Selects a whole column, from its header or from its name in the transposed view. */
+  const selectColumn = (e: React.MouseEvent, colIndex: number) => {
+    const hit: GridHit = { kind: 'column', row: order.rows[0] ?? '', col: colIndex };
+    setSelection(
+      e.shiftKey ? extendSelection(selection, order, hit) : startSelection(selection, order, hit, e.ctrlKey || e.metaKey),
+    );
+    rootRef.current?.focus();
+  };
+
   const previewSQL = useMemo(() => {
-    if (!showPreviewModal || !result?.table) return '';
-    return buildPreviewSQL(result.table, result.rows, result.columns, pendingChanges);
+    if (!showPreviewModal || !result) return '';
+    return buildPreviewSQL(result, pendingChanges);
   }, [showPreviewModal, result, pendingChanges]);
 
   if (running && !result && !error) {
@@ -1879,6 +2236,10 @@ export function ResultsGrid({
                 >
                   {selectedAllDeleted ? <UndoIcon size={12} /> : <MinusIcon size={13} />}
                 </button>
+              </>
+            )}
+            {canEdit && (
+              <>
                 <button
                   type="button"
                   className="btn btn-icon btn-ghost dg-tb-btn"
@@ -1906,6 +2267,10 @@ export function ResultsGrid({
                     <SubmitUpIcon size={12} />
                   )}
                 </button>
+              </>
+            )}
+            {isEditableTable && (
+              <>
                 {onDuplicateRows && (
                   <button
                     type="button"
@@ -1971,11 +2336,20 @@ export function ResultsGrid({
 
             <button
               type="button"
-              className={`btn btn-icon btn-ghost dg-tb-btn${transpose ? ' active-tb' : ''}`}
-              onClick={() => setTranspose((v) => !v)}
+              className={`btn btn-icon btn-ghost dg-tb-btn${view === 'transpose' ? ' active-tb' : ''}`}
+              onClick={() => setView((v) => (v === 'transpose' ? 'grid' : 'transpose'))}
               title="Transpose view (rows as columns)"
             >
               <TransposeIcon size={13} />
+            </button>
+
+            <button
+              type="button"
+              className={`btn btn-icon btn-ghost dg-tb-btn${view === 'record' ? ' active-tb' : ''}`}
+              onClick={toggleRecord}
+              title="Record view: one row, its columns below each other (Ctrl+Shift+Enter)"
+            >
+              <RecordIcon size={13} />
             </button>
 
             <button
@@ -2039,7 +2413,7 @@ export function ResultsGrid({
               </button>
               {showExportMenu && (
                 <div className="export-menu" role="menu">
-                  {summary.rows.length > 0 && !transpose && (
+                  {summary.rows.length > 0 && (
                     <>
                       {ROW_FORMATS.filter((f) => !f.existingOnly || selectedRefs.existing.length > 0).map((f) => (
                         <button
@@ -2327,29 +2701,57 @@ export function ResultsGrid({
       ) : (
         <div className="results-split">
           <div className="grid-container" ref={scrollRef}>
-            {transpose ? (
-              <table className="grid-table grid-transposed">
+            {transposed ? (
+              <table
+                className={`grid-table grid-transposed${view === 'record' ? ' grid-record' : ''}`}
+                onMouseDown={handleGridMouseDown}
+                onContextMenu={handleGridContextMenu}
+              >
                 <thead className="grid-thead">
                   <tr>
-                    <th className="grid-th">Column</th>
-                    {tableRows.slice(0, 60).map((row, idx) => (
-                      <th key={row.id} className="grid-th" style={{ minWidth: 140 }}>
-                        #{startRowNum + idx}
+                    <th
+                      className="grid-th grid-th-name"
+                      title="Select all (Ctrl+A)"
+                      onClick={() => {
+                        setSelection(selectAll(selection, order));
+                        rootRef.current?.focus();
+                      }}
+                    >
+                      Column
+                    </th>
+                    {recordPadLeft > 0 && <th style={{ width: recordPadLeft, minWidth: recordPadLeft, padding: 0 }} />}
+                    {shownRecords.map((rowKey) => (
+                      <th
+                        key={rowKey}
+                        data-row={rowKey}
+                        className={`grid-th grid-th-record${selection.cells.has(rowKey) ? ' active-col' : ''}`}
+                        style={{ width: recordWidth, minWidth: recordWidth, maxWidth: recordWidth }}
+                      >
+                        {view === 'record' ? recordNav(rowKey) : rowLabel(rowKey)}
                       </th>
                     ))}
+                    {recordPadRight > 0 && <th style={{ width: recordPadRight, minWidth: recordPadRight, padding: 0 }} />}
                   </tr>
                 </thead>
                 <tbody>
                   {visibleColumnsMeta.map(({ col, colIndex }) => (
-                    <tr key={col.name} className="grid-row">
-                      <td className="grid-td grid-td-rownum" style={{ width: 180, textAlign: 'left', paddingLeft: 10 }}>
-                        {col.name}
+                    <tr key={col.name} className="grid-row" style={{ height: GRID_ROW_HEIGHT }}>
+                      <td
+                        className={`grid-td grid-td-name${selectedCols.has(colIndex) ? ' active-row' : ''}`}
+                        title={`${col.label ?? col.name} (${col.dataType})`}
+                        onClick={(e) => selectColumn(e, colIndex)}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setHeadMenu({ x: e.clientX, y: e.clientY, colIndex });
+                        }}
+                      >
+                        {renderColumnTypeIcon(col.dataType, Boolean(colMetaMap.get(col.name)?.isPrimaryKey), foreignCols.has(col.name))}
+                        <span className="col-name">{col.label ?? col.name}</span>
                       </td>
-                      {tableRows.slice(0, 60).map((row) => (
-                        <td key={`${row.id}_${colIndex}`} className="grid-td">
-                          {renderCellContent(row.original[colIndex], col.dataType)}
-                        </td>
-                      ))}
+                      {recordPadLeft > 0 && <td style={{ padding: 0 }} />}
+                      {shownRecords.map((rowKey) => gridCell(rowKey, colIndex, recordWidth))}
+                      {recordPadRight > 0 && <td style={{ padding: 0 }} />}
                     </tr>
                   ))}
                 </tbody>
@@ -2389,18 +2791,7 @@ export function ResultsGrid({
                             maxWidth: header.getSize(),
                           }}
                           onClick={(e) => {
-                            if (!colMeta) return;
-                            const hit: GridHit = {
-                              kind: 'column',
-                              row: order.rows[0] ?? '',
-                              col: colMeta.colIndex,
-                            };
-                            setSelection(
-                              e.shiftKey
-                                ? extendSelection(selection, order, hit)
-                                : startSelection(selection, order, hit, e.ctrlKey || e.metaKey),
-                            );
-                            rootRef.current?.focus();
+                            if (colMeta) selectColumn(e, colMeta.colIndex);
                           }}
                           onContextMenu={(e) => {
                             if (!colMeta) return;
@@ -2484,233 +2875,17 @@ export function ResultsGrid({
                 ))}
               </thead>
               <tbody>
-                {/* Staged NEW insert rows aligned to exact header sizes */}
+                {/* New rows stay on top, whatever the sorting. */}
                 {pendingChanges.inserts.map((insRow: PendingInsertRow) => {
                   const rowKey = insertRowKey(insRow.tempId);
-                  const isActiveInsRow =
-                    selectedCell?.kind === 'insert' && selectedCell.tempId === insRow.tempId;
                   return (
                     <tr
                       key={insRow.tempId}
                       data-row={rowKey}
-                      className={`grid-row row-inserted${isActiveInsRow ? ' row-active' : ''}`}
+                      className={`grid-row row-inserted${selection.lead?.row === rowKey ? ' row-active' : ''}`}
                     >
-                      <td className={`grid-td grid-td-rownum${isActiveInsRow || selection.cells.has(rowKey) ? ' active-row' : ''}${isRowSelected(selection, order, rowKey) ? ' row-selected' : ''}`}>
-                        <span className="new-row-badge">NEW</span>
-                      </td>
-                      {flatHeaders.map((header, visIdx) => {
-                        const cIdx = visibleColumnsMeta[visIdx]?.colIndex ?? visIdx;
-                        const col = result.columns[cIdx];
-                        if (!col) return null;
-                        const meta = colMetaMap.get(col.name);
-                        const hasVal = Object.prototype.hasOwnProperty.call(insRow.values, col.name);
-                        const val = hasVal ? insRow.values[col.name] : undefined;
-                        const isLead = isActiveInsRow && selectedCell?.colIndex === cIdx;
-                        const isSelected = isCellSelected(selection, rowKey, cIdx);
-                        const isEditingHere =
-                          editing?.kind === 'insert' &&
-                          editing.tempId === insRow.tempId &&
-                          editing.colIndex === cIdx;
-                        const width = header.getSize();
-                        const numericAlign = isNumericDataType(col.dataType);
-
-                        return (
-                          <td
-                            key={`${insRow.tempId}_${cIdx}`}
-                            data-col={cIdx}
-                            className={`grid-td${isSelected ? ' selected' : ''}${isLead ? ' lead' : ''}${isEditingHere ? ' editing' : ''}${col.editable ? ' editable-cell' : ''}${numericAlign ? ' cell-align-right' : ''}${pinnedLeft.has(cIdx) ? ' pinned' : ''}`}
-                            style={{ width, minWidth: width, maxWidth: width, left: pinnedLeft.get(cIdx) }}
-                            title={
-                              !hasVal
-                                ? meta?.hasDefault
-                                  ? 'DEFAULT (double-click to override)'
-                                  : 'NULL (double-click to edit)'
-                                : formatCellPlainText(val)
-                            }
-                            onDoubleClick={() =>
-                              openEditorForCell({
-                                kind: 'insert',
-                                tempId: insRow.tempId,
-                                colIndex: cIdx,
-                                colName: col.name,
-                                dataType: col.dataType,
-                              })
-                            }
-                          >
-                            {isEditingHere ? (
-                              editing.isBool ? (
-                                <div
-                                  className="in-cell-bool-picker in-cell-bool"
-                                  tabIndex={-1}
-                                  ref={(el) => {
-                                    positionFloatingOverlay(el, false);
-                                    if (el && document.activeElement !== el && !el.contains(document.activeElement)) {
-                                      el.focus();
-                                    }
-                                  }}
-                                  onBlur={(e) => {
-                                    if (
-                                      !skipBlurCommitRef.current &&
-                                      !e.currentTarget.contains(e.relatedTarget as Node | null)
-                                    ) {
-                                      setEditing(null);
-                                    }
-                                  }}
-                                  onKeyDown={(e) => {
-                                    e.stopPropagation();
-                                    if (e.key === 'Escape') {
-                                      e.preventDefault();
-                                      skipBlurCommitRef.current = true;
-                                      setEditing(null);
-                                      rootRef.current?.focus();
-                                    } else if (e.key.toLowerCase() === 't' || e.key === '1') {
-                                      e.preventDefault();
-                                      commitSpecialForEdit(true, editing);
-                                    } else if (e.key.toLowerCase() === 'f' || e.key === '0') {
-                                      e.preventDefault();
-                                      commitSpecialForEdit(false, editing);
-                                    } else if (
-                                      editing.nullable &&
-                                      (e.key.toLowerCase() === 'n' || e.key === 'Backspace' || e.key === 'Delete')
-                                    ) {
-                                      e.preventDefault();
-                                      commitSpecialForEdit(null, editing);
-                                    } else if (editing.hasDefault && e.key.toLowerCase() === 'd') {
-                                      e.preventDefault();
-                                      commitSpecialForEdit(undefined, editing);
-                                    } else if (e.key === 'Tab') {
-                                      e.preventDefault();
-                                      skipBlurCommitRef.current = true;
-                                      setEditing(null);
-                                      moveToAdjacentEditableCol(editing, e.shiftKey ? -1 : 1);
-                                    }
-                                  }}
-                                >
-                                  <button
-                                    type="button"
-                                    className={`in-cell-chip${editing.hasCurrentValue && (editing.currentValue === true || editing.currentValue === 'true') ? ' active' : ''}`}
-                                    onMouseDown={(e) => e.preventDefault()}
-                                    onClick={() => commitSpecialForEdit(true, editing)}
-                                  >
-                                    true
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className={`in-cell-chip${editing.hasCurrentValue && (editing.currentValue === false || editing.currentValue === 'false') ? ' active' : ''}`}
-                                    onMouseDown={(e) => e.preventDefault()}
-                                    onClick={() => commitSpecialForEdit(false, editing)}
-                                  >
-                                    false
-                                  </button>
-                                  {editing.nullable && (
-                                    <button
-                                      type="button"
-                                      className={`in-cell-chip muted${editing.hasCurrentValue && editing.currentValue === null ? ' active' : ''}`}
-                                      onMouseDown={(e) => e.preventDefault()}
-                                      onClick={() => commitSpecialForEdit(null, editing)}
-                                    >
-                                      NULL
-                                    </button>
-                                  )}
-                                  {editing.hasDefault && (
-                                    <button
-                                      type="button"
-                                      className={`in-cell-chip accent${!editing.hasCurrentValue ? ' active' : ''}`}
-                                      onMouseDown={(e) => e.preventDefault()}
-                                      onClick={() => commitSpecialForEdit(undefined, editing)}
-                                    >
-                                      DEF
-                                    </button>
-                                  )}
-                                </div>
-                              ) : (
-                                <>
-                                  <input
-                                    type="text"
-                                    className="in-cell-input"
-                                    value={editing.draftText}
-                                    autoFocus
-                                    onFocus={(e) => {
-                                      const end = e.currentTarget.value.length;
-                                      e.currentTarget.setSelectionRange(end, end);
-                                    }}
-                                    onChange={(e) =>
-                                      setEditing({
-                                        ...editing,
-                                        touched: true,
-                                        draftText: e.target.value,
-                                        validationError: null,
-                                      })
-                                    }
-                                    onBlur={() => {
-                                      if (!skipBlurCommitRef.current) {
-                                        if (!editing.touched && editing.initialUnsetOrNull) {
-                                          setEditing(null);
-                                        } else {
-                                          commitInCellDraft(editing);
-                                        }
-                                      }
-                                    }}
-                                    onKeyDown={(e) => {
-                                      e.stopPropagation();
-                                      if (e.key === 'Escape') {
-                                        e.preventDefault();
-                                        skipBlurCommitRef.current = true;
-                                        setEditing(null);
-                                        rootRef.current?.focus();
-                                      } else if (e.key === 'Enter') {
-                                        e.preventDefault();
-                                        commitInCellDraft(editing);
-                                      } else if (e.key === 'Tab') {
-                                        e.preventDefault();
-                                        moveEditWithTab(editing, e.shiftKey ? -1 : 1);
-                                      }
-                                    }}
-                                  />
-                                  {(editing.nullable || editing.hasDefault || editing.validationError) && (
-                                    <div
-                                      className="in-cell-actions"
-                                      ref={(el) => positionFloatingOverlay(el, true)}
-                                    >
-                                      {editing.nullable && (
-                                        <button
-                                          type="button"
-                                          className="in-cell-chip muted"
-                                          onMouseDown={(e) => e.preventDefault()}
-                                          onClick={() => commitSpecialForEdit(null, editing)}
-                                        >
-                                          NULL
-                                        </button>
-                                      )}
-                                      {editing.hasDefault && (
-                                        <button
-                                          type="button"
-                                          className="in-cell-chip accent"
-                                          onMouseDown={(e) => e.preventDefault()}
-                                          onClick={() => commitSpecialForEdit(undefined, editing)}
-                                        >
-                                          DEFAULT
-                                        </button>
-                                      )}
-                                      {editing.validationError && (
-                                        <span className="in-cell-err">{editing.validationError}</span>
-                                      )}
-                                    </div>
-                                  )}
-                                </>
-                              )
-                            ) : !hasVal ? (
-                              meta?.hasDefault ? (
-                                <span className="cell-default">DEFAULT</span>
-                              ) : (
-                                <span className="cell-null">NULL</span>
-                              )
-                            ) : (
-                              renderCellContent(val, col.dataType)
-                            )}
-                          </td>
-                        );
-                      })}
+                      {rowNumberCell(rowKey)}
+                      {visibleColumnsMeta.map(({ colIndex }, i) => gridCell(rowKey, colIndex, flatHeaders[i]?.getSize() ?? 0))}
                     </tr>
                   );
                 })}
@@ -2726,234 +2901,16 @@ export function ResultsGrid({
 
                 {virtualRows.map((vRow) => {
                   const row = tableRows[vRow.index];
-                  const origRowIdx = row.index; // CRITICAL: ALWAYS original result.rows index!
-                  const isDeleted = Boolean(pendingChanges.deletes[origRowIdx]);
-                  const rowUpdates = pendingChanges.updates[origRowIdx];
-                  const rowKey = existingRowKey(origRowIdx);
-                  const isActiveRow =
-                    selectedCell?.kind === 'existing' && selectedCell.rowIndex === origRowIdx;
-
+                  const rowKey = existingRowKey(row.index);
                   return (
                     <tr
                       key={row.id}
                       data-row={rowKey}
-                      className={`grid-row${isActiveRow ? ' row-active' : ''}${isDeleted ? ' row-deleted' : ''}`}
+                      className={`grid-row${selection.lead?.row === rowKey ? ' row-active' : ''}${pendingChanges.deletes[row.index] ? ' row-deleted' : ''}`}
                       style={{ height: vRow.size }}
                     >
-                      <td className={`grid-td grid-td-rownum${isActiveRow || selection.cells.has(rowKey) ? ' active-row' : ''}${isRowSelected(selection, order, rowKey) ? ' row-selected' : ''}`}>
-                        {origRowIdx + 1}
-                      </td>
-                      {row.getVisibleCells().map((cell, visIdx) => {
-                        const cIdx = visibleColumnsMeta[visIdx]?.colIndex ?? visIdx;
-                        const colMeta = result.columns[cIdx];
-                        if (!colMeta) return null;
-                        const isDirty =
-                          !isDeleted &&
-                          rowUpdates !== undefined &&
-                          Object.prototype.hasOwnProperty.call(rowUpdates, colMeta.name);
-                        const val = isDirty ? rowUpdates[colMeta.name] : cell.getValue();
-                        const isLead = isActiveRow && selectedCell?.colIndex === cIdx;
-                        const isSelected = isCellSelected(selection, rowKey, cIdx);
-                        const isEditingHere =
-                          editing?.kind === 'existing' &&
-                          editing.rowIndex === origRowIdx &&
-                          editing.colIndex === cIdx;
-                        const numericAlign = isNumericDataType(colMeta.dataType);
-                        const width = cell.column.getSize();
-
-                        return (
-                          <td
-                            key={cell.id}
-                            data-col={cIdx}
-                            className={`grid-td${isSelected ? ' selected' : ''}${isLead ? ' lead' : ''}${isDirty ? ' cell-dirty' : ''}${isEditingHere ? ' editing' : ''}${colMeta.editable && isEditableTable && !isDeleted ? ' editable-cell' : ''}${numericAlign ? ' cell-align-right' : ''}${pinnedLeft.has(cIdx) ? ' pinned' : ''}`}
-                            style={{ width, minWidth: width, maxWidth: width, left: pinnedLeft.get(cIdx) }}
-                            title={
-                              val === null
-                                ? 'SQL NULL'
-                                : val === ''
-                                  ? 'Empty string ""'
-                                  : formatCellPlainText(val)
-                            }
-                            onDoubleClick={() =>
-                              openEditorForCell({
-                                kind: 'existing',
-                                rowIndex: origRowIdx,
-                                colIndex: cIdx,
-                                colName: colMeta.name,
-                                dataType: colMeta.dataType,
-                              })
-                            }
-                          >
-                            {isEditingHere ? (
-                              editing.isBool ? (
-                                <div
-                                  className="in-cell-bool-picker in-cell-bool"
-                                  tabIndex={-1}
-                                  ref={(el) => {
-                                    positionFloatingOverlay(el, false);
-                                    if (el && document.activeElement !== el && !el.contains(document.activeElement)) {
-                                      el.focus();
-                                    }
-                                  }}
-                                  onBlur={(e) => {
-                                    if (
-                                      !skipBlurCommitRef.current &&
-                                      !e.currentTarget.contains(e.relatedTarget as Node | null)
-                                    ) {
-                                      setEditing(null);
-                                    }
-                                  }}
-                                  onKeyDown={(e) => {
-                                    e.stopPropagation();
-                                    if (e.key === 'Escape') {
-                                      e.preventDefault();
-                                      skipBlurCommitRef.current = true;
-                                      setEditing(null);
-                                      rootRef.current?.focus();
-                                    } else if (e.key.toLowerCase() === 't' || e.key === '1') {
-                                      e.preventDefault();
-                                      commitSpecialForEdit(true, editing);
-                                    } else if (e.key.toLowerCase() === 'f' || e.key === '0') {
-                                      e.preventDefault();
-                                      commitSpecialForEdit(false, editing);
-                                    } else if (
-                                      editing.nullable &&
-                                      (e.key.toLowerCase() === 'n' || e.key === 'Backspace' || e.key === 'Delete')
-                                    ) {
-                                      e.preventDefault();
-                                      commitSpecialForEdit(null, editing);
-                                    } else if (e.key === 'Tab') {
-                                      e.preventDefault();
-                                      skipBlurCommitRef.current = true;
-                                      setEditing(null);
-                                      moveToAdjacentEditableCol(editing, e.shiftKey ? -1 : 1);
-                                    }
-                                  }}
-                                >
-                                  <button
-                                    type="button"
-                                    className={`in-cell-chip${editing.currentValue === true || editing.currentValue === 'true' ? ' active' : ''}`}
-                                    onMouseDown={(e) => e.preventDefault()}
-                                    onClick={() => commitSpecialForEdit(true, editing)}
-                                  >
-                                    true
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className={`in-cell-chip${editing.currentValue === false || editing.currentValue === 'false' ? ' active' : ''}`}
-                                    onMouseDown={(e) => e.preventDefault()}
-                                    onClick={() => commitSpecialForEdit(false, editing)}
-                                  >
-                                    false
-                                  </button>
-                                  {editing.nullable && (
-                                    <button
-                                      type="button"
-                                      className={`in-cell-chip muted${editing.currentValue === null ? ' active' : ''}`}
-                                      onMouseDown={(e) => e.preventDefault()}
-                                      onClick={() => commitSpecialForEdit(null, editing)}
-                                    >
-                                      NULL
-                                    </button>
-                                  )}
-                                </div>
-                              ) : (
-                                <>
-                                  <input
-                                    type="text"
-                                    className="in-cell-input"
-                                    value={editing.draftText}
-                                    autoFocus
-                                    onFocus={(e) => {
-                                      const end = e.currentTarget.value.length;
-                                      e.currentTarget.setSelectionRange(end, end);
-                                    }}
-                                    onChange={(e) =>
-                                      setEditing({
-                                        ...editing,
-                                        touched: true,
-                                        draftText: e.target.value,
-                                        validationError: null,
-                                      })
-                                    }
-                                    onBlur={() => {
-                                      if (!skipBlurCommitRef.current) {
-                                        if (!editing.touched && editing.initialUnsetOrNull) {
-                                          setEditing(null);
-                                        } else {
-                                          commitInCellDraft(editing);
-                                        }
-                                      }
-                                    }}
-                                    onKeyDown={(e) => {
-                                      e.stopPropagation();
-                                      if (e.key === 'Escape') {
-                                        e.preventDefault();
-                                        skipBlurCommitRef.current = true;
-                                        setEditing(null);
-                                        rootRef.current?.focus();
-                                      } else if (e.key === 'Enter') {
-                                        e.preventDefault();
-                                        commitInCellDraft(editing);
-                                      } else if (e.key === 'Tab') {
-                                        e.preventDefault();
-                                        moveEditWithTab(editing, e.shiftKey ? -1 : 1);
-                                      }
-                                    }}
-                                  />
-                                  {(editing.nullable || editing.validationError) && (
-                                    <div
-                                      className="in-cell-actions"
-                                      ref={(el) => positionFloatingOverlay(el, true)}
-                                    >
-                                      {editing.nullable && (
-                                        <button
-                                          type="button"
-                                          className="in-cell-chip muted"
-                                          onMouseDown={(e) => e.preventDefault()}
-                                          onClick={() => commitSpecialForEdit(null, editing)}
-                                        >
-                                          NULL
-                                        </button>
-                                      )}
-                                      {editing.validationError && (
-                                        <span className="in-cell-err">
-                                          {editing.validationError}
-                                        </span>
-                                      )}
-                                    </div>
-                                  )}
-                                </>
-                              )
-                            ) : (
-                              renderCellContent(val, colMeta.dataType)
-                            )}
-                            {!isEditingHere && val !== null && foreignCols.has(colMeta.name) && onOpenRelated && (
-                              <button
-                                type="button"
-                                className="cell-fk-btn"
-                                tabIndex={-1}
-                                title={`Go to ${foreignCols.get(colMeta.name)} (F4)`}
-                                aria-label={`Go to ${foreignCols.get(colMeta.name)}`}
-                                onMouseDown={(e) => e.stopPropagation()}
-                                onDoubleClick={(e) => e.stopPropagation()}
-                                onClick={() => {
-                                  const related = foreignRowsOf({
-                                    kind: 'existing',
-                                    rowIndex: origRowIdx,
-                                    colIndex: cIdx,
-                                    colName: colMeta.name,
-                                    dataType: colMeta.dataType,
-                                  })[0];
-                                  if (related) onOpenRelated(related);
-                                }}
-                              >
-                                <ChevronRightIcon size={11} />
-                              </button>
-                            )}
-                          </td>
-                        );
-                      })}
+                      {rowNumberCell(rowKey)}
+                      {visibleColumnsMeta.map(({ colIndex }, i) => gridCell(rowKey, colIndex, flatHeaders[i]?.getSize() ?? 0))}
                     </tr>
                   );
                 })}
@@ -2987,7 +2944,7 @@ export function ResultsGrid({
             )}
 
             {/* Floating DataGrip bottom paging pill (Screenshot 4) */}
-            {canPaginate && onChangePage && !transpose && (
+            {canPaginate && onChangePage && (
               <div className="grid-paging-pill" role="navigation" aria-label="Pagination">
                 <button
                   type="button"
@@ -3321,13 +3278,13 @@ export function ResultsGrid({
               {result.notices.length} {result.notices.length === 1 ? 'notice' : 'notices'}
             </button>
           )}
-          {summary.cellCount > 1 && !transpose && (
+          {summary.cellCount > 1 && (
             <span className="status-mono">
               Selected: {summary.rows.length} {summary.rows.length === 1 ? 'row' : 'rows'} ·{' '}
               {summary.cellCount} cells
             </span>
           )}
-          {totals && !transpose && (
+          {totals && (
             <span className="status-mono dg-aggregates" title="Of the selected values that are not NULL">
               {totals.numbers && (
                 <>
@@ -3412,12 +3369,7 @@ export function ResultsGrid({
               )
             : [];
         const foreign = multi || !onOpenRelated ? [] : foreignRowsOf(target);
-        const rowNow = nRows === 1 && onOpenRelated ? getRowDataForTarget(target)?.effectiveRow : undefined;
-        const referencing = rowNow
-          ? (result.table?.referencedBy ?? [])
-              .map((r) => relatedRows(r, result.columns, rowNow))
-              .filter((r): r is RelatedRows => r !== null)
-          : [];
+        const referencing = nRows === 1 && onOpenRelated ? relatedRowsOf(target, (t) => t.referencedBy) : [];
         const nulls = info?.editable || multi ? settableSelection('null') : { existing: [], inserts: [] };
         const defaults = info?.editable || multi ? settableSelection('default') : { existing: [], inserts: [] };
         const defaultCount = defaults.existing.length + defaults.inserts.length;
@@ -3583,7 +3535,7 @@ export function ResultsGrid({
               <SidebarRightIcon size={12} />
               <span>Open in Value Editor</span>
             </button>
-            {isEditableTable && (
+            {canEdit && (
               <>
                 <div className="context-menu-divider" />
                 {nullCount > 0 && (
@@ -3612,6 +3564,10 @@ export function ResultsGrid({
                     <span>Set DEFAULT{defaultCount > 1 ? ` (${defaultCount} cells)` : ' (Ctrl+Alt+D)'}</span>
                   </button>
                 )}
+              </>
+            )}
+            {isEditableTable && (
+              <>
                 {onDuplicateRows && (
                   <button
                     type="button"

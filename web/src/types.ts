@@ -178,6 +178,10 @@ export interface QueryColumn {
   dataType: string;
   typeOid: number;
   editable: boolean;
+  /** The table column behind it; `table` is an index in the result's tables. */
+  source?: { table: number; column: string };
+  /** The name the server gave it, where `name` was changed to be unique. */
+  label?: string;
 }
 
 export interface TableColumnMeta {
@@ -213,6 +217,8 @@ export interface TableRelation {
 export interface ResultSet {
   columns: QueryColumn[];
   table: ResultTableMeta | null;
+  /** The tables of a join, where `table` is null. */
+  tables?: ResultTableMeta[];
   rows: unknown[][];
   rowCount: number;
   truncated: boolean;
@@ -257,7 +263,11 @@ export interface MutateRequest extends ConsoleRef {
   inserts: InsertRow[];
   updates: UpdateRow[];
   deletes: DeleteRow[];
+  /** Changes of other tables, made in the same transaction. */
+  also?: TableChanges[];
 }
+
+export type TableChanges = Pick<MutateRequest, 'schema' | 'table' | 'inserts' | 'updates' | 'deletes'>;
 
 export interface MutateResponse {
   inserted: number;

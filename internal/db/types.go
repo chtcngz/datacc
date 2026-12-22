@@ -167,6 +167,14 @@ type QueryColumn struct {
 	DataType string `json:"dataType"`
 	TypeOID  uint32 `json:"typeOid"`
 	Editable bool   `json:"editable"`
+	// Source is the table column the values come from; nil for an expression.
+	Source *ColumnSource `json:"source,omitempty"`
+}
+
+// ColumnSource names a column of the result's Table, or of one of its Tables.
+type ColumnSource struct {
+	Table  int    `json:"table"` // index in Tables; 0 where there is only Table
+	Column string `json:"column"`
 }
 
 // TableColumnMeta describes column constraints/defaults for an editable source table.
@@ -193,13 +201,15 @@ type ResultTableMeta struct {
 
 // ResultSet is what one statement returned.
 type ResultSet struct {
-	Columns      []QueryColumn    `json:"columns"`
-	Table        *ResultTableMeta `json:"table"`
-	Rows         [][]any          `json:"rows"`
-	RowCount     int              `json:"rowCount"`
-	Truncated    bool             `json:"truncated"`
-	CommandTag   string           `json:"commandTag"`
-	AffectedRows *int64           `json:"affectedRows"`
+	Columns []QueryColumn    `json:"columns"`
+	Table   *ResultTableMeta `json:"table"`
+	// Tables are those of a join, where Table is nil.
+	Tables       []ResultTableMeta `json:"tables,omitempty"`
+	Rows         [][]any           `json:"rows"`
+	RowCount     int               `json:"rowCount"`
+	Truncated    bool              `json:"truncated"`
+	CommandTag   string            `json:"commandTag"`
+	AffectedRows *int64            `json:"affectedRows"`
 }
 
 // QueryResponse matches the POST /api/query response body. The ResultSet is the first statement's.
@@ -252,6 +262,9 @@ type MutateRequest struct {
 	Inserts  []InsertRow `json:"inserts"`
 	Updates  []UpdateRow `json:"updates"`
 	Deletes  []DeleteRow `json:"deletes"`
+	// Also are the changes of other tables, made in the same transaction. Only their Schema, Table
+	// and rows count.
+	Also []MutateRequest `json:"also,omitempty"`
 }
 
 // MutateResponse matches the POST /api/data/mutate response body.

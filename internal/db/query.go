@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -187,14 +188,17 @@ func (m *Manager) ExecuteQuery(ctx context.Context, req QueryRequest) (resp Quer
 
 	results := make([]ResultSet, len(raw))
 	for i, r := range raw {
-		if tableOID, one := singleTable(r.origins); one && txStatusOf(conn) != TxFailed {
-			if cat, catErr := loadTableCatalogByOID(qCtx, conn, tableOID); catErr == nil && cat != nil {
-				var editable []bool
-				r.Table, editable = evaluateResultTableMeta(r.origins, cat)
-				for c := range r.Columns {
-					r.Columns[c].Editable = editable[c]
+		if oids := sourceTables(r.origins); len(oids) > 0 && len(oids) <= maxSourceTables && txStatusOf(conn) != TxFailed {
+			cats := make([]*tableCatalogInfo, len(oids))
+			for t, oid := range oids {
+				if cats[t], err = loadTableCatalogByOID(qCtx, conn, oid); err != nil {
+					break
 				}
 			}
+			if err == nil {
+				describeSources(&r.ResultSet, r.origins, cats, statementAt(sqlText, i, len(raw)+omitted))
+			}
+			err = nil
 		}
 		results[i] = r.ResultSet
 	}
@@ -303,18 +307,43 @@ func (m *Manager) columnTypes(ctx context.Context, pool *pgxpool.Pool, fds []pgc
 	return types
 }
 
-// singleTable returns the one table that a result's columns come from, if it is only one.
-func singleTable(origins []fieldOrigin) (oid uint32, one bool) {
+// maxSourceTables bounds the tables of a join that are looked up.
+const maxSourceTables = 10
+
+// sourceTables returns the tables that a result's columns come from, in order of appearance.
+func sourceTables(origins []fieldOrigin) []uint32 {
+	var oids []uint32
 	for _, o := range origins {
-		if o.TableOID == 0 || o.TableOID == oid {
-			continue
+		if o.TableOID != 0 && !slices.Contains(oids, o.TableOID) {
+			oids = append(oids, o.TableOID)
 		}
-		if oid != 0 {
-			return 0, false
-		}
-		oid = o.TableOID
 	}
-	return oid, oid != 0
+	return oids
+}
+
+// describeSources fills in the tables of the result and which of its columns can be edited.
+func describeSources(r *ResultSet, origins []fieldOrigin, cats []*tableCatalogInfo, sql string) {
+	for t, cat := range cats {
+		meta, editable := evaluateResultTableMeta(origins, cat)
+		if meta.Editable && readsTableTwice(sql, cat.Name) {
+			reason := "The query reads the table more than once"
+			meta.Editable, meta.ReadOnlyReason = false, &reason
+			editable = make([]bool, len(origins))
+		}
+		if len(cats) == 1 {
+			r.Table = meta
+		} else {
+			r.Tables = append(r.Tables, *meta)
+		}
+		for c, o := range origins {
+			name, known := cat.ColumnNames[int16(o.TableAttributeNumber)]
+			if o.TableOID != cat.OID || !known {
+				continue
+			}
+			r.Columns[c].Source = &ColumnSource{Table: t, Column: name}
+			r.Columns[c].Editable = editable[c]
+		}
+	}
 }
 
 type fieldOrigin struct {
@@ -330,6 +359,8 @@ type tableCatalogInfo struct {
 	PrimaryKey []string
 	PKAttNums  []int16
 	Columns    []TableColumnMeta
+	// ColumnNames are the names by attribute number.
+	ColumnNames map[int16]string
 
 	ForeignKeys  []TableRelation
 	ReferencedBy []TableRelation
@@ -485,6 +516,7 @@ func loadTableCatalogByOID(ctx context.Context, conn *pgx.Conn, oid uint32) (*ta
 		return nil, err
 	}
 	cols := make([]TableColumnMeta, 0)
+	names := make(map[int16]string)
 	for colRows.Next() {
 		var attNum int16
 		var colName, dataType string
@@ -494,6 +526,7 @@ func loadTableCatalogByOID(ctx context.Context, conn *pgx.Conn, oid uint32) (*ta
 			colRows.Close()
 			return nil, err
 		}
+		names[attNum] = colName
 		cols = append(cols, TableColumnMeta{
 			Name:         colName,
 			Type:         dataType,
@@ -515,13 +548,14 @@ func loadTableCatalogByOID(ctx context.Context, conn *pgx.Conn, oid uint32) (*ta
 	}
 
 	return &tableCatalogInfo{
-		OID:        oid,
-		Schema:     schemaName,
-		Name:       tableName,
-		RelKind:    relKind,
-		PrimaryKey: pkNames,
-		PKAttNums:  pkAttNums,
-		Columns:    cols,
+		OID:         oid,
+		Schema:      schemaName,
+		Name:        tableName,
+		RelKind:     relKind,
+		PrimaryKey:  pkNames,
+		PKAttNums:   pkAttNums,
+		Columns:     cols,
+		ColumnNames: names,
 
 		ForeignKeys:  foreignKeys,
 		ReferencedBy: referencedBy,
