@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -778,31 +779,66 @@ func TestConsoleRequests(t *testing.T) {
 	}
 }
 
-func TestWorkspaceIsKept(t *testing.T) {
+func TestWorkspaces(t *testing.T) {
 	srv := newTestServer(t, &fakeDB{}, "secret")
-	do := func(method, body, token string) *httptest.ResponseRecorder {
+	do := func(method, window, body, token string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(method, "/explorer/x/api/workspace", strings.NewReader(body))
+		req := httptest.NewRequest(method, "/explorer/x/api/workspace?window="+window, strings.NewReader(body))
 		req.Header.Set("X-Auth-Token", token)
 		srv.serveHTTP(rec, req)
 		return rec
 	}
-	if got := strings.TrimSpace(do(http.MethodGet, "", "secret").Body.String()); got != "null" {
-		t.Errorf("empty workspace = %s", got)
+	open := func(window string) (id, workspace string) {
+		t.Helper()
+		var got struct {
+			Window    string
+			Workspace json.RawMessage
+		}
+		if err := json.Unmarshal(do(http.MethodPost, window, "", "secret").Body.Bytes(), &got); err != nil || got.Window == "" {
+			t.Fatalf("open: %+v, %v", got, err)
+		}
+		return got.Window, string(got.Workspace)
 	}
-	if rec := do(http.MethodPut, `{"tabs":[{"sql":"select 1"}]}`, "secret"); rec.Code != http.StatusNoContent {
-		t.Errorf("put: %d", rec.Code)
+	a, empty := open("")
+	b, _ := open("")
+	if empty != "null" || a == b {
+		t.Errorf("two new windows: %q and %q, %s", a, b, empty)
 	}
-	if rec := do(http.MethodPut, `{"tabs":`, "secret"); rec.Code != http.StatusBadRequest {
+	do(http.MethodPut, a, `{"tabs":"A"}`, "secret")
+	do(http.MethodPut, b, `{"tabs":"B"}`, "secret")
+
+	// A reload brings back the window's own tabs.
+	do(http.MethodDelete, a, "", "secret")
+	if id, ws := open(a); id != a || ws != `{"tabs":"A"}` {
+		t.Errorf("reload of a: %s %s", id, ws)
+	}
+	// Nothing was closed: a new window is empty, and one with the id of a window in use gets a copy.
+	if _, ws := open("new"); ws != "null" {
+		t.Errorf("a new window beside two others: %s", ws)
+	}
+	if id, ws := open(b); id == b || ws != `{"tabs":"B"}` {
+		t.Errorf("a duplicate of b: %s %s", id, ws)
+	}
+	// What was closed last comes back in the next window.
+	do(http.MethodDelete, a, "", "secret")
+	do(http.MethodDelete, b, "", "secret")
+	if id, ws := open(""); id != b || ws != `{"tabs":"B"}` {
+		t.Errorf("after closing both: %s %s", id, ws)
+	}
+
+	if rec := do(http.MethodPut, a, `{"tabs":`, "secret"); rec.Code != http.StatusBadRequest {
 		t.Errorf("invalid JSON: %d", rec.Code)
 	}
-	if got := do(http.MethodGet, "", "secret").Body.String(); !strings.Contains(got, "select 1") {
-		t.Errorf("workspace = %s", got)
-	}
-	for _, method := range []string{http.MethodGet, http.MethodPut} {
-		if rec := do(method, "{}", "wrong"); rec.Code != http.StatusUnauthorized {
+	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete} {
+		if rec := do(method, a, "{}", "wrong"); rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s without the token: %d", method, rec.Code)
 		}
+	}
+	for i := range maxWorkspaces + 5 {
+		do(http.MethodPut, "w"+strconv.Itoa(i), "{}", "secret")
+	}
+	if n := len(srv.workspace.byWindow); n != maxWorkspaces {
+		t.Errorf("%d windows are remembered", n)
 	}
 }
 

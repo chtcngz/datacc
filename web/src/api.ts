@@ -228,8 +228,25 @@ export function closeConsole(consoleId: string): void {
   }).catch(() => {});
 }
 
-export function fetchWorkspace(): Promise<unknown> {
-  return apiFetch<unknown>('./api/workspace');
+/** The browser keeps window.name over a reload of the page, and for no other window. */
+const WINDOW_PREFIX = 'datacc:';
+const workspaceId = () => (window.name.startsWith(WINDOW_PREFIX) ? window.name.slice(WINDOW_PREFIX.length) : '');
+const workspacePath = () => `./api/workspace?window=${encodeURIComponent(workspaceId())}`;
+
+/** The tabs this window had before a reload, or those of the window that was closed last. */
+export async function openWorkspace(): Promise<unknown> {
+  const { window: id, workspace } = await apiFetch<{ window: string; workspace: unknown }>(workspacePath(), {
+    method: 'POST',
+  });
+  window.name = WINDOW_PREFIX + id;
+  return workspace;
+}
+
+/** Leaves the tabs for a reload, or the next window. Sent while the page goes away. */
+export function closeWorkspace(): void {
+  const headers = new Headers();
+  if (inMemoryAuthToken) headers.set('X-Auth-Token', inMemoryAuthToken);
+  void fetch(workspacePath(), { method: 'DELETE', headers, credentials: 'omit', keepalive: true }).catch(() => {});
 }
 
 /** Also sent while the page goes away. */
@@ -237,7 +254,7 @@ export function putWorkspace(workspace: SavedWorkspace): void {
   const headers = new Headers({ 'Content-Type': 'application/json' });
   if (inMemoryAuthToken) headers.set('X-Auth-Token', inMemoryAuthToken);
   const body = JSON.stringify(workspace);
-  void fetch('./api/workspace', {
+  void fetch(workspacePath(), {
     method: 'PUT',
     headers,
     body,

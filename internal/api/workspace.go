@@ -5,33 +5,100 @@ import (
 	"io"
 	"net/http"
 	"sync"
+	"time"
+
+	"datacc/internal/db"
 )
 
-// workspaceStore keeps the open tabs of the UI (SQL text, not results or credentials), so that a
-// page reload brings them back. Only in memory: nothing is written to disk or to the browser.
+// maxWorkspaces is how many windows are remembered.
+const maxWorkspaces = 20
+
+// workspaceStore keeps the open tabs of each window of the UI (SQL text, not results or credentials),
+// so that a page reload brings them back. Only in memory: nothing is written to disk or to the browser.
 type workspaceStore struct {
-	mu   sync.Mutex
-	data json.RawMessage
+	mu       sync.Mutex
+	byWindow map[string]*workspace
 }
 
-func (s *Server) handleGetWorkspace(w http.ResponseWriter) {
-	s.workspace.mu.Lock()
-	data := s.workspace.data
-	s.workspace.mu.Unlock()
-	if data == nil {
-		data = json.RawMessage("null")
-	}
-	writeJSON(w, http.StatusOK, data)
+type workspace struct {
+	data   json.RawMessage
+	closed bool // no window shows it: a reload, or the next window, takes it over
+	at     time.Time
 }
 
-func (s *Server) handlePutWorkspace(w http.ResponseWriter, r *http.Request) {
-	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequestBodyBytes))
-	if err != nil || !json.Valid(data) {
-		writeError(w, http.StatusBadRequest, ErrorDetail{Code: "BAD_REQUEST", Message: "invalid request body"})
-		return
+// open finds the workspace of a window. One that has none takes over what was closed last. One whose
+// workspace is still in use, as a duplicated browser tab, goes on with a copy.
+func (s *workspaceStore) open(id string) (string, json.RawMessage) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w := s.byWindow[id]
+	if w == nil {
+		for other, c := range s.byWindow {
+			if c.closed && (w == nil || c.at.After(w.at)) {
+				id, w = other, c
+			}
+		}
 	}
-	s.workspace.mu.Lock()
-	s.workspace.data = data
-	s.workspace.mu.Unlock()
-	w.WriteHeader(http.StatusNoContent)
+	switch {
+	case w == nil:
+		return db.GenerateUUIDv4(), nil
+	case !w.closed:
+		return db.GenerateUUIDv4(), w.data
+	}
+	w.closed = false
+	return id, w.data
+}
+
+func (s *workspaceStore) put(id string, data json.RawMessage) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.byWindow == nil {
+		s.byWindow = make(map[string]*workspace)
+	}
+	s.byWindow[id] = &workspace{data: data, at: time.Now()}
+	if len(s.byWindow) > maxWorkspaces {
+		var oldest string
+		for other, w := range s.byWindow {
+			if oldest == "" || w.at.Before(s.byWindow[oldest].at) {
+				oldest = other
+			}
+		}
+		delete(s.byWindow, oldest)
+	}
+}
+
+func (s *workspaceStore) close(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if w := s.byWindow[id]; w != nil {
+		w.closed, w.at = true, time.Now()
+	}
+}
+
+func (s *Server) handleWorkspace(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("window")
+	switch r.Method {
+	case http.MethodPost:
+		id, data := s.workspace.open(id)
+		if data == nil {
+			data = json.RawMessage("null")
+		}
+		writeJSON(w, http.StatusOK, struct {
+			Window    string          `json:"window"`
+			Workspace json.RawMessage `json:"workspace"`
+		}{id, data})
+	case http.MethodPut:
+		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequestBodyBytes))
+		if err != nil || !json.Valid(data) {
+			writeError(w, http.StatusBadRequest, ErrorDetail{Code: "BAD_REQUEST", Message: "invalid request body"})
+			return
+		}
+		s.workspace.put(id, data)
+		w.WriteHeader(http.StatusNoContent)
+	case http.MethodDelete:
+		s.workspace.close(id)
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		writeMethodNotAllowed(w)
+	}
 }

@@ -35,3 +35,13 @@ export function nextOrderBy(orderBy: string, column: string, add: boolean): stri
   if (!keys && add) return `${orderBy.trim()}, ${write([{ column, desc: false }])}`;
   return write(nextSort(keys ?? [], column, add));
 }
+
+/**
+ * The ORDER BY to read pages with. Rows that sort alike, or are not sorted at all, may come in another
+ * order for each page, and then some are shown twice and others never. The primary key settles that.
+ */
+export function pagedOrderBy(orderBy: string, primaryKey: string[]): string {
+  const given = orderBy.trim();
+  const named = new Set((parseOrderBy(given) ?? []).map((k) => k.column));
+  return [...(given ? [given] : []), ...primaryKey.filter((c) => !named.has(c)).map(quoteIdent)].join(', ');
+}

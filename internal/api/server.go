@@ -187,14 +187,7 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, apiPath string
 		}
 		s.handleTestConnection(w, r)
 	case "/api/workspace":
-		switch r.Method {
-		case http.MethodGet:
-			s.handleGetWorkspace(w)
-		case http.MethodPut:
-			s.handlePutWorkspace(w, r)
-		default:
-			writeMethodNotAllowed(w)
-		}
+		s.handleWorkspace(w, r)
 	case "/api/schema":
 		if r.Method != http.MethodGet {
 			writeMethodNotAllowed(w)
