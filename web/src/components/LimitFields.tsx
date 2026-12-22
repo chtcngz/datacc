@@ -37,6 +37,15 @@ export function LimitFields({ limits = DEFAULT_LIMITS, onChange }: LimitFieldsPr
         />
         <span className="ds-field-hint">No changes to data or tables</span>
       </label>
+      <span className="ds-label">Give way:</span>
+      <label className="ds-limit-row">
+        <input
+          type="checkbox"
+          checked={limits.giveWay}
+          onChange={(e) => onChange({ ...limits, giveWay: e.target.checked })}
+        />
+        <span className="ds-field-hint">Stop a query that makes the work of others pile up</span>
+      </label>
       {LIMIT_FIELDS.map((field) => (
         <div key={field.key} style={{ display: 'contents' }}>
           <label className="ds-label" htmlFor={`ds-limit-${field.key}`}>

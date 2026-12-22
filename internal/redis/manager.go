@@ -18,10 +18,10 @@ import (
 )
 
 const (
-	defaultScanCount    = 200
-	maxScanCount        = 500
-	maxCollectionItems  = 500
-	maxStreamEntries    = 100
+	defaultScanCount   = 200
+	maxScanCount       = 500
+	maxCollectionItems = 500
+	maxStreamEntries   = 100
 )
 
 // maxStringBytes is how much of a string value is read to show it.

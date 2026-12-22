@@ -26,6 +26,8 @@ type Limits struct {
 	MaxQueries *int `json:"maxQueries,omitempty"`
 	// ReadOnly makes transactions read-only, unless one asks for writing itself.
 	ReadOnly *bool `json:"readOnly,omitempty"`
+	// GiveWay stops or slows down what makes the transactions of others pile up.
+	GiveWay *bool `json:"giveWay,omitempty"`
 	// Live marks a server that others depend on. It has tighter defaults for the rest.
 	Live *bool `json:"live,omitempty"`
 }
@@ -34,7 +36,7 @@ type Limits struct {
 func DefaultLimits() Limits {
 	return Limits{
 		StatementTimeoutSec: ptr(30), LockTimeoutSec: ptr(5), IdleTxTimeoutSec: ptr(300),
-		MaxConnections: ptr(10), MaxQueries: ptr(3), ReadOnly: ptr(false), Live: ptr(false),
+		MaxConnections: ptr(10), MaxQueries: ptr(3), ReadOnly: ptr(false), GiveWay: ptr(true), Live: ptr(false),
 	}
 }
 
@@ -42,7 +44,7 @@ func DefaultLimits() Limits {
 func LiveLimits() Limits {
 	return Limits{
 		StatementTimeoutSec: ptr(10), LockTimeoutSec: ptr(2), IdleTxTimeoutSec: ptr(60),
-		MaxConnections: ptr(5), MaxQueries: ptr(1), ReadOnly: ptr(true), Live: ptr(true),
+		MaxConnections: ptr(5), MaxQueries: ptr(1), ReadOnly: ptr(true), GiveWay: ptr(true), Live: ptr(true),
 	}
 }
 
@@ -64,6 +66,9 @@ func (l Limits) over(base Limits) (Limits, error) {
 	}
 	if l.ReadOnly == nil {
 		l.ReadOnly = base.ReadOnly
+	}
+	if l.GiveWay == nil {
+		l.GiveWay = base.GiveWay
 	}
 	for _, f := range []struct {
 		name     string

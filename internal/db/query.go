@@ -24,6 +24,7 @@ type activeQuery struct {
 	cancel    context.CancelFunc
 	keepConn  bool // a console's: cancelling must not cost it its connection
 	cancelled bool
+	busy      *BusyError // it was stopped to give way
 	done      bool
 	notices   []string
 	queue     *slots // while it waits for its turn
@@ -57,6 +58,20 @@ func (aq *activeQuery) wasCancelled() bool {
 	aq.mu.Lock()
 	defer aq.mu.Unlock()
 	return aq.cancelled
+}
+
+func (aq *activeQuery) giveWay(why BusyError) {
+	aq.mu.Lock()
+	if aq.busy == nil {
+		aq.busy = &why
+	}
+	aq.mu.Unlock()
+}
+
+func (aq *activeQuery) gaveWay() *BusyError {
+	aq.mu.Lock()
+	defer aq.mu.Unlock()
+	return aq.busy
 }
 
 func (aq *activeQuery) markDone() {
@@ -200,7 +215,11 @@ func (m *Manager) ExecuteQuery(ctx context.Context, req QueryRequest) (resp Quer
 	m.registry.register(entry)
 	defer m.registry.unregister(entry)
 
-	queue := m.getGuard().queries
+	guard := m.getGuard()
+	queue := guard.queries
+	if err := guard.yielded.check(req.SQL); err != nil {
+		return QueryResponse{}, err
+	}
 	fastOK := isSingleRead(req.SQL) && !req.InTransaction && !req.ManualTx
 	var waited time.Duration
 	for {
@@ -222,6 +241,14 @@ func (m *Manager) ExecuteQuery(ctx context.Context, req QueryRequest) (resp Quer
 		if fast && errors.Is(err, errLeaveFastLane) {
 			fastOK = false
 			continue
+		}
+		if busy := entry.gaveWay(); busy != nil && err != nil {
+			guard.yielded.add(req.SQL)
+			var ce *ConsoleError
+			if errors.As(err, &ce) {
+				return resp, &ConsoleError{Err: busy, TxStatus: ce.TxStatus}
+			}
+			return resp, busy
 		}
 		if ms := roundMs(waited); ms >= 1 {
 			resp.QueuedMs = ms
@@ -277,6 +304,15 @@ func (m *Manager) runQuery(ctx context.Context, req QueryRequest, entry *activeQ
 		if _, err := conn.Exec(ctx, "BEGIN"); err != nil {
 			return QueryResponse{}, err
 		}
+	}
+
+	if !endsTransaction(sqlText) {
+		defer m.watchLoad(ctx, pool, func(busy bool, why BusyError) {
+			if busy {
+				entry.giveWay(why)
+				m.cancelEntry(context.WithoutCancel(ctx), entry)
+			}
+		})()
 	}
 
 	stop, err := newStopper(ctx, pool, conn, sqlText)

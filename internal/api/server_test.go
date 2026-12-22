@@ -824,6 +824,7 @@ func TestLimitErrors(t *testing.T) {
 		status       int
 		code, inHint string
 	}{
+		{&db.BusyError{Before: 2, Now: 20}, http.StatusServiceUnavailable, "SERVER_BUSY", "lighter"},
 		{db.ErrConnectionLimit, http.StatusServiceUnavailable, "CONNECTION_LIMIT", "consoles"},
 		{&pgconn.PgError{Code: "57014", Message: "timeout"}, http.StatusBadRequest, "SQL_ERROR", "statement_timeout"},
 		{&pgconn.PgError{Code: "25006", Message: "ro"}, http.StatusBadRequest, "SQL_ERROR", "read-only"},

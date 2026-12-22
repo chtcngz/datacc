@@ -54,6 +54,8 @@ export interface ConnectionLimits {
   maxConnections: number;
   maxQueries: number;
   readOnly: boolean;
+  /** Stop or slow down what makes the transactions of others pile up. */
+  giveWay: boolean;
   /** A server that others depend on: heavy statements ask first. */
   live: boolean;
 }

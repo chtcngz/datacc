@@ -8,6 +8,7 @@ export const DEFAULT_LIMITS: ConnectionLimits = {
   maxConnections: 10,
   maxQueries: 3,
   readOnly: false,
+  giveWay: true,
   live: false,
 };
 
@@ -19,10 +20,11 @@ export const LIVE_LIMITS: ConnectionLimits = {
   maxConnections: 5,
   maxQueries: 1,
   readOnly: true,
+  giveWay: true,
   live: true,
 };
 
-type NumberLimit = Exclude<keyof ConnectionLimits, 'readOnly' | 'live'>;
+type NumberLimit = Exclude<keyof ConnectionLimits, 'readOnly' | 'giveWay' | 'live'>;
 
 export interface LimitField {
   key: NumberLimit;
