@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { DEFAULT_LIMITS, LIMIT_FIELDS, parseLimit } from '../limits';
+import { DEFAULT_LIMITS, LIMIT_FIELDS, LIVE_LIMITS, parseLimit } from '../limits';
 import type { ConnectionLimits } from '../types';
 
 interface LimitFieldsProps {
@@ -14,6 +14,29 @@ export function LimitFields({ limits = DEFAULT_LIMITS, onChange }: LimitFieldsPr
 
   return (
     <div className="ds-form-grid ds-limits">
+      <span className="ds-label">Live database:</span>
+      <label className="ds-limit-row">
+        <input
+          type="checkbox"
+          checked={limits.live}
+          onChange={(e) => {
+            setInvalid({});
+            onChange(e.target.checked ? LIVE_LIMITS : DEFAULT_LIMITS);
+          }}
+        />
+        <span className="ds-field-hint">
+          Others depend on it: read-only, tighter limits, and heavy statements ask first
+        </span>
+      </label>
+      <span className="ds-label">Read only:</span>
+      <label className="ds-limit-row">
+        <input
+          type="checkbox"
+          checked={limits.readOnly}
+          onChange={(e) => onChange({ ...limits, readOnly: e.target.checked })}
+        />
+        <span className="ds-field-hint">No changes to data or tables</span>
+      </label>
       {LIMIT_FIELDS.map((field) => (
         <div key={field.key} style={{ display: 'contents' }}>
           <label className="ds-label" htmlFor={`ds-limit-${field.key}`}>

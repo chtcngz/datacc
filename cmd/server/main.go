@@ -183,6 +183,8 @@ func loadConfig() appConfig {
 				IdleTxTimeoutSec:    envInt("PG_IDLE_TX_TIMEOUT"),
 				MaxConnections:      envInt("PG_MAX_CONNECTIONS"),
 				MaxQueries:          envInt("PG_MAX_QUERIES"),
+				ReadOnly:            envBool("PG_READ_ONLY"),
+				Live:                envBool("PG_LIVE"),
 			},
 		},
 		redis: redis.ConnectParams{
@@ -212,6 +214,16 @@ func envInt(key string) *int {
 		return nil
 	}
 	return &n
+}
+
+// envBool is nil where the variable is not set.
+func envBool(key string) *bool {
+	raw := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
+	if raw == "" {
+		return nil
+	}
+	on := raw == "true" || raw == "1"
+	return &on
 }
 
 func envOrDefault(key, fallback string) string {

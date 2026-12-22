@@ -53,6 +53,9 @@ export interface ConnectionLimits {
   idleTxTimeoutSec: number;
   maxConnections: number;
   maxQueries: number;
+  readOnly: boolean;
+  /** A server that others depend on: heavy statements ask first. */
+  live: boolean;
 }
 
 export interface QueryStatus {

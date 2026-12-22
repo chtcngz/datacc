@@ -23,8 +23,16 @@ func TestLimitsOver(t *testing.T) {
 			t.Errorf("%+v passed", bad)
 		}
 	}
-	if sql := (Limits{StatementTimeoutSec: n(0), LockTimeoutSec: n(0), IdleTxTimeoutSec: n(0)}).sessionSQL(); sql != "" {
+	none, _ := Limits{StatementTimeoutSec: n(0), LockTimeoutSec: n(0), IdleTxTimeoutSec: n(0)}.over(DefaultLimits())
+	if sql := none.sessionSQL(); strings.Contains(sql, "timeout") {
 		t.Errorf("no limits, but %q", sql)
+	}
+	live, _ := Limits{Live: ptr(true), MaxQueries: n(2)}.over(DefaultLimits())
+	if !*live.ReadOnly || *live.StatementTimeoutSec != 10 || *live.MaxQueries != 2 {
+		t.Errorf("live: %+v", live)
+	}
+	if off, _ := (Limits{Live: ptr(false), ReadOnly: ptr(false)}).over(LiveLimits()); *off.Live || *off.ReadOnly {
+		t.Errorf("live turned off: %+v", off)
 	}
 }
 
@@ -80,7 +88,11 @@ func TestTimeLimits(t *testing.T) {
 	f.run("c1", "SELECT pg_sleep(1.2)")
 
 	// Saving a row that someone else holds gives up.
-	f.run("c2", "BEGIN; UPDATE {t} SET name = 'x' WHERE id = 1")
+	other := NewManager(context.Background(), realServerParams(t))
+	defer other.Close()
+	if _, err := other.ExecuteQuery(context.Background(), QueryRequest{ConsoleRef: ConsoleRef{ConsoleID: "o"}, SQL: "BEGIN; UPDATE " + f.table + " SET name = 'x' WHERE id = 1"}); err != nil {
+		t.Fatal(err)
+	}
 	start := time.Now()
 	_, err := f.m.MutateData(context.Background(), MutateRequest{Schema: "public", Table: f.table, Updates: []UpdateRow{{PK: map[string]any{"id": 1}, Changes: map[string]any{"name": "y"}}}})
 	if state := sqlState(err); state != "55P03" && state != "57014" || time.Since(start) > 3*time.Second {
@@ -268,5 +280,60 @@ func TestExportStopsAtTheLimit(t *testing.T) {
 	wg.Wait()
 	if time.Since(start) > 5*time.Second {
 		t.Errorf("took %s", time.Since(start))
+	}
+}
+
+func TestLiveServerIsReadOnly(t *testing.T) {
+	f := newConsoleFixture(t)
+	params := realServerParams(t)
+	params.Limits = Limits{Live: ptr(true)}
+	m := NewManager(context.Background(), params)
+	defer m.Close()
+	run := func(console, sql string) (QueryResponse, error) {
+		return m.ExecuteQuery(context.Background(), QueryRequest{ConsoleRef: ConsoleRef{ConsoleID: console}, SQL: strings.ReplaceAll(sql, "{t}", f.table), Limit: 10})
+	}
+	for _, console := range []string{"", "", "c1"} { // the second run is on a reset connection
+		r, err := run(console, "SELECT * FROM {t}")
+		if err != nil || r.Table.Editable || r.Columns[0].Editable || r.Table.ReadOnlyReason == nil {
+			t.Errorf("console %q: %+v, %v", console, r.Table, err)
+		}
+		if _, err := run(console, "DELETE FROM {t}"); sqlState(err) != "25006" {
+			t.Errorf("console %q: DELETE: %v", console, err)
+		}
+		if r, err := run(console, "SHOW max_parallel_workers_per_gather"); err != nil || fmt.Sprint(r.Rows[0][0]) != "0" {
+			t.Errorf("console %q: %v %v", console, r.Rows, err)
+		}
+	}
+	_, err := m.MutateData(context.Background(), MutateRequest{Schema: "public", Table: f.table, Deletes: []DeleteRow{{PK: map[string]any{"id": 1}}}})
+	if sqlState(err) != "25006" {
+		t.Errorf("save: %v", err)
+	}
+	if got := f.name("", 1); got != "a" {
+		t.Errorf("row 1 is now %q", got)
+	}
+}
+
+func TestBlockingTransactionEnds(t *testing.T) {
+	f := limitsFixture(t, Limits{LockTimeoutSec: ptr(2)})
+	other := NewManager(context.Background(), realServerParams(t)) // someone else, with more patience
+	defer other.Close()
+	f.run("c1", "BEGIN; UPDATE {t} SET name = 'x' WHERE id = 1")
+	f.run("c2", "BEGIN; UPDATE {t} SET name = 'y' WHERE id = 2")
+	start := time.Now()
+	if _, err := other.ExecuteQuery(context.Background(), QueryRequest{SQL: "SET lock_timeout = '20s'; UPDATE " + f.table + " SET name = 'z' WHERE id = 1"}); err != nil {
+		t.Errorf("the other: %v", err)
+	}
+	if took := time.Since(start); took > 4*time.Second {
+		t.Errorf("the other waited %s", took)
+	}
+	_, err := f.try("c1", true, "COMMIT")
+	if !errors.Is(err, ErrTransactionLost) || !strings.Contains(err.Error(), "waiting") {
+		t.Errorf("the blocking one: %v", err)
+	}
+	if r, err := f.try("c2", true, "COMMIT"); err != nil || r.TxStatus != TxIdle { // it was in nobody's way
+		t.Errorf("the harmless one: %v", err)
+	}
+	if got := f.name("", 1) + f.name("", 2); got != "zy" {
+		t.Errorf("rows are now %q", got)
 	}
 }

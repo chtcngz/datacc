@@ -15,7 +15,8 @@ type Limits struct {
 	// StatementTimeoutSec ends a statement that runs longer.
 	StatementTimeoutSec *int `json:"statementTimeoutSec,omitempty"`
 	// LockTimeoutSec ends a statement that waits longer for a lock. While an ALTER waits for its
-	// lock, everyone else's queries of the table queue up behind it.
+	// lock, everyone else's queries of the table queue up behind it. An open transaction in which
+	// nothing runs may not keep others waiting for longer either.
 	LockTimeoutSec *int `json:"lockTimeoutSec,omitempty"`
 	// IdleTxTimeoutSec rolls back an open transaction that is not used.
 	IdleTxTimeoutSec *int `json:"idleTxTimeoutSec,omitempty"`
@@ -23,16 +24,29 @@ type Limits struct {
 	MaxConnections *int `json:"maxConnections,omitempty"`
 	// MaxQueries is how many queries run at once; more of them wait their turn.
 	MaxQueries *int `json:"maxQueries,omitempty"`
+	// ReadOnly makes transactions read-only, unless one asks for writing itself.
+	ReadOnly *bool `json:"readOnly,omitempty"`
+	// Live marks a server that others depend on. It has tighter defaults for the rest.
+	Live *bool `json:"live,omitempty"`
 }
 
 // DefaultLimits returns the limits of a connection that asks for none.
 func DefaultLimits() Limits {
-	n := func(v int) *int { return &v }
 	return Limits{
-		StatementTimeoutSec: n(30), LockTimeoutSec: n(5), IdleTxTimeoutSec: n(300),
-		MaxConnections: n(10), MaxQueries: n(3),
+		StatementTimeoutSec: ptr(30), LockTimeoutSec: ptr(5), IdleTxTimeoutSec: ptr(300),
+		MaxConnections: ptr(10), MaxQueries: ptr(3), ReadOnly: ptr(false), Live: ptr(false),
 	}
 }
+
+// LiveLimits returns the same for a live server.
+func LiveLimits() Limits {
+	return Limits{
+		StatementTimeoutSec: ptr(10), LockTimeoutSec: ptr(2), IdleTxTimeoutSec: ptr(60),
+		MaxConnections: ptr(5), MaxQueries: ptr(1), ReadOnly: ptr(true), Live: ptr(true),
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
 
 const (
 	minConnections = 3
@@ -42,6 +56,15 @@ const (
 
 // over fills the fields that l leaves out from base and checks the rest.
 func (l Limits) over(base Limits) (Limits, error) {
+	if l.Live != nil && *l.Live && !*base.Live {
+		base = LiveLimits()
+	}
+	if l.Live == nil {
+		l.Live = base.Live
+	}
+	if l.ReadOnly == nil {
+		l.ReadOnly = base.ReadOnly
+	}
 	for _, f := range []struct {
 		name     string
 		v        **int
@@ -81,10 +104,16 @@ func (l Limits) sessionSQL() string {
 	add("statement_timeout", l.StatementTimeoutSec, 0)
 	add("lock_timeout", l.LockTimeoutSec, 0)
 	add("idle_in_transaction_session_timeout", l.IdleTxTimeoutSec, idleTxGrace)
-	if len(values) == 0 {
-		return ""
+	var sql string
+	if *l.ReadOnly {
+		sql = "SET default_transaction_read_only = on; "
 	}
-	return "SELECT set_config(n, v, false) FROM (VALUES " + strings.Join(values, ", ") + ") AS l(n, v)" +
+	// One process for each query: otherwise MaxQueries would not say what they may take.
+	sql += "SET max_parallel_workers_per_gather = 0; "
+	if len(values) == 0 {
+		return sql
+	}
+	return sql + "SELECT set_config(n, v, false) FROM (VALUES " + strings.Join(values, ", ") + ") AS l(n, v)" +
 		" WHERE current_setting(n)::interval = '0' OR current_setting(n)::interval > (v || 'ms')::interval"
 }
 

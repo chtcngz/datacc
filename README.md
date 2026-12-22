@@ -212,6 +212,8 @@ On first load, `datacc` reads `?token=` into **in-memory JS state**, strips it f
 | `PG_IDLE_TX_TIMEOUT` | `300` | Seconds after which an unused open transaction is rolled back |
 | `PG_MAX_CONNECTIONS` | `10` | Connections to the server in total, consoles included (`3–100`) |
 | `PG_MAX_QUERIES` | `3` | Queries that run at once; more of them wait their turn |
+| `PG_READ_ONLY` | `false` | `true`: no changes to data or tables |
+| `PG_LIVE` | `false` | `true`: a server others depend on. Read-only, with tighter defaults (10 s, 2 s, 60 s, 5 connections, 1 query), and heavy statements ask first |
 | `REDIS_HOST` | `""` | Redis host (if set, auto-connects on startup) |
 | `REDIS_PORT` | `6379` | Redis port (`1–65535`) |
 | `REDIS_USERNAME` | `""` | Redis 6+ ACL username (optional) |

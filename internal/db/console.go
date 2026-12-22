@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +15,14 @@ import (
 // ErrTransactionLost means that the caller's open transaction is gone with its connection: running
 // the statement anyway would do it outside of that transaction.
 var ErrTransactionLost = errors.New("the open transaction was rolled back because its connection was closed")
+
+// ErrTransactionBlocking is an ErrTransactionLost of a transaction that datacc ended for others.
+var ErrTransactionBlocking error = transactionBlocking{}
+
+type transactionBlocking struct{}
+
+func (transactionBlocking) Error() string { return "the open transaction was rolled back" }
+func (transactionBlocking) Unwrap() error { return ErrTransactionLost }
 
 // Transaction states of a console (TxStatus fields of the API).
 const (
@@ -63,10 +72,11 @@ type console struct {
 type consoleRegistry struct {
 	mu   sync.Mutex
 	byID map[string]*console
+	lost map[string]error // why a console's transaction was rolled back, until it asks
 }
 
 func newConsoleRegistry() *consoleRegistry {
-	return &consoleRegistry{byID: make(map[string]*console)}
+	return &consoleRegistry{byID: make(map[string]*console), lost: make(map[string]error)}
 }
 
 // remove takes c out if it is still the console of that id.
@@ -276,8 +286,9 @@ func (c *console) open(ctx context.Context, ref ConsoleRef) error {
 	if c.conn != nil && !c.conn.IsClosed() && c.conn.PgConn().CheckConn() != nil {
 		closeSoon(c.conn.PgConn()) // the server ended it meanwhile
 	}
+	why := c.owner.consoles.whyLost(ref.ConsoleID)
 	if ref.InTransaction && c.txStatus() == TxIdle {
-		return &ConsoleError{Err: ErrTransactionLost, TxStatus: TxIdle}
+		return &ConsoleError{Err: why, TxStatus: TxIdle}
 	}
 	if c.conn != nil && !c.conn.IsClosed() {
 		return nil
@@ -298,6 +309,64 @@ func (c *console) open(ctx context.Context, ref ConsoleRef) error {
 	return nil
 }
 
+func (r *consoleRegistry) whyLost(id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := r.lost[id]; err != nil {
+		delete(r.lost, id)
+		return err
+	}
+	return ErrTransactionLost
+}
+
+// blockerPoll is how often an open transaction is checked for others that wait for it.
+const blockerPoll = time.Second
+
+// watchBlocking ends an open transaction in which nothing runs once others have waited for its locks
+// for the given time: whoever left it open may not be there.
+func (c *console) watchBlocking(id string, pid uint32, parked time.Time, limit time.Duration) {
+	var since time.Time // others wait at every check since then
+	for ; ; time.Sleep(blockerPoll) {
+		pool, err := c.owner.getPool()
+		if err != nil {
+			return
+		}
+		var blocks bool
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		err = pool.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_stat_activity
+			WHERE CASE WHEN wait_event_type = 'Lock' THEN $1 = ANY (pg_catalog.pg_blocking_pids(pid)) ELSE false END)
+		`, int32(pid)).Scan(&blocks)
+		cancel()
+		if err != nil || !blocks {
+			since = time.Time{}
+		} else if since.IsZero() {
+			since = time.Now()
+		}
+		select {
+		case c.busy <- struct{}{}:
+		default:
+			return // in use again; park starts anew
+		}
+		if c.gone || c.used != parked {
+			<-c.busy
+			return
+		}
+		if since.IsZero() || time.Since(since) < limit-blockerPoll {
+			<-c.busy
+			continue
+		}
+		r := c.owner.consoles
+		r.remove(id, c)
+		r.mu.Lock()
+		r.lost[id] = fmt.Errorf("%w: others had been waiting for its locks for %d s", ErrTransactionBlocking, int(limit.Seconds()))
+		r.mu.Unlock()
+		c.shut()
+		<-c.busy
+		return
+	}
+}
+
 // park starts the idle time of a console that its holder is about to let go of.
 func (c *console) park(id string) {
 	keep := consoleIdleTime
@@ -308,6 +377,9 @@ func (c *console) park(id string) {
 		}
 	}
 	c.used = time.Now()
+	if sec := *c.owner.getGuard().limits.LockTimeoutSec; sec > 0 && c.txStatus() != TxIdle {
+		go c.watchBlocking(id, c.conn.PgConn().PID(), c.used, time.Duration(sec)*time.Second)
+	}
 	c.until = c.used.Add(keep)
 	c.timer = time.AfterFunc(keep, func() {
 		select {
