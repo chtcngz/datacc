@@ -170,24 +170,31 @@ export function parseJdbcOrPgUrl(
   }
 }
 
-export function fetchSchema(includeSystem: boolean): Promise<SchemaResponse> {
-  const qs = includeSystem ? '?includeSystem=true' : '?includeSystem=false';
-  return apiFetch<SchemaResponse>(`./api/schema${qs}`);
+export function fetchSchema(includeSystem: boolean, database = ''): Promise<SchemaResponse> {
+  const qs = new URLSearchParams({ includeSystem: String(includeSystem) });
+  if (database) qs.set('database', database);
+  return apiFetch<SchemaResponse>(`./api/schema?${qs.toString()}`);
 }
 
-export function fetchTableDDL(schema: string, table: string): Promise<TableDDLResponse> {
+export function fetchTableDDL(
+  schema: string,
+  table: string,
+  database: string,
+): Promise<TableDDLResponse> {
   const qs = new URLSearchParams({ schema, table });
+  if (database) qs.set('database', database);
   return apiFetch<TableDDLResponse>(`./api/table/ddl?${qs.toString()}`);
 }
 
 export function executeQuery(
   sql: string,
   queryId: string,
-  limit = 500,
+  limit: number,
+  database: string,
 ): Promise<QueryResponse> {
   return apiFetch<QueryResponse>('./api/query', {
     method: 'POST',
-    body: JSON.stringify({ sql, queryId, limit }),
+    body: JSON.stringify({ sql, queryId, limit, database }),
   });
 }
 
@@ -210,6 +217,7 @@ export async function exportQueryBlob(payload: {
   format: 'csv' | 'json';
   limit?: number;
   filename?: string;
+  database: string;
 }): Promise<{ blob: Blob; filename: string }> {
   const headers = new Headers({ 'Content-Type': 'application/json' });
   if (inMemoryAuthToken) {

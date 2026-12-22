@@ -71,7 +71,21 @@ export interface SchemaResponse {
   database: string;
   serverVersion: string;
   totalDatabases?: number;
+  databases?: DatabaseInfo[];
   schemas: SchemaInfo[];
+}
+
+export interface DatabaseInfo {
+  name: string;
+  /** false: it takes no connections, or the user may not open one */
+  connectable: boolean;
+}
+
+/** The schema of a database other than the connected one, loaded when it is first opened. */
+export interface DatabaseSchemaState {
+  schema: SchemaResponse | null;
+  loading: boolean;
+  error: string | null;
 }
 
 export interface SequenceInfo {
@@ -180,6 +194,7 @@ export interface DeleteRow {
 }
 
 export interface MutateRequest {
+  database: string;
   schema: string;
   table: string;
   inserts: InsertRow[];
@@ -213,6 +228,8 @@ export interface ConsoleTab {
   kind: 'console' | 'table';
   viewMode?: 'data' | 'ddl';
   title: string;
+  /** The database the tab runs in; '' is the connected one. */
+  database: string;
   sql: string;
   executedSql: string;
   sourceTablePreview: { schema: string; table: string } | null;

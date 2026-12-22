@@ -37,6 +37,16 @@ type fakeDB struct {
 	exportBody    string
 	exportName    string
 	exportType    string
+	databases     []string // names asked of InDatabase
+	databaseErr   error
+}
+
+func (f *fakeDB) InDatabase(_ context.Context, name string) (db.Session, error) {
+	f.databases = append(f.databases, name)
+	if f.databaseErr != nil {
+		return nil, f.databaseErr
+	}
+	return f, nil
 }
 
 func (f *fakeDB) IsConnected() bool            { return f.connected }

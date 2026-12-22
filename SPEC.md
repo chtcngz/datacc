@@ -185,7 +185,7 @@ Tüm API yanıtları `Content-Type: application/json; charset=utf-8` döner.
 
 ### 5.3 `GET /api/schema`
 - **Kimlik doğrulama:** `AUTH_TOKEN` tanımlıysa zorunludur.
-- **Query parametresi:** `includeSystem=true|false` (varsayılan `false`).
+- **Query parametreleri:** `includeSystem=true|false` (varsayılan `false`), `database` (varsayılan: bağlı veritabanı).
 - **Davranış:**
   - N+1 sorgu yapmadan `pg_catalog` üzerinden toplu sorgularla **veritabanı → şema → tablo → kolon/tip/primaryKey/indeks** ağacını oluşturur.
   - `pg_toast*` ve `pg_temp*` şemaları her zaman hariç tutulur.
@@ -193,11 +193,18 @@ Tüm API yanıtları `Content-Type: application/json; charset=utf-8` döner.
   - Sistem dışı şemalar önce gelir; `public` şeması mevcutsa ilk sıradadır.
   - `kind` alanı: `"table" | "view" | "matview" | "foreign_table"` (`r`/`p` → `table`, `v` → `view`, `m` → `matview`, `f` → `foreign_table`).
   - Boş diziler `null` yerine `[]` olarak serileştirilir (`schemas`, `tables`, `primaryKey`, `columns`, `indexes`).
+  - `databases`: sunucunun şablon olmayan tüm veritabanları; `connectable: false`, kullanıcının bağlanamadığı veritabanıdır.
+  - **Diğer veritabanları:** `GET /api/schema`, `GET /api/table/ddl` (`?database=`) ile `POST /api/query`, `/api/data/mutate`, `/api/export` (gövdede `"database"`) aynı sunucudaki başka bir veritabanında çalışabilir. Her veritabanı ilk kullanımda mevcut kimlik bilgileriyle kendi havuzunu açar; yeni bağlantıda hepsi kapanır. Alan boşsa bağlı veritabanı kullanılır.
 - **Yanıt (`200 OK`):**
 ```json
 {
   "database": "appdb",
   "serverVersion": "16.4",
+  "totalDatabases": 2,
+  "databases": [
+    { "name": "appdb", "connectable": true },
+    { "name": "orders", "connectable": true }
+  ],
   "schemas": [
     {
       "name": "public",

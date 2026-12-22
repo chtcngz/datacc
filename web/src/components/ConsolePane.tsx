@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
-import type { ConsoleTab, QueryHistoryEntry, SchemaResponse, ThemeMode } from '../types';
+import type { ConsoleTab, DatabaseInfo, QueryHistoryEntry, SchemaResponse, ThemeMode } from '../types';
 import { DdlViewer } from './DdlViewer';
 import {
   AlertCircleIcon,
@@ -8,6 +8,7 @@ import {
   CloseIcon,
   ConsoleIcon,
   CopyIcon,
+  DatabaseIcon,
   EyeIcon,
   FormatSqlIcon,
   PlayIcon,
@@ -26,6 +27,7 @@ interface ConsolePaneProps {
   activeTabId: string;
   theme: ThemeMode;
   schema: SchemaResponse | null;
+  databases: DatabaseInfo[];
   dbName: string;
   connectionLabel: string;
   exporting: boolean;
@@ -35,6 +37,7 @@ interface ConsolePaneProps {
   onCloseTab: (tabId: string) => void;
   onUpdateSQL: (tabId: string, sql: string) => void;
   onUpdateLimit: (tabId: string, limit: number) => void;
+  onUpdateDatabase: (tabId: string, database: string) => void;
   onUpdateActiveSchema: (tabId: string, schemaName: string) => void;
   onRunSQL: (tabId: string, sql: string) => void;
   onCancelTab: (tabId: string) => void;
@@ -77,6 +80,7 @@ export function ConsolePane({
   activeTabId,
   theme,
   schema,
+  databases,
   dbName,
   connectionLabel,
   exporting,
@@ -86,6 +90,7 @@ export function ConsolePane({
   onCloseTab,
   onUpdateSQL,
   onUpdateLimit,
+  onUpdateDatabase,
   onUpdateActiveSchema,
   onRunSQL,
   onCancelTab,
@@ -141,6 +146,7 @@ export function ConsolePane({
   if (!activeTab) return null;
 
   const canFullExport = Boolean(activeTab.sourceTablePreview || activeTab.executedSql.trim());
+  const pendingInTab = countPendingChanges(activeTab.pendingChanges).total;
   const isTableTab = activeTab.kind === 'table' && Boolean(activeTab.sourceTablePreview);
   const selectedSchema =
     activeTab.activeSchema ||
@@ -167,7 +173,7 @@ export function ConsolePane({
                 onCloseTab(tab.id);
               }
             }}
-            title={`${tab.title}${isTabTable && tab.viewMode === 'ddl' ? ' (DDL)' : ''} (middle-click to close)`}
+            title={`${tab.database ? `${tab.database}: ` : ''}${tab.title}${isTabTable && tab.viewMode === 'ddl' ? ' (DDL)' : ''} (middle-click to close)`}
           >
             {tab.running || tab.ddlLoading ? (
               <span className="spinner" />
@@ -358,10 +364,35 @@ export function ConsolePane({
                   </div>
 
                   <div className="editor-toolbar-right">
+                    {dbName && databases.length > 1 && (
+                      <label
+                        className="dg-schema-selector"
+                        title={
+                          pendingInTab > 0
+                            ? 'Apply or revert the pending changes to switch database'
+                            : 'Database this console runs in'
+                        }
+                      >
+                        <DatabaseIcon size={12} />
+                        <select
+                          className="dg-schema-select"
+                          aria-label="Console database"
+                          value={dbName}
+                          disabled={activeTab.running || activeTab.applying || pendingInTab > 0}
+                          onChange={(e) => onUpdateDatabase(activeTab.id, e.target.value)}
+                        >
+                          {databases.map((d) => (
+                            <option key={d.name} value={d.name} disabled={!d.connectable}>
+                              {d.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                     {dbName && schema && schema.schemas.length > 0 && (
                       <label className="dg-schema-selector" title="Active schema context">
                         <SchemaObjectIcon size={12} />
-                        <span>{dbName}.</span>
+                        {databases.length <= 1 && <span>{dbName}.</span>}
                         <select
                           className="dg-schema-select"
                           value={selectedSchema}
