@@ -14,7 +14,7 @@ import (
 type Session interface {
 	GetSchema(ctx context.Context, includeSystem bool) (SchemaResponse, error)
 	GetTableDDL(ctx context.Context, schemaName, tableName string) (TableDDLResponse, error)
-	ExecuteQuery(ctx context.Context, queryID, sqlText string, limit int) (QueryResponse, error)
+	ExecuteQuery(ctx context.Context, req QueryRequest) (QueryResponse, error)
 	MutateData(ctx context.Context, req MutateRequest) (MutateResponse, error)
 	ExportQuery(ctx context.Context, w io.Writer, req ExportRequest, setHeaders func(filename, contentType string)) error
 }
@@ -43,7 +43,7 @@ func (m *Manager) InDatabase(ctx context.Context, name string) (Session, error) 
 	}
 
 	params.Database = name
-	sibling = &Manager{params: params, typeCache: NewTypeCache(), registry: m.registry}
+	sibling = &Manager{params: params, typeCache: NewTypeCache(), registry: m.registry, consoles: m.consoles}
 	pool, err := sibling.newPool(ctx, params, siblingIdleTime)
 	if err != nil {
 		return nil, err

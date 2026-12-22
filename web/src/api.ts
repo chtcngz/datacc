@@ -1,4 +1,5 @@
 import type {
+  ConsoleRef,
   ApiErrorInfo,
   CancelResponse,
   ConnectPayload,
@@ -191,10 +192,11 @@ export function executeQuery(
   queryId: string,
   limit: number,
   database: string,
+  consoleRef: ConsoleRef = {},
 ): Promise<QueryResponse> {
   return apiFetch<QueryResponse>('./api/query', {
     method: 'POST',
-    body: JSON.stringify({ sql, queryId, limit, database }),
+    body: JSON.stringify({ sql, queryId, limit, database, ...consoleRef }),
   });
 }
 
@@ -205,6 +207,18 @@ export function cancelQuery(queryId: string): Promise<CancelResponse> {
   );
 }
 
+/** Ends a console's connection. Also sent while the page goes away. */
+export function closeConsole(consoleId: string): void {
+  const headers = new Headers();
+  if (inMemoryAuthToken) headers.set('X-Auth-Token', inMemoryAuthToken);
+  void fetch(`./api/console/${encodeURIComponent(consoleId)}/close`, {
+    method: 'POST',
+    headers,
+    credentials: 'omit',
+    keepalive: true,
+  }).catch(() => {});
+}
+
 export function mutateData(payload: MutateRequest): Promise<MutateResponse> {
   return apiFetch<MutateResponse>('./api/data/mutate', {
     method: 'POST',
@@ -212,7 +226,7 @@ export function mutateData(payload: MutateRequest): Promise<MutateResponse> {
   });
 }
 
-export async function exportQueryBlob(payload: {
+export async function exportQueryBlob(payload: ConsoleRef & {
   sql: string;
   format: 'csv' | 'json';
   limit?: number;

@@ -19,26 +19,28 @@ import (
 )
 
 type fakeDB struct {
-	connected     bool
-	autoConnected bool
-	session       db.SessionInfo
-	connectErr    error
-	schemaResp    db.SchemaResponse
-	schemaErr     error
-	lastInclude   bool
-	queryResp     db.QueryResponse
-	queryErr      error
-	cancelMap     map[string]bool
-	lastMutateReq db.MutateRequest
-	mutateResp    db.MutateResponse
-	mutateErr     error
-	lastExportReq db.ExportRequest
-	exportErr     error
-	exportBody    string
-	exportName    string
-	exportType    string
-	databases     []string // names asked of InDatabase
-	databaseErr   error
+	connected      bool
+	autoConnected  bool
+	session        db.SessionInfo
+	connectErr     error
+	schemaResp     db.SchemaResponse
+	schemaErr      error
+	lastInclude    bool
+	queryResp      db.QueryResponse
+	queryErr       error
+	cancelMap      map[string]bool
+	lastMutateReq  db.MutateRequest
+	lastQueryReq   db.QueryRequest
+	closedConsoles []string
+	mutateResp     db.MutateResponse
+	mutateErr      error
+	lastExportReq  db.ExportRequest
+	exportErr      error
+	exportBody     string
+	exportName     string
+	exportType     string
+	databases      []string // names asked of InDatabase
+	databaseErr    error
 }
 
 func (f *fakeDB) InDatabase(_ context.Context, name string) (db.Session, error) {
@@ -49,9 +51,9 @@ func (f *fakeDB) InDatabase(_ context.Context, name string) (db.Session, error) 
 	return f, nil
 }
 
-func (f *fakeDB) IsConnected() bool            { return f.connected }
-func (f *fakeDB) IsAutoConnected() bool        { return f.autoConnected }
-func (f *fakeDB) SessionInfo() db.SessionInfo  { return f.session }
+func (f *fakeDB) IsConnected() bool           { return f.connected }
+func (f *fakeDB) IsAutoConnected() bool       { return f.autoConnected }
+func (f *fakeDB) SessionInfo() db.SessionInfo { return f.session }
 func (f *fakeDB) Connect(_ context.Context, p db.ConnectParams) (db.SessionInfo, error) {
 	if f.connectErr != nil {
 		return db.SessionInfo{}, f.connectErr
@@ -80,22 +82,24 @@ func (f *fakeDB) GetTableDDL(_ context.Context, schemaName, tableName string) (d
 		DDL:    `CREATE TABLE "public"."users" ("id" uuid NOT NULL);`,
 	}, nil
 }
-func (f *fakeDB) ExecuteQuery(_ context.Context, queryID, _ string, limit int) (db.QueryResponse, error) {
+func (f *fakeDB) ExecuteQuery(_ context.Context, req db.QueryRequest) (db.QueryResponse, error) {
+	f.lastQueryReq = req
 	if f.queryErr != nil {
 		return db.QueryResponse{}, f.queryErr
 	}
 	resp := f.queryResp
 	if resp.QueryID == "" {
-		resp.QueryID = queryID
+		resp.QueryID = req.QueryID
 	}
 	if resp.Limit == 0 {
-		resp.Limit = db.ClampLimit(limit)
+		resp.Limit = db.ClampLimit(req.Limit)
 	}
 	return resp, nil
 }
 func (f *fakeDB) Cancel(_ context.Context, queryID string) (bool, error) {
 	return f.cancelMap[queryID], nil
 }
+func (f *fakeDB) CloseConsole(id string) { f.closedConsoles = append(f.closedConsoles, id) }
 func (f *fakeDB) MutateData(_ context.Context, req db.MutateRequest) (db.MutateResponse, error) {
 	f.lastMutateReq = req
 	if f.mutateErr != nil {
@@ -543,8 +547,8 @@ type fakeRedis struct {
 	cmdResp       redis.CommandResponse
 }
 
-func (f *fakeRedis) IsConnected() bool            { return f.connected }
-func (f *fakeRedis) IsAutoConnected() bool        { return f.autoConnected }
+func (f *fakeRedis) IsConnected() bool              { return f.connected }
+func (f *fakeRedis) IsAutoConnected() bool          { return f.autoConnected }
 func (f *fakeRedis) SessionInfo() redis.SessionInfo { return f.session }
 func (f *fakeRedis) Connect(_ context.Context, p redis.ConnectParams) (redis.SessionInfo, error) {
 	f.connected = true
@@ -729,5 +733,36 @@ func TestRedisEndpointsAndSubpathAuth(t *testing.T) {
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"serverVersion":"16.6"`) {
 		t.Fatalf("session test failed: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestConsoleRequests(t *testing.T) {
+	f := &fakeDB{}
+	srv := newTestServer(t, f, "")
+	post := func(path, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		srv.serveHTTP(rec, httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)))
+		return rec
+	}
+
+	post("/api/query", `{"sql":"COMMIT","consoleId":"c1","inTransaction":true}`)
+	if want := (db.ConsoleRef{ConsoleID: "c1", InTransaction: true}); f.lastQueryReq.ConsoleRef != want {
+		t.Errorf("console = %+v, want %+v", f.lastQueryReq.ConsoleRef, want)
+	}
+
+	f.queryErr = &db.ConsoleError{Err: &pgconn.PgError{Code: "22012", Message: "division by zero"}, TxStatus: db.TxFailed}
+	rec := post("/api/query", `{"sql":"SELECT 1/0","consoleId":"c1"}`)
+	if body := rec.Body.String(); rec.Code != http.StatusBadRequest || !strings.Contains(body, `"sqlState":"22012"`) || !strings.Contains(body, `"txStatus":"failed"`) {
+		t.Errorf("SQL error: %d %s", rec.Code, body)
+	}
+
+	f.queryErr = &db.ConsoleError{Err: db.ErrTransactionLost, TxStatus: db.TxIdle}
+	rec = post("/api/query", `{"sql":"COMMIT","consoleId":"c1"}`)
+	if body := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(body, `"code":"TRANSACTION_LOST"`) {
+		t.Errorf("lost transaction: %d %s", rec.Code, body)
+	}
+
+	if rec := post("/explorer/x/api/console/c1/close", ""); rec.Code != http.StatusNoContent || len(f.closedConsoles) != 1 || f.closedConsoles[0] != "c1" {
+		t.Errorf("close: %d %v", rec.Code, f.closedConsoles)
 	}
 }

@@ -1,7 +1,17 @@
 export type ThemeMode = 'dark' | 'light';
 export type EngineMode = 'postgres' | 'redis';
 
+/** Transaction state of a console's connection. */
+export type TxStatus = 'idle' | 'active' | 'failed';
+
+/** Names the console a request runs in; see SPEC.md 5.4. */
+export interface ConsoleRef {
+  consoleId?: string;
+  inTransaction?: boolean;
+}
+
 export interface ApiErrorInfo {
+  txStatus?: TxStatus;
   code: string;
   message: string;
   sqlState?: string;
@@ -173,6 +183,7 @@ export interface QueryResponse {
   affectedRows: number | null;
   durationMs: number;
   notices: string[];
+  txStatus?: TxStatus;
 }
 
 export interface CancelResponse {
@@ -193,7 +204,7 @@ export interface DeleteRow {
   pk: Record<string, unknown>;
 }
 
-export interface MutateRequest {
+export interface MutateRequest extends ConsoleRef {
   database: string;
   schema: string;
   table: string;
@@ -251,6 +262,7 @@ export interface ConsoleTab {
   limit: number;
   page?: number;
   pendingChanges: PendingChanges;
+  txStatus: TxStatus;
   applying: boolean;
   mutateError: ApiErrorInfo | null;
   applyNotice: string | null;

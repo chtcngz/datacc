@@ -106,7 +106,7 @@ func (m *Manager) ExportQuery(
 	w io.Writer,
 	req ExportRequest,
 	setHeaders func(filename, contentType string),
-) error {
+) (err error) {
 	if strings.TrimSpace(req.SQL) == "" {
 		return newBadRequest("sql must not be empty")
 	}
@@ -121,13 +121,14 @@ func (m *Manager) ExportQuery(
 		return err
 	}
 
-	conn, err := pool.Acquire(ctx)
+	l, err := m.lease(ctx, req.ConsoleRef)
 	if err != nil {
 		return err
 	}
-	defer conn.Release()
+	defer l.release()
+	defer func() { err = l.fail(err) }()
 
-	rows, err := conn.Query(ctx, req.SQL, pgx.QueryExecModeSimpleProtocol)
+	rows, err := l.conn.Query(ctx, req.SQL, pgx.QueryExecModeSimpleProtocol)
 	if err != nil {
 		return err
 	}

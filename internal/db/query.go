@@ -12,7 +12,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type activeQuery struct {
@@ -21,6 +20,7 @@ type activeQuery struct {
 	pid       uint32
 	pgConn    *pgconn.PgConn
 	cancel    context.CancelFunc
+	keepConn  bool // a console's: cancelling must not cost it its connection
 	cancelled bool
 	done      bool
 	notices   []string
@@ -57,9 +57,9 @@ func (aq *activeQuery) markDone() {
 }
 
 type queryRegistry struct {
-	mu      sync.Mutex
-	byID    map[string]*activeQuery
-	byPID   map[uint32]*activeQuery
+	mu    sync.Mutex
+	byID  map[string]*activeQuery
+	byPID map[uint32]*activeQuery
 }
 
 func newQueryRegistry() *queryRegistry {
@@ -120,7 +120,8 @@ func (r *queryRegistry) addNotice(pid uint32, msg string) {
 
 // ExecuteQuery runs SQL using pgx.QueryExecModeSimpleProtocol without modifying the user's SQL.
 // Rows are capped during iteration; checking for the (limit+1)th row determines Truncated.
-func (m *Manager) ExecuteQuery(ctx context.Context, queryID, sqlText string, limit int) (QueryResponse, error) {
+func (m *Manager) ExecuteQuery(ctx context.Context, req QueryRequest) (resp QueryResponse, err error) {
+	sqlText := req.SQL
 	if strings.TrimSpace(sqlText) == "" {
 		return QueryResponse{}, fmt.Errorf("sql must not be empty")
 	}
@@ -130,33 +131,36 @@ func (m *Manager) ExecuteQuery(ctx context.Context, queryID, sqlText string, lim
 		return QueryResponse{}, err
 	}
 
-	queryID = strings.TrimSpace(queryID)
+	queryID := strings.TrimSpace(req.QueryID)
 	if queryID == "" {
 		queryID = GenerateUUIDv4()
 	}
-	limit = ClampLimit(limit)
+	limit := ClampLimit(req.Limit)
 
 	start := time.Now()
-	conn, err := pool.Acquire(ctx)
+	l, err := m.lease(ctx, req.ConsoleRef)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			return QueryResponse{}, ErrQueryCancelled
 		}
 		return QueryResponse{}, err
 	}
-	defer conn.Release()
+	defer l.release()
+	defer func() { err = l.fail(err) }()
+	conn := l.conn
 
 	m.markConnected(ctx, pool)
 
-	pgConn := conn.Conn().PgConn()
+	pgConn := conn.PgConn()
 	qCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	entry := &activeQuery{
-		queryID: queryID,
-		pid:     pgConn.PID(),
-		pgConn:  pgConn,
-		cancel:  cancel,
+		queryID:  queryID,
+		pid:      pgConn.PID(),
+		pgConn:   pgConn,
+		cancel:   cancel,
+		keepConn: l.console != nil,
 	}
 	m.registry.register(entry)
 	defer m.registry.unregister(entry)
@@ -226,8 +230,9 @@ func (m *Manager) ExecuteQuery(ctx context.Context, queryID, sqlText string, lim
 		dataRows = append(dataRows, row)
 	}
 
-	rowErr := rows.Err()
+	// Close first: it reads the statements that follow the first one, whose error counts too.
 	rows.Close()
+	rowErr := rows.Err()
 	cmdTag := rows.CommandTag()
 
 	if rowErr != nil {
@@ -274,6 +279,7 @@ func (m *Manager) ExecuteQuery(ctx context.Context, queryID, sqlText string, lim
 		AffectedRows: affectedRows,
 		DurationMs:   durationMs,
 		Notices:      entry.drainNotices(),
+		TxStatus:     l.txStatus(),
 	}, nil
 }
 
@@ -367,7 +373,7 @@ func evaluateResultTableMeta(fields []fieldOrigin, cat *tableCatalogInfo) (*Resu
 	return meta, colEditable
 }
 
-func loadTableCatalogByOID(ctx context.Context, conn *pgxpool.Conn, oid uint32) (*tableCatalogInfo, error) {
+func loadTableCatalogByOID(ctx context.Context, conn *pgx.Conn, oid uint32) (*tableCatalogInfo, error) {
 	var schemaName, tableName, relKindStr string
 	err := conn.QueryRow(ctx, `
 		SELECT n.nspname, c.relname, c.relkind::text
@@ -526,9 +532,18 @@ func (m *Manager) cancelEntry(ctx context.Context, entry *activeQuery) {
 		}
 	}
 	if cancelFn != nil {
+		if sent && entry.keepConn {
+			// Ending the context closes the connection, and with it the user's transaction: only
+			// for a server that does not react to the request.
+			time.AfterFunc(cancelGrace, cancelFn)
+			return
+		}
 		cancelFn()
 	}
 }
+
+// cancelGrace is how long a console's query gets to end after a cancel request.
+const cancelGrace = 3 * time.Second
 
 func isCancelledError(err error, entry *activeQuery) bool {
 	if entry != nil && entry.wasCancelled() {

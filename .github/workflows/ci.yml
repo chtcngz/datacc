@@ -26,6 +26,22 @@ jobs:
 
   go:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: secret
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      DATACC_TEST_PG_HOST: 127.0.0.1
+      DATACC_TEST_PG_PORT: "5432"
+      DATACC_TEST_PG_PASSWORD: secret
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

@@ -175,6 +175,18 @@ type QueryResponse struct {
 	AffectedRows *int64           `json:"affectedRows"`
 	DurationMs   float64          `json:"durationMs"`
 	Notices      []string         `json:"notices"`
+	// TxStatus is the state the run left its console in: "idle", "active" or "failed"; empty
+	// without a console.
+	TxStatus string `json:"txStatus,omitempty"`
+}
+
+// QueryRequest matches the POST /api/query request body.
+type QueryRequest struct {
+	ConsoleRef
+	Database string `json:"database,omitempty"` // "": the connected database
+	SQL      string `json:"sql"`
+	QueryID  string `json:"queryId"`
+	Limit    int    `json:"limit"`
 }
 
 // InsertRow represents a single row insertion in POST /api/data/mutate.
@@ -195,6 +207,7 @@ type DeleteRow struct {
 
 // MutateRequest matches the POST /api/data/mutate request body.
 type MutateRequest struct {
+	ConsoleRef
 	Database string      `json:"database,omitempty"` // "": the connected database
 	Schema   string      `json:"schema"`
 	Table    string      `json:"table"`
@@ -213,6 +226,7 @@ type MutateResponse struct {
 
 // ExportRequest matches the POST /api/export request body.
 type ExportRequest struct {
+	ConsoleRef
 	Database string `json:"database,omitempty"` // "": the connected database
 	SQL      string `json:"sql"`
 	Format   string `json:"format"`

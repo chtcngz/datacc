@@ -527,6 +527,8 @@ export function ResultsGrid({
   const [exportFormat, setExportFormat] = useState<'csv' | 'json' | 'sql' | 'tsv' | 'md'>('csv');
   const [whereDraft, setWhereDraft] = useState(whereClause);
   const [orderDraft, setOrderDraft] = useState(orderByClause);
+  useEffect(() => setWhereDraft(whereClause), [whereClause]);
+  useEffect(() => setOrderDraft(orderByClause), [orderByClause]);
   const [showPageSizeMenu, setShowPageSizeMenu] = useState(false);
   const [showPageMoreMenu, setShowPageMoreMenu] = useState(false);
   const [showValuePanel, setShowValuePanel] = useState(false);
@@ -2183,7 +2185,7 @@ export function ResultsGrid({
                             }
                             if (isTableTab && onApplyWhereOrder && colMeta) {
                               const quotedCol = `"${colMeta.col.name.replace(/"/g, '""')}"`;
-                              const curTrim = orderDraft.trim();
+                              const curTrim = orderByClause.trim();
                               const nextDir =
                                 curTrim.toLowerCase() === `${quotedCol.toLowerCase()} asc`
                                   ? 'desc'
@@ -2191,7 +2193,6 @@ export function ResultsGrid({
                                     ? ''
                                     : 'asc';
                               const nextOrder = nextDir ? `${quotedCol} ${nextDir}` : '';
-                              setOrderDraft(nextOrder);
                               onApplyWhereOrder(whereDraft, nextOrder);
                             } else {
                               header.column.getToggleSortingHandler()?.(e);

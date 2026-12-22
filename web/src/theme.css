@@ -2141,6 +2141,21 @@ textarea {
   background: var(--bg-header);
 }
 
+.unsaved-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.dg-tx-open {
+  color: var(--warning);
+}
+.dg-tx-open.failed {
+  color: var(--danger);
+}
+
 /* Faz 3: Redis Explorer, Viewer, CLI Console & Multi-Engine Controls */
 .rail-divider {
   width: 18px;
