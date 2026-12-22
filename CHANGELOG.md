@@ -3,6 +3,19 @@
 All notable changes to **datacc** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0](https://github.com/chtcngz/datacc/compare/v0.8.0...v0.9.0) (2026-12-22)
+
+
+### Features
+
+* **console:** results per statement, manual transactions, find and replace, kept tabs ([#9](https://github.com/chtcngz/datacc/issues/9)) ([13f542f](https://github.com/chtcngz/datacc/commit/13f542fa819e7fd094166e05f3a861ff16350bb9))
+* **grid:** foreign key navigation, filter by cell, typing over a cell ([#10](https://github.com/chtcngz/datacc/issues/10)) ([87e94fb](https://github.com/chtcngz/datacc/commit/87e94fbe2f925f3add87e25c507b71a8ff7f2961))
+
+
+### Bug Fixes
+
+* keep unsaved edits, open transactions and later errors from getting lost ([#7](https://github.com/chtcngz/datacc/issues/7)) ([4923ed2](https://github.com/chtcngz/datacc/commit/4923ed25611b31fb87b9701917d7a0bdf6e6f319))
+
 ## [0.8.0](https://github.com/chtcngz/datacc/compare/v0.7.0...v0.8.0) (2026-12-22)
 
 
