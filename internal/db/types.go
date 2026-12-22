@@ -102,17 +102,44 @@ type SchemaInfo struct {
 	IsSystem  bool           `json:"isSystem"`
 	Tables    []TableInfo    `json:"tables"`
 	Sequences []SequenceInfo `json:"sequences,omitempty"`
+	Routines  []RoutineInfo  `json:"routines,omitempty"`
+	Types     []TypeObject   `json:"types,omitempty"`
+}
+
+// RoutineInfo describes a function, procedure or aggregate.
+type RoutineInfo struct {
+	// OID tells overloads apart.
+	OID       uint32 `json:"oid"`
+	Name      string `json:"name"`
+	Kind      string `json:"kind"` // "function", "procedure" or "aggregate"
+	Arguments string `json:"arguments"`
+	Returns   string `json:"returns,omitempty"`
+}
+
+// TypeObject describes a type made with CREATE TYPE or CREATE DOMAIN.
+type TypeObject struct {
+	Name       string `json:"name"`
+	Kind       string `json:"kind"` // "enum", "domain", "range" or "composite"
+	Definition string `json:"definition"`
+}
+
+// TriggerInfo describes a trigger on a relation.
+type TriggerInfo struct {
+	Name       string `json:"name"`
+	Enabled    bool   `json:"enabled"`
+	Definition string `json:"definition"`
 }
 
 // TableInfo describes a table, view, materialized view, or foreign table.
 type TableInfo struct {
-	Name          string       `json:"name"`
-	Kind          string       `json:"kind"`
-	EstimatedRows *int64       `json:"estimatedRows"`
-	PrimaryKey    []string     `json:"primaryKey"`
-	Columns       []ColumnInfo `json:"columns"`
-	Keys          []KeyInfo    `json:"keys,omitempty"`
-	Indexes       []IndexInfo  `json:"indexes"`
+	Name          string        `json:"name"`
+	Kind          string        `json:"kind"`
+	EstimatedRows *int64        `json:"estimatedRows"`
+	PrimaryKey    []string      `json:"primaryKey"`
+	Columns       []ColumnInfo  `json:"columns"`
+	Keys          []KeyInfo     `json:"keys,omitempty"`
+	Indexes       []IndexInfo   `json:"indexes"`
+	Triggers      []TriggerInfo `json:"triggers,omitempty"`
 }
 
 // ColumnInfo describes a column of a relation.

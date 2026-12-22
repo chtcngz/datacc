@@ -106,6 +106,27 @@ export interface SequenceInfo {
   dataType?: string;
 }
 
+/** A function, procedure or aggregate; `oid` tells overloads apart. */
+export interface RoutineInfo {
+  oid: number;
+  name: string;
+  kind: 'function' | 'procedure' | 'aggregate';
+  arguments: string;
+  returns?: string;
+}
+
+export interface TypeObject {
+  name: string;
+  kind: 'enum' | 'domain' | 'range' | 'composite';
+  definition: string;
+}
+
+export interface TriggerInfo {
+  name: string;
+  enabled: boolean;
+  definition: string;
+}
+
 export interface KeyInfo {
   name: string;
   type: 'primary' | 'unique' | 'foreign';
@@ -118,6 +139,8 @@ export interface SchemaInfo {
   isSystem: boolean;
   tables: TableInfo[];
   sequences?: SequenceInfo[];
+  routines?: RoutineInfo[];
+  types?: TypeObject[];
 }
 
 export type RelationKind = 'table' | 'view' | 'matview' | 'foreign_table';
@@ -130,6 +153,7 @@ export interface TableInfo {
   columns: ColumnInfo[];
   keys?: KeyInfo[];
   indexes: IndexInfo[];
+  triggers?: TriggerInfo[];
 }
 
 export interface ColumnInfo {

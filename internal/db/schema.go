@@ -365,6 +365,23 @@ func (m *Manager) GetSchema(ctx context.Context, includeSystem bool) (SchemaResp
 		seqRows.Close()
 	}
 
+	// 7. Functions, types and triggers. A server that lacks a catalog column still shows the rest.
+	_ = loadRoutines(ctx, pool, includeSystem, func(schema string, r RoutineInfo) {
+		if sc := schemaMap[schema]; sc != nil {
+			sc.Routines = append(sc.Routines, r)
+		}
+	})
+	_ = loadTypes(ctx, pool, includeSystem, func(schema string, t TypeObject) {
+		if sc := schemaMap[schema]; sc != nil {
+			sc.Types = append(sc.Types, t)
+		}
+	})
+	_ = loadTriggers(ctx, pool, includeSystem, func(schema, table string, tr TriggerInfo) {
+		if t := tableMap[tableKey{schema: schema, table: table}]; t != nil {
+			t.Triggers = append(t.Triggers, tr)
+		}
+	})
+
 	return SchemaResponse{
 		Database:       dbName,
 		ServerVersion:  version,

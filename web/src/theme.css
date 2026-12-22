@@ -4678,3 +4678,83 @@ button.col-sort-icon:hover {
 .dg-tab-bar {
   box-shadow: inset 0 2px 0 var(--conn-color, transparent);
 }
+
+/* Structure and parameter dialogs */
+.structure-body {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 14px;
+  overflow: auto;
+}
+.structure-body > .btn {
+  align-self: flex-start;
+}
+.structure-name,
+.structure-check,
+.param-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+}
+.param-row code {
+  width: 130px;
+  flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+}
+.structure-columns {
+  max-height: 40vh;
+  overflow: auto;
+  flex-shrink: 0;
+}
+.structure-columns table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.structure-columns th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 4px 6px;
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+.structure-columns td {
+  padding: 2px 4px;
+}
+.structure-columns td.c {
+  width: 60px;
+  text-align: center;
+}
+.structure-sql {
+  margin: 0;
+  max-height: 22vh;
+  overflow: auto;
+  flex-shrink: 0;
+  padding: 8px 10px;
+  background: var(--bg-editor);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+.tree-icon.fn {
+  color: var(--syntax-func);
+}
+.tree-icon.trg {
+  color: var(--warning);
+}
+.tree-row-leaf.off .tree-label {
+  opacity: 0.55;
+  text-decoration: line-through;
+}

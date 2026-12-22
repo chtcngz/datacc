@@ -2,12 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { buildJdbcUrl, quoteIdent } from '../api';
 import { isToggleClick } from '../treeClick';
 import type { SqlObject } from '../sqlObjects';
+import { qualified, type ObjectRef } from '../tableSql';
+import type { StructureChange } from './StructureDialog';
 import { ContextMenu, type MenuItem, type MenuState } from './ContextMenu';
 import type {
   ColumnInfo,
   DatabaseInfo,
   DatabaseSchemaState,
   DataSourceConfig,
+  RoutineInfo,
   SchemaInfo,
   SchemaResponse,
   TableInfo,
@@ -20,8 +23,10 @@ import {
   DatabaseIcon,
   DockSwapIcon,
   DuplicateIcon,
+  EditIcon,
   EyeIcon,
   FolderIcon,
+  FunctionIcon,
   IndexIcon,
   KeyIcon,
   PlayIcon,
@@ -35,6 +40,7 @@ import {
   TableDataIcon,
   TableIcon,
   TrashIcon,
+  TriggerIcon,
   TypeArrayIcon,
   TypeBinaryIcon,
   TypeBoolIcon,
@@ -69,6 +75,9 @@ interface SchemaExplorerProps {
   onOpenCustomSQL: (title: string, sql: string, autoRun: boolean, database: string) => void;
   onViewDDL?: (schemaName: string, tableName: string, database: string) => void;
   onQuickDoc: (object: SqlObject, database: string) => void;
+  /** Opens the dialog that makes, changes, renames or drops something. */
+  onChangeStructure: (change: StructureChange, database: string) => void;
+  onOpenRoutine: (routine: RoutineInfo, database: string) => void;
   onNewConsole?: (database?: string) => void;
   onOpenProperties: (dsId?: string) => void;
   onAddDataSource: () => void;
@@ -96,6 +105,14 @@ interface DSContextMenuState {
 }
 
 type ContextMenuState = TableContextMenuState | DSContextMenuState;
+
+/** How SQL names each kind of relation. */
+const RELATION_WORDS = {
+  table: 'table',
+  view: 'view',
+  matview: 'materialized view',
+  foreign_table: 'foreign table',
+} as const;
 
 function isViewKind(kind: TableInfo['kind']): boolean {
   return kind === 'view' || kind === 'matview';
@@ -241,8 +258,12 @@ function filterSchemas(schemas: SchemaInfo[], needle: string): SchemaInfo[] {
     const sequences = (sc.sequences ?? []).filter(
       (seq) => schemaMatch || seq.name.toLowerCase().includes(needle),
     );
-    if (schemaMatch || tables.length > 0 || sequences.length > 0) {
-      out.push({ ...sc, tables, sequences });
+    const named = <T extends { name: string }>(list: T[] | undefined) =>
+      (list ?? []).filter((x) => schemaMatch || x.name.toLowerCase().includes(needle));
+    const routines = named(sc.routines);
+    const types = named(sc.types);
+    if (schemaMatch || tables.length + sequences.length + routines.length + types.length > 0) {
+      out.push({ ...sc, tables, sequences, routines, types });
     }
   }
   return out;
@@ -284,6 +305,8 @@ export function SchemaExplorer({
   onOpenCustomSQL,
   onViewDDL,
   onQuickDoc,
+  onChangeStructure,
+  onOpenRoutine,
   onNewConsole,
   onOpenProperties,
   onAddDataSource,
@@ -410,7 +433,7 @@ export function SchemaExplorer({
     e.stopPropagation();
     setSelectedNode({ database, schemaName, table });
     const menuW = 240;
-    const menuH = table.kind === 'table' ? 298 : 204;
+    const menuH = table.kind === 'table' ? 422 : 300;
     const x = Math.min(Math.max(8, e.clientX), window.innerWidth - menuW - 8);
     const y = Math.min(Math.max(8, e.clientY), window.innerHeight - menuH - 8);
     setCtxMenu({ kind: 'table', x, y, database, schemaName, table });
@@ -587,8 +610,112 @@ export function SchemaExplorer({
       ...(definition
         ? [{ label: 'Copy Definition', icon: <CopyIcon size={12} />, run: () => copyText(definition, 'definition') }]
         : []),
+      ...(part.kind === 'column' && isViewKind(table.kind)
+        ? []
+        : [
+            null,
+            ...structureItems(
+              {
+                kind: part.kind === 'key' ? 'constraint' : part.kind,
+                schema: schemaName,
+                table: table.name,
+                name: part.name,
+              },
+              database,
+            ),
+          ]),
     ]);
   };
+
+  const structureItems = (ref: ObjectRef, database: string): MenuItem[] => [
+    {
+      label: 'Rename…',
+      icon: <EditIcon size={12} />,
+      run: () => onChangeStructure({ kind: 'rename', ref }, database),
+    },
+    { label: 'Drop…', icon: <TrashIcon size={12} />, run: () => onChangeStructure({ kind: 'drop', ref }, database) },
+  ];
+  const newTableItem = (schemaName: string, database: string): MenuItem => ({
+    label: 'New Table…',
+    icon: <PlusIcon size={12} />,
+    run: () => onChangeStructure({ kind: 'table', schema: schemaName, table: null }, database),
+  });
+
+  /** A folder of the tree with its rows, shown once it is opened. */
+  const renderFolder = (key: string, name: string, count: number, rows: () => JSX.Element[], force = false) => (
+    <div key={key}>
+      <div
+        className="tree-row tree-row-section"
+        onClick={() => toggleKey(key)}
+        onContextMenu={(e) => openFolderMenu(e, name, key)}
+      >
+        <button type="button" className="chevron-btn" aria-label={`Toggle ${name}`}>
+          {isOpen(key, force) ? <ChevronDownIcon size={11} /> : <ChevronRightIcon size={11} />}
+        </button>
+        <span className="tree-icon folder">
+          <FolderIcon size={13} />
+        </span>
+        <span className="tree-label">{name}</span>
+        <span className="tree-count">{count}</span>
+      </div>
+      {isOpen(key, force) && <div className="tree-children-indent">{rows()}</div>}
+    </div>
+  );
+
+  const renderRoutine = (db: string, schemaName: string, r: RoutineInfo) => {
+    const signature = `${r.name}(${r.arguments})`;
+    const hasSource = r.kind !== 'aggregate';
+    return (
+      <div
+        key={r.oid}
+        className="tree-row tree-row-leaf"
+        title={`${r.kind} ${signature}${r.returns ? ` returns ${r.returns}` : ''}`}
+        onDoubleClick={() => hasSource && onOpenRoutine(r, db)}
+        onContextMenu={(e) =>
+          openObjMenu(e, signature, [
+            {
+              label: 'Edit Source',
+              icon: <ConsoleIcon size={12} />,
+              disabled: !hasSource,
+              run: () => onOpenRoutine(r, db),
+            },
+            {
+              label: r.kind === 'procedure' ? 'New Console: CALL' : 'New Console: SELECT',
+              icon: <PlayIcon size={11} />,
+              run: () =>
+                onOpenCustomSQL(
+                  r.name,
+                  `${r.kind === 'procedure' ? 'call' : 'select'} ${qualified(schemaName, r.name)}(${r.arguments ? `/* ${r.arguments} */` : ''});`,
+                  false,
+                  db,
+                ),
+            },
+            null,
+            ...structureItems({ kind: r.kind, schema: schemaName, name: r.name, arguments: r.arguments }, db),
+            null,
+            copyNameItem(r.name),
+          ])
+        }
+      >
+        <span className="tree-icon fn">
+          <FunctionIcon size={12} />
+        </span>
+        <span className="tree-label">{r.name}</span>
+        <span className="tree-meta-inline">
+          ({r.arguments}){r.returns ? `: ${r.returns}` : ''}
+        </span>
+      </div>
+    );
+  };
+
+  const definitionItems = (name: string, definition: string, database: string): MenuItem[] => [
+    {
+      label: 'Open Definition',
+      icon: <ConsoleIcon size={12} />,
+      run: () => onOpenCustomSQL(name, definition, false, database),
+    },
+    { label: 'Copy Definition', icon: <CopyIcon size={12} />, run: () => copyText(definition, 'definition') },
+  ];
 
   const refreshItem: MenuItem = { label: 'Refresh', icon: <RefreshIcon size={12} />, run: onRefresh };
   const newConsoleItem = (database: string): MenuItem => ({
@@ -625,6 +752,7 @@ export function SchemaExplorer({
     const isSel =
       selectedNode?.database === db && selectedNode.schemaName === scName && selectedNode.table.name === tbl.name;
     const keys = tbl.keys ?? [];
+    const triggers = tbl.triggers ?? [];
     const foreign = new Set(keys.filter((k) => k.type === 'foreign').flatMap((k) => k.columns));
     const indexed = new Set(tbl.indexes.filter((i) => !i.primary).flatMap((i) => i.columns));
     /** What a column, key or index row needs to be selected and right-clicked. */
@@ -827,6 +955,31 @@ export function SchemaExplorer({
                 )}
               </>
             )}
+
+            {triggers.length > 0 &&
+              renderFolder(dbKey(db, `g:${scName}.${tbl.name}`), 'triggers', triggers.length, () =>
+                triggers.map((tr) => (
+                  <div
+                    key={tr.name}
+                    className={`tree-row tree-row-leaf${tr.enabled ? '' : ' off'}`}
+                    title={`${tr.definition}${tr.enabled ? '' : ' (disabled)'}`}
+                    onDoubleClick={() => onOpenCustomSQL(tr.name, tr.definition, false, db)}
+                    onContextMenu={(e) =>
+                      openObjMenu(e, `${tbl.name}.${tr.name}`, [
+                        ...definitionItems(tr.name, tr.definition, db),
+                        copyNameItem(tr.name),
+                        null,
+                        ...structureItems({ kind: 'trigger', schema: scName, table: tbl.name, name: tr.name }, db),
+                      ])
+                    }
+                  >
+                    <span className="tree-icon trg">
+                      <TriggerIcon size={12} />
+                    </span>
+                    <span className="tree-label">{tr.name}</span>
+                  </div>
+                )),
+              )}
           </div>
         )}
       </div>
@@ -958,7 +1111,7 @@ export function SchemaExplorer({
               ref={filterInputRef}
               type="text"
               className="input"
-              placeholder="Filter tables, columns, sequences…"
+              placeholder="Filter tables, columns, functions…"
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
             />
@@ -1118,6 +1271,8 @@ export function SchemaExplorer({
                               const regularTables = sc.tables.filter((t) => !isViewKind(t.kind));
                               const views = sc.tables.filter((t) => isViewKind(t.kind));
                               const sequences = sc.sequences ?? [];
+                              const routines = sc.routines ?? [];
+                              const types = sc.types ?? [];
                               const tFolderKey = dbKey(db, `f:tables:${sc.name}`);
                               const vFolderKey = dbKey(db, `f:views:${sc.name}`);
                               const seqFolderKey = dbKey(db, `f:seqs:${sc.name}`);
@@ -1130,7 +1285,10 @@ export function SchemaExplorer({
                                     onContextMenu={(e) =>
                                       openObjMenu(e, `${db}.${sc.name}`, [
                                         newConsoleItem(db),
+                                        newTableItem(sc.name, db),
                                         refreshItem,
+                                        null,
+                                        ...structureItems({ kind: 'schema', schema: sc.name, name: sc.name }, db),
                                         null,
                                         copyNameItem(sc.name),
                                       ])
@@ -1273,6 +1431,11 @@ export function SchemaExplorer({
                                                       },
                                                       null,
                                                       copyNameItem(seq.name),
+                                                      null,
+                                                      ...structureItems(
+                                                        { kind: 'sequence', schema: sc.name, name: seq.name },
+                                                        db,
+                                                      ),
                                                     ])
                                                   }
                                                   title={`${sc.name}.${seq.name} (${seq.dataType ?? 'bigint'})`}
@@ -1287,6 +1450,53 @@ export function SchemaExplorer({
                                           )}
                                         </>
                                       )}
+
+                                      {routines.length > 0 &&
+                                        renderFolder(
+                                          dbKey(db, `f:routines:${sc.name}`),
+                                          'routines',
+                                          routines.length,
+                                          () => routines.map((r) => renderRoutine(db, sc.name, r)),
+                                          true,
+                                        )}
+
+                                      {types.length > 0 &&
+                                        renderFolder(
+                                          dbKey(db, `f:types:${sc.name}`),
+                                          'types',
+                                          types.length,
+                                          () =>
+                                            types.map((ty) => (
+                                              <div
+                                                key={ty.name}
+                                                className="tree-row tree-row-leaf"
+                                                title={ty.definition}
+                                                onDoubleClick={() => onOpenCustomSQL(ty.name, ty.definition, false, db)}
+                                                onContextMenu={(e) =>
+                                                  openObjMenu(e, `${sc.name}.${ty.name}`, [
+                                                    ...definitionItems(ty.name, ty.definition, db),
+                                                    copyNameItem(ty.name),
+                                                    null,
+                                                    ...structureItems(
+                                                      {
+                                                        kind: ty.kind === 'domain' ? 'domain' : 'type',
+                                                        schema: sc.name,
+                                                        name: ty.name,
+                                                      },
+                                                      db,
+                                                    ),
+                                                  ])
+                                                }
+                                              >
+                                                <span className="tree-icon t-json">
+                                                  <TypeJsonIcon />
+                                                </span>
+                                                <span className="tree-label">{ty.name}</span>
+                                                <span className="tree-meta-inline">{ty.kind}</span>
+                                              </div>
+                                            )),
+                                          true,
+                                        )}
                                     </div>
                                   )}
                                 </div>
@@ -1543,6 +1753,40 @@ export function SchemaExplorer({
             <CopyIcon size={12} />
             <span>Copy Quoted Name</span>
           </button>
+          <div className="context-menu-divider" />
+          {[
+            newTableItem(ctxMenu.schemaName, ctxMenu.database),
+            ...(ctxMenu.table.kind === 'table'
+              ? [
+                  {
+                    label: 'Modify Table…',
+                    icon: <EditIcon size={12} />,
+                    run: () =>
+                      onChangeStructure(
+                        { kind: 'table', schema: ctxMenu.schemaName, table: ctxMenu.table },
+                        ctxMenu.database,
+                      ),
+                  },
+                ]
+              : []),
+            ...structureItems(
+              { kind: RELATION_WORDS[ctxMenu.table.kind], schema: ctxMenu.schemaName, name: ctxMenu.table.name },
+              ctxMenu.database,
+            ),
+          ].map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              className="context-menu-item"
+              onClick={() => {
+                setCtxMenu(null);
+                item.run();
+              }}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          ))}
         </div>
       )}
     </aside>
