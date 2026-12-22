@@ -1,4 +1,4 @@
-import { quoteIdent } from './api';
+import { quoteIdent } from './api.ts';
 import type {
   MutateRequest,
   PendingChanges,
@@ -186,29 +186,25 @@ function getQualifiedTableName(result: QueryResponse): string {
 }
 
 function buildWhereClauseFromRow(result: QueryResponse, originalRow: unknown[]): string {
-  const pkCols = result.table?.primaryKey ?? [];
-  if (pkCols.length > 0) {
-    const parts: string[] = [];
-    for (const pkName of pkCols) {
-      const idx = result.columns.findIndex((c) => c.name === pkName);
-      if (idx >= 0) {
-        const val = originalRow[idx];
-        const colType = result.columns[idx].dataType;
-        if (val === null || val === undefined) {
-          parts.push(`${quoteIdent(pkName)} IS NULL`);
-        } else {
-          parts.push(`${quoteIdent(pkName)} = ${formatSQLLiteral(val, colType)}`);
-        }
-      }
-    }
-    if (parts.length > 0) return parts.join(' AND ');
+  const columnTest = (idx: number): string => {
+    const { name, dataType } = result.columns[idx];
+    const val = originalRow[idx];
+    return val === null || val === undefined
+      ? `${quoteIdent(name)} IS NULL`
+      : `${quoteIdent(name)} = ${formatSQLLiteral(val, dataType)}`;
+  };
+  const pkIdx = (result.table?.primaryKey ?? []).map((pk) =>
+    result.columns.findIndex((c) => c.name === pk),
+  );
+  if (pkIdx.length > 0 && pkIdx.every((idx) => idx >= 0)) {
+    return pkIdx.map(columnTest).join(' AND ');
   }
-  const firstCol = result.columns[0];
-  if (!firstCol) return '1 = 0';
-  const val = originalRow[0];
-  return val === null || val === undefined
-    ? `${quoteIdent(firstCol.name)} IS NULL`
-    : `${quoteIdent(firstCol.name)} = ${formatSQLLiteral(val, firstCol.dataType)}`;
+  // Without the whole primary key, one column could match other rows too, so every column is tested.
+  // json has no equality operator in PostgreSQL.
+  const parts = result.columns
+    .map((c, idx) => (c.dataType === 'json' && originalRow[idx] != null ? '' : columnTest(idx)))
+    .filter(Boolean);
+  return parts.length > 0 ? parts.join(' AND ') : '1 = 0';
 }
 
 export function buildRowInsertSQL(result: QueryResponse, effectiveRow: unknown[]): string {
@@ -249,15 +245,6 @@ export function buildRowDeleteSQL(result: QueryResponse, originalRow: unknown[])
   return `DELETE FROM ${qualified} WHERE ${where};`;
 }
 
-export function buildRowJSON(result: QueryResponse, effectiveRow: unknown[]): string {
-  const keys = deduplicateColumnNames(result.columns.map((c) => c.name));
-  const obj: Record<string, unknown> = {};
-  for (let i = 0; i < keys.length; i++) {
-    obj[keys[i]] = effectiveRow[i] === undefined ? null : effectiveRow[i];
-  }
-  return JSON.stringify(obj, null, 2);
-}
-
 export function buildSQLInsertsFromGrid(
   result: QueryResponse,
   rowsToExport?: unknown[][],
@@ -267,6 +254,16 @@ export function buildSQLInsertsFromGrid(
     return `-- No rows to export for ${getQualifiedTableName(result)}\n`;
   }
   return rows.map((row) => buildRowInsertSQL(result, row)).join('\n') + '\n';
+}
+
+/** One INSERT statement that holds every row. */
+export function buildMultiRowInsertSQL(result: QueryResponse): string {
+  if (result.rows.length === 0) return buildSQLInsertsFromGrid(result);
+  const cols = result.columns.map((c) => quoteIdent(c.name || 'column')).join(', ');
+  const tuples = result.rows.map(
+    (row) => `  (${result.columns.map((c, i) => formatSQLLiteral(row[i], c.dataType)).join(', ')})`,
+  );
+  return `INSERT INTO ${getQualifiedTableName(result)} (${cols}) VALUES\n${tuples.join(',\n')};\n`;
 }
 
 /** Builds a human-readable BEGIN ... COMMIT SQL preview matching mutateData execution order. */
@@ -344,6 +341,29 @@ export function buildCSVFromGrid(result: QueryResponse): string {
     lines.push(fields.join(','));
   }
   return lines.join('\r\n') + '\r\n';
+}
+
+export function buildDelimitedFromGrid(result: QueryResponse, delim: string): string {
+  const lines = [result.columns.map((c) => c.name).join(delim)];
+  for (const row of result.rows) {
+    lines.push(row.map((v) => cellToCSVString(v).replace(/\r?\n|\t/g, ' ')).join(delim));
+  }
+  return lines.join('\n');
+}
+
+export function buildMarkdownFromGrid(result: QueryResponse): string {
+  const esc = (v: unknown) =>
+    v === null || v === undefined
+      ? 'NULL'
+      : cellToCSVString(v).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+  const lines = [
+    `| ${result.columns.map((c) => c.name).join(' | ')} |`,
+    `| ${result.columns.map(() => '---').join(' | ')} |`,
+  ];
+  for (const row of result.rows) {
+    lines.push(`| ${row.map(esc).join(' | ')} |`);
+  }
+  return lines.join('\n');
 }
 
 export function deduplicateColumnNames(cols: string[]): string[] {

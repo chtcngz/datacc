@@ -20,6 +20,7 @@ import {
 import { ResultsGrid } from './ResultsGrid';
 import { SqlEditor, type CursorPosition } from './SqlEditor';
 import { countPendingChanges } from '../sqlPreview';
+import type { NullEdits } from '../pendingEdits';
 import { formatSQL } from '../sqlFormat';
 
 interface ConsolePaneProps {
@@ -43,9 +44,10 @@ interface ConsolePaneProps {
   onCancelTab: (tabId: string) => void;
   onCursorChange: (pos: CursorPosition) => void;
   onAddRow: (tabId: string) => void;
-  onDuplicateRow: (tabId: string, values: Record<string, unknown>) => void;
-  onToggleDeleteRow: (tabId: string, rowIndex: number) => void;
-  onRemoveInsertRow: (tabId: string, tempId: string) => void;
+  onDuplicateRows: (tabId: string, rows: Record<string, unknown>[]) => void;
+  onSetRowsDeleted: (tabId: string, rowIndexes: number[], deleted: boolean) => void;
+  onSetCellsNull: (tabId: string, edits: NullEdits) => void;
+  onRemoveInsertRows: (tabId: string, tempIds: string[]) => void;
   onUpdateCell: (tabId: string, rowIndex: number, colName: string, colIndex: number, value: unknown) => void;
   onUpdateInsertCell: (tabId: string, tempId: string, colName: string, value: unknown | undefined) => void;
   onRevertChanges: (tabId: string) => void;
@@ -96,9 +98,10 @@ export function ConsolePane({
   onCancelTab,
   onCursorChange,
   onAddRow,
-  onDuplicateRow,
-  onToggleDeleteRow,
-  onRemoveInsertRow,
+  onDuplicateRows,
+  onSetRowsDeleted,
+  onSetCellsNull,
+  onRemoveInsertRows,
   onUpdateCell,
   onUpdateInsertCell,
   onRevertChanges,
@@ -236,9 +239,10 @@ export function ConsolePane({
       totalRowCount={activeTab.totalRowCount ?? null}
       countingRows={activeTab.countingRows ?? false}
       onAddRow={() => onAddRow(activeTab.id)}
-      onDuplicateRow={(vals) => onDuplicateRow(activeTab.id, vals)}
-      onToggleDeleteRow={(rowIndex) => onToggleDeleteRow(activeTab.id, rowIndex)}
-      onRemoveInsertRow={(tempId) => onRemoveInsertRow(activeTab.id, tempId)}
+      onDuplicateRows={(rows) => onDuplicateRows(activeTab.id, rows)}
+      onSetRowsDeleted={(rowIndexes, deleted) => onSetRowsDeleted(activeTab.id, rowIndexes, deleted)}
+      onSetCellsNull={(edits) => onSetCellsNull(activeTab.id, edits)}
+      onRemoveInsertRows={(tempIds) => onRemoveInsertRows(activeTab.id, tempIds)}
       onUpdateCell={(rowIndex, colName, colIndex, value) =>
         onUpdateCell(activeTab.id, rowIndex, colName, colIndex, value)
       }
