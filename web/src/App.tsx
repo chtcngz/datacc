@@ -40,6 +40,7 @@ import {
   TypeTextIcon,
   ViewIcon,
 } from './components/Icons';
+import { CompareDialog, type CompareSide } from './components/CompareDialog';
 import { DiagramView, type DiagramTarget } from './components/DiagramView';
 import { ImportDialog, type ImportTarget } from './components/ImportDialog';
 import { ParametersModal } from './components/ParametersModal';
@@ -1756,6 +1757,21 @@ export default function App() {
   const [importTarget, setImportTarget] = useState<(ImportTarget & { database: string }) | null>(null);
   const closeImport = useCallback(() => setImportTarget(null), []);
 
+  const [comparing, setComparing] = useState<CompareSide | null>(null);
+  const closeCompare = useCallback(() => setComparing(null), []);
+  const schemasOf = useCallback(
+    (database: string) =>
+      (database === schema?.database ? schema : otherSchemas[database]?.schema)?.schemas.filter((s) => !s.isSystem) ?? null,
+    [schema, otherSchemas],
+  );
+  const schemaErrorOf = useCallback((database: string) => otherSchemas[database]?.error ?? null, [otherSchemas]);
+  const needDatabase = useCallback(
+    (database: string) => {
+      if (!otherSchemasRef.current[database]?.loading) void loadDatabase(database, includeSystem);
+    },
+    [loadDatabase, includeSystem],
+  );
+
   const [diagram, setDiagram] = useState<(DiagramTarget & { database: string }) | null>(null);
   const closeDiagram = useCallback(() => setDiagram(null), []);
   const handleShowDiagram = (schemaName: string, table: string | null, database: string) => {
@@ -1990,6 +2006,9 @@ export default function App() {
       onOpenRoutine={(routine, database) => void handleOpenRoutine(routine, database)}
       onImport={handleImport}
       onShowDiagram={handleShowDiagram}
+      onCompare={(schemaName, table, database) =>
+        setComparing({ database: database || (schema?.database ?? ''), schema: schemaName, table: table ?? '' })
+      }
       onNewConsole={handleAddTab}
       onOpenProperties={handleOpenProperties}
       onAddDataSource={handleAddDataSource}
@@ -2377,6 +2396,21 @@ export default function App() {
             .flatMap((s) => (s.types ?? []).map((ty) => (s.name === 'public' ? ident(ty.name) : qualified(s.name, ty.name)))) ?? []}
           onRun={handleRunStructure}
           onClose={closeStructure}
+        />
+      )}
+
+      {comparing && (
+        <CompareDialog
+          start={comparing}
+          databases={(schema?.databases ?? []).filter((d) => d.connectable).map((d) => d.name)}
+          schemasOf={schemasOf}
+          loadError={schemaErrorOf}
+          onNeedDatabase={needDatabase}
+          onOpenScript={(title, sql, database) => {
+            closeCompare();
+            handleOpenCustomSQL(title, sql, false, database === schema?.database ? '' : database);
+          }}
+          onClose={closeCompare}
         />
       )}
 
