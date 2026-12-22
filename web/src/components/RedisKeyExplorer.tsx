@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildRedisUrl } from '../api';
+import { isToggleClick } from '../treeClick';
 import type { RedisDataSourceConfig, RedisKeySummary, RedisKeyType } from '../types';
 import {
   ChevronDownIcon,
@@ -574,12 +575,12 @@ export function RedisKeyExplorer({
               <div
                 className={`tree-row tree-row-ds${isSelectedDs ? ' selected-node' : ''}${isActive ? ' active-ds' : ' inactive-ds'}`}
                 tabIndex={0}
-                onClick={() => {
+                onClick={(e) => {
                   setSelectedDsId(ds.id);
+                  if (isActive && isToggleClick(e)) toggleFolder(dsKey);
                 }}
                 onDoubleClick={() => {
                   if (!isActive) onActivateDataSource(ds);
-                  else toggleFolder(dsKey);
                 }}
                 onContextMenu={(e) => {
                   e.preventDefault();
