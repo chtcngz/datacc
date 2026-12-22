@@ -41,6 +41,7 @@ import {
   triggerBlobDownload,
   valuesEqual,
 } from './sqlPreview';
+import { setCellsNull, setRowsDeleted, type NullEdits } from './pendingEdits';
 import type {
   ConnectPayload,
   ConsoleTab,
@@ -935,7 +936,7 @@ export default function App() {
     );
   }, []);
 
-  const handleDuplicateRow = useCallback((tabId: string, values: Record<string, unknown>) => {
+  const handleDuplicateRows = useCallback((tabId: string, rows: Record<string, unknown>[]) => {
     setTabs((prev) =>
       prev.map((t) => {
         if (t.id !== tabId) return t;
@@ -945,34 +946,47 @@ export default function App() {
           applyNotice: null,
           pendingChanges: {
             ...t.pendingChanges,
-            inserts: [{ tempId: generateQueryId(), values }, ...t.pendingChanges.inserts],
+            inserts: [
+              ...rows.map((values) => ({ tempId: generateQueryId(), values })),
+              ...t.pendingChanges.inserts,
+            ],
           },
         };
       }),
     );
   }, []);
 
-  const handleToggleDeleteRow = useCallback((tabId: string, rowIndex: number) => {
+  const handleSetRowsDeleted = useCallback((tabId: string, rowIndexes: number[], deleted: boolean) => {
     setTabs((prev) =>
-      prev.map((t) => {
-        if (t.id !== tabId) return t;
-        const nextDeletes = { ...t.pendingChanges.deletes };
-        if (nextDeletes[rowIndex]) {
-          delete nextDeletes[rowIndex];
-        } else {
-          nextDeletes[rowIndex] = true;
-        }
-        return {
-          ...t,
-          mutateError: null,
-          applyNotice: null,
-          pendingChanges: { ...t.pendingChanges, deletes: nextDeletes },
-        };
-      }),
+      prev.map((t) =>
+        t.id === tabId
+          ? {
+              ...t,
+              mutateError: null,
+              applyNotice: null,
+              pendingChanges: setRowsDeleted(t.pendingChanges, rowIndexes, deleted),
+            }
+          : t,
+      ),
     );
   }, []);
 
-  const handleRemoveInsertRow = useCallback((tabId: string, tempId: string) => {
+  const handleSetCellsNull = useCallback((tabId: string, edits: NullEdits) => {
+    setTabs((prev) =>
+      prev.map((t) =>
+        t.id === tabId && t.result
+          ? {
+              ...t,
+              mutateError: null,
+              applyNotice: null,
+              pendingChanges: setCellsNull(t.pendingChanges, t.result, edits),
+            }
+          : t,
+      ),
+    );
+  }, []);
+
+  const handleRemoveInsertRows = useCallback((tabId: string, tempIds: string[]) => {
     setTabs((prev) =>
       prev.map((t) => {
         if (t.id !== tabId) return t;
@@ -981,7 +995,7 @@ export default function App() {
           mutateError: null,
           pendingChanges: {
             ...t.pendingChanges,
-            inserts: t.pendingChanges.inserts.filter((r) => r.tempId !== tempId),
+            inserts: t.pendingChanges.inserts.filter((r) => !tempIds.includes(r.tempId)),
           },
         };
       }),
@@ -1559,9 +1573,10 @@ export default function App() {
                   onCancelTab={(tabId) => void handleCancelTab(tabId)}
                   onCursorChange={setCursorPos}
                   onAddRow={handleAddRow}
-                  onDuplicateRow={handleDuplicateRow}
-                  onToggleDeleteRow={handleToggleDeleteRow}
-                  onRemoveInsertRow={handleRemoveInsertRow}
+                  onDuplicateRows={handleDuplicateRows}
+                  onSetRowsDeleted={handleSetRowsDeleted}
+                  onSetCellsNull={handleSetCellsNull}
+                  onRemoveInsertRows={handleRemoveInsertRows}
                   onUpdateCell={handleUpdateCell}
                   onUpdateInsertCell={handleUpdateInsertCell}
                   onRevertChanges={handleRevertChanges}

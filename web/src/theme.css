@@ -21,8 +21,6 @@
   --bg-panel-alt: #25272b;
   --bg-editor: #1e1f22;
   --bg-header: #26282c;
-  --bg-row-even: #1e1f22;
-  --bg-row-odd: #222428;
   --bg-row-hover: #262a33;
   --bg-selected: #2e436e;
   --bg-input: #191a1c;
@@ -95,8 +93,6 @@
   --bg-panel-alt: #f2f4f7;
   --bg-editor: #ffffff;
   --bg-header: #f2f4f7;
-  --bg-row-even: #ffffff;
-  --bg-row-odd: #f8f9fb;
   --bg-row-hover: #eef3fc;
   --bg-selected: #d4e2ff;
   --bg-input: #ffffff;
@@ -1424,17 +1420,13 @@ textarea {
   text-overflow: ellipsis;
 }
 
-.grid-row-even .grid-td {
-  background: var(--bg-row-even);
+.grid-row .grid-td {
+  background: var(--bg-editor);
 }
-.grid-row-odd .grid-td {
-  background: var(--bg-row-odd);
+.grid-row .grid-td-rownum {
+  background: var(--bg-header);
 }
-.grid-row:hover .grid-td {
-  background: var(--bg-row-hover);
-}
-.grid-row.row-active .grid-td,
-.grid-td.col-active {
+.grid-row.row-active .grid-td {
   background: var(--bg-crosshair);
 }
 
@@ -1455,12 +1447,6 @@ textarea {
 }
 .grid-td.cell-align-right .in-cell-input {
   text-align: right;
-}
-.grid-td.selected {
-  background: var(--bg-selected) !important;
-  outline: 1.5px solid var(--accent);
-  outline-offset: -1.5px;
-  z-index: 1;
 }
 .grid-td.editing {
   overflow: visible !important;
@@ -1500,6 +1486,9 @@ textarea {
 }
 .cell-bool-wrap {
   display: inline-flex;
+  /* Rows must stay as tall as the virtual list expects. */
+  line-height: 16px;
+  vertical-align: middle;
   align-items: center;
   gap: 5px;
   font-weight: 500;
@@ -1961,10 +1950,6 @@ textarea {
   font-weight: 500;
 }
 
-.grid-td.editable-cell:hover {
-  box-shadow: inset 0 0 0 1px var(--border-focus);
-}
-
 .grid-td.cell-dirty {
   background: var(--bg-dirty) !important;
 }
@@ -1994,12 +1979,11 @@ textarea {
 .grid-row.row-inserted .grid-td {
   background: var(--bg-inserted);
 }
-.grid-row.row-inserted:hover .grid-td {
-  background: var(--bg-inserted);
-}
 
 .new-row-badge {
   display: inline-block;
+  line-height: 16px;
+  vertical-align: middle;
   padding: 0 4px;
   border-radius: 3px;
   background: var(--execute);
@@ -2064,6 +2048,9 @@ textarea {
   top: calc(100% + 4px);
   right: 0;
   min-width: 215px;
+  width: max-content;
+  max-height: calc(100vh - 170px);
+  overflow-y: auto;
   background: var(--bg-panel-alt);
   border: 1px solid var(--border);
   border-radius: 7px;
@@ -3217,17 +3204,6 @@ textarea {
   padding-right: 10px;
 }
 
-.grid-td.selected {
-  background: var(--accent) !important;
-  color: #ffffff !important;
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
-
-.grid-td.selected .cell-null,
-.grid-td.selected .cell-bool {
-  color: rgba(255, 255, 255, 0.85) !important;
-}
-
 .col-vis-menu {
   max-height: 300px;
   overflow-y: auto;
@@ -4363,4 +4339,58 @@ textarea {
 .redis-cli-ac-item:hover,
 .redis-cli-ac-item.active {
   background: var(--dg-popup-hover);
+}
+
+/* Data grid selection, as in DataGrip: selected cells share one flat color, the active cell has a frame,
+   and the row numbers and column names of the selection are lit. After the row states, so it covers them. */
+.grid-table .grid-td {
+  cursor: default;
+  user-select: none;
+}
+.grid-table .grid-td .in-cell-input {
+  user-select: text;
+}
+.grid-row .grid-td.selected:not(.editing) {
+  background: var(--bg-selected) !important;
+}
+.grid-row .grid-td.lead:not(.editing) {
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1.5px;
+  z-index: 1;
+}
+.grid-row .grid-td-rownum.row-selected {
+  background: var(--bg-selected) !important;
+}
+.grid-table .grid-th-rownum {
+  cursor: pointer;
+}
+/* Values are plain text; only NULL and DEFAULT are dimmed. */
+.grid-td .cell-num,
+.grid-td .cell-json,
+.grid-td .cell-bool-wrap {
+  color: inherit;
+}
+
+.context-submenu-wrap {
+  position: relative;
+}
+.context-submenu-arrow {
+  margin-left: auto;
+  display: inline-flex;
+  transform: rotate(-90deg);
+}
+.context-submenu {
+  display: none;
+  position: absolute;
+  left: calc(100% - 2px);
+  top: -5px;
+  min-width: 180px;
+}
+.context-menu.sub-left .context-submenu {
+  left: auto;
+  right: calc(100% - 2px);
+}
+.context-submenu-wrap:hover .context-submenu,
+.context-submenu-wrap:focus-within .context-submenu {
+  display: flex;
 }

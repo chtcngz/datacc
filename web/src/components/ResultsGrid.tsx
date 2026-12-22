@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   flexRender,
   getCoreRowModel,
@@ -14,14 +14,33 @@ import {
   buildCSVFromGrid,
   buildJSONFromGrid,
   buildPreviewSQL,
-  buildRowDeleteSQL,
-  buildRowInsertSQL,
-  buildRowJSON,
-  buildRowUpdateSQL,
+  buildDelimitedFromGrid,
+  buildMarkdownFromGrid,
   buildSQLInsertsFromGrid,
   countPendingChanges,
   triggerBlobDownload,
 } from '../sqlPreview';
+import {
+  EMPTY_SELECTION,
+  existingRowKey,
+  extendSelection,
+  insertRowKey,
+  isCellSelected,
+  isHitSelected,
+  isRowSelected,
+  moveSelection,
+  parseRowKey,
+  selectAll,
+  selectCell,
+  selectionToTSV,
+  startSelection,
+  summarizeSelection,
+  type GridHit,
+  type GridOrder,
+  type GridSelection,
+} from '../gridSelection';
+import type { NullEdits } from '../pendingEdits';
+import { buildRowsText, ROW_FORMATS, type ExportRow, type RowFormat } from '../rowExport';
 import { detectExplainPlan, ExplainPlanView } from './ExplainPlan';
 import type {
   ApiErrorInfo,
@@ -89,9 +108,10 @@ interface ResultsGridProps {
   totalRowCount?: number | null;
   countingRows?: boolean;
   onAddRow: () => void;
-  onDuplicateRow?: (values: Record<string, unknown>) => void;
-  onToggleDeleteRow: (rowIndex: number) => void;
-  onRemoveInsertRow: (tempId: string) => void;
+  onDuplicateRows?: (rows: Record<string, unknown>[]) => void;
+  onSetRowsDeleted: (rowIndexes: number[], deleted: boolean) => void;
+  onSetCellsNull: (edits: NullEdits) => void;
+  onRemoveInsertRows: (tempIds: string[]) => void;
   onUpdateCell: (rowIndex: number, colName: string, colIndex: number, value: unknown) => void;
   onUpdateInsertCell: (tempId: string, colName: string, value: unknown | undefined) => void;
   onRevertChanges: () => void;
@@ -401,37 +421,23 @@ function compareGridValues(a: unknown, b: unknown, dataType: string): number {
   return formatCellPlainText(a).localeCompare(formatCellPlainText(b));
 }
 
+const targetRowKey = (t: SelectedCellTarget): string =>
+  t.kind === 'insert' ? insertRowKey(t.tempId) : existingRowKey(t.rowIndex);
+
+/** The row header or cell that a DOM element is in. */
+function hitFromElement(el: Element | null, order: GridOrder): GridHit | null {
+  const row = el?.closest<HTMLElement>('[data-row]')?.dataset.row;
+  if (row === undefined) return null;
+  const col = el?.closest<HTMLElement>('[data-col]')?.dataset.col;
+  return col === undefined
+    ? { kind: 'row', row, col: order.cols[0] ?? 0 }
+    : { kind: 'cell', row, col: Number(col) };
+}
+
+const GRID_ROW_HEIGHT = 26;
+const ROWNUM_WIDTH = 50;
+
 const PAGE_SIZE_OPTIONS = [100, 250, 500, 1000, 5000];
-
-function buildDelimitedFromGrid(result: QueryResponse, delim: string): string {
-  const cols = result.columns.map((c) => c.name);
-  const esc = (v: unknown) => {
-    if (v === null || v === undefined) return '';
-    const s = formatCellPlainText(v).replace(/\r?\n/g, ' ');
-    return s;
-  };
-  const lines = [cols.join(delim)];
-  for (const row of result.rows) {
-    lines.push(row.map(esc).join(delim));
-  }
-  return lines.join('\n');
-}
-
-function buildMarkdownFromGrid(result: QueryResponse): string {
-  const cols = result.columns.map((c) => c.name);
-  const esc = (v: unknown) => {
-    if (v === null || v === undefined) return 'NULL';
-    return formatCellPlainText(v).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
-  };
-  const lines = [
-    `| ${cols.join(' | ')} |`,
-    `| ${cols.map(() => '---').join(' | ')} |`,
-  ];
-  for (const row of result.rows) {
-    lines.push(`| ${row.map(esc).join(' | ')} |`);
-  }
-  return lines.join('\n');
-}
 
 export function ResultsGrid({
   running,
@@ -451,9 +457,10 @@ export function ResultsGrid({
   totalRowCount = null,
   countingRows = false,
   onAddRow,
-  onDuplicateRow,
-  onToggleDeleteRow,
-  onRemoveInsertRow,
+  onDuplicateRows,
+  onSetRowsDeleted,
+  onSetCellsNull,
+  onRemoveInsertRows,
   onUpdateCell,
   onUpdateInsertCell,
   onRevertChanges,
@@ -487,7 +494,22 @@ export function ResultsGrid({
   const skipBlurCommitRef = useRef(false);
   const copyToastTimerRef = useRef<number | null>(null);
 
-  const [selectedCell, setSelectedCell] = useState<SelectedCellTarget | null>(null);
+  const stopDragRef = useRef<(() => void) | null>(null);
+  const [selection, setSelection] = useState<GridSelection>(EMPTY_SELECTION);
+  // The active cell of the selection. Setting it selects that cell alone.
+  const selectedCell = useMemo<SelectedCellTarget | null>(() => {
+    const col = selection.lead ? result?.columns[selection.lead.col] : undefined;
+    if (!selection.lead || !col) return null;
+    return {
+      ...parseRowKey(selection.lead.row),
+      colIndex: selection.lead.col,
+      colName: col.name,
+      dataType: col.dataType,
+    };
+  }, [selection.lead, result]);
+  const setSelectedCell = useCallback((target: SelectedCellTarget) => {
+    setSelection(selectCell({ row: targetRowKey(target), col: target.colIndex }));
+  }, []);
   const [editing, setEditing] = useState<InCellEditState | null>(null);
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnSizing, setColumnSizing] = useState<ColumnSizingState>({});
@@ -621,7 +643,8 @@ export function ResultsGrid({
 
   // Reset transient grid UI state when a new query result arrives.
   useEffect(() => {
-    setSelectedCell(null);
+    stopDragRef.current?.();
+    setSelection(EMPTY_SELECTION);
     setEditing(null);
     setSorting([]);
     setQuickFilter('');
@@ -677,7 +700,7 @@ export function ResultsGrid({
         header: () => (
           <div
             className="col-hdr-inline"
-            title={`${col.name} (${col.dataType}, oid ${col.typeOid})${meta?.isPrimaryKey ? ' · PK' : ''}${col.editable ? ' · editable' : ''}`}
+            title={`${col.name} (${col.dataType}, oid ${col.typeOid})${meta?.isPrimaryKey ? ' · PK' : ''}${col.editable ? ' · editable' : ''}\nClick: sort · Ctrl+click: select column`}
           >
             {renderColumnTypeIcon(col.dataType, Boolean(meta?.isPrimaryKey))}
             <span className="col-name">{col.name || '?column?'}</span>
@@ -763,6 +786,105 @@ export function ResultsGrid({
   const paddingTop = virtualRows.length > 0 ? virtualRows[0].start : 0;
   const paddingBottom =
     virtualRows.length > 0 ? totalSize - virtualRows[virtualRows.length - 1].end : 0;
+
+  const order = useMemo<GridOrder>(
+    () => ({
+      rows: [
+        ...pendingChanges.inserts.map((r) => insertRowKey(r.tempId)),
+        ...tableRows.map((r) => existingRowKey(r.index)),
+      ],
+      cols: visibleColumnsMeta.map((c) => c.colIndex),
+    }),
+    [pendingChanges.inserts, tableRows, visibleColumnsMeta],
+  );
+  const orderRef = useRef(order);
+  orderRef.current = order;
+  const summary = useMemo(() => summarizeSelection(selection, order), [selection, order]);
+  const selectedCols = useMemo(() => new Set(summary.cols), [summary]);
+
+  const scrollLeadIntoView = (sel: GridSelection) => {
+    const box = scrollRef.current;
+    if (!box || !sel.lead) return;
+    const headHeight = box.querySelector('thead')?.offsetHeight ?? 0;
+    // Row offsets are counted below the sticky header, which covers the top of the box.
+    const top = order.rows.indexOf(sel.lead.row) * GRID_ROW_HEIGHT;
+    const bottom = top + GRID_ROW_HEIGHT + headHeight;
+    if (top < box.scrollTop) box.scrollTop = top;
+    else if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = bottom - box.clientHeight;
+
+    const th = box.querySelector<HTMLElement>(`th[data-head-col="${sel.lead.col}"]`);
+    if (!th) return;
+    if (th.offsetLeft - ROWNUM_WIDTH < box.scrollLeft) box.scrollLeft = th.offsetLeft - ROWNUM_WIDTH;
+    else if (th.offsetLeft + th.offsetWidth > box.scrollLeft + box.clientWidth) {
+      box.scrollLeft = th.offsetLeft + th.offsetWidth - box.clientWidth;
+    }
+  };
+
+  useEffect(() => () => stopDragRef.current?.(), []);
+
+  /** Follows the mouse until the button is released; scrolls while it is held past an edge. */
+  const startDrag = (start: GridHit, startX: number, startY: number) => {
+    stopDragRef.current?.();
+    let x = startX;
+    let y = startY;
+    let last = `${start.row}/${start.col}`;
+    const follow = () => {
+      const box = scrollRef.current;
+      if (!box) return;
+      const rect = box.getBoundingClientRect();
+      const top = rect.top + (box.querySelector('thead')?.offsetHeight ?? 0) + 2;
+      const left = rect.left + ROWNUM_WIDTH + 2;
+      const right = rect.left + box.clientWidth - 2;
+      const bottom = rect.top + box.clientHeight - 2;
+      if (y < top) box.scrollTop -= GRID_ROW_HEIGHT;
+      else if (y > bottom) box.scrollTop += GRID_ROW_HEIGHT;
+      if (start.kind === 'cell') {
+        if (x < left) box.scrollLeft -= 30;
+        else if (x > right) box.scrollLeft += 30;
+      }
+      const under = document
+        .elementsFromPoint(Math.min(Math.max(x, left), right), Math.min(Math.max(y, top), bottom))
+        .find((el) => box.contains(el) && el.closest('[data-row]'));
+      const hit = hitFromElement(under ?? null, orderRef.current);
+      if (!hit) return;
+      if (start.kind === 'row') hit.col = start.col;
+      const at = `${hit.row}/${hit.col}`;
+      if (at === last) return;
+      last = at;
+      setSelection((sel) => extendSelection(sel, orderRef.current, { ...hit, kind: start.kind }));
+    };
+    const stop = () => {
+      window.clearInterval(timer);
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', stop);
+      stopDragRef.current = null;
+    };
+    const onMove = (e: MouseEvent) => {
+      if ((e.buttons & 1) === 0) {
+        stop();
+        return;
+      }
+      x = e.clientX;
+      y = e.clientY;
+      follow();
+    };
+    const timer = window.setInterval(follow, 50);
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', stop);
+    stopDragRef.current = stop;
+  };
+
+  const handleGridMouseDown = (e: React.MouseEvent) => {
+    const el = e.target as Element;
+    if (e.button !== 0 || el.closest('.editing')) return;
+    const hit = hitFromElement(el, order);
+    if (!hit) return;
+    // Text selected elsewhere in the pane would otherwise win over the cells on Ctrl+C.
+    window.getSelection()?.removeAllRanges();
+    if (e.shiftKey) setSelection((sel) => extendSelection(sel, order, hit));
+    else setSelection((sel) => startSelection(sel, order, hit, e.ctrlKey || e.metaKey));
+    startDrag(hit, e.clientX, e.clientY);
+  };
 
   const getCellMetaAndValue = useCallback(
     (target: SelectedCellTarget | null) => {
@@ -1056,15 +1178,149 @@ export function ResultsGrid({
     [result, pendingChanges],
   );
 
-  const handleCellContextMenu = (e: React.MouseEvent, target: SelectedCellTarget) => {
+  const handleGridContextMenu = (e: React.MouseEvent) => {
+    const el = e.target as Element;
+    if (el.closest('.editing')) return;
+    const hit = hitFromElement(el, order);
+    const col = hit ? result?.columns[hit.col] : undefined;
+    if (!hit || !col) return;
     e.preventDefault();
-    e.stopPropagation();
-    setSelectedCell(target);
-    const menuW = 248;
-    const menuH = target.kind === 'existing' ? 290 : 230;
-    const x = Math.min(Math.max(8, e.clientX), window.innerWidth - menuW - 8);
-    const y = Math.min(Math.max(8, e.clientY), window.innerHeight - menuH - 8);
-    setGridCtxMenu({ x, y, target });
+    // A right click inside the selection keeps it, so the menu acts on all of it.
+    const inside = hit.kind === 'row' ? summary.rows.includes(hit.row) : isHitSelected(selection, order, hit);
+    if (!inside) setSelection(startSelection(selection, order, hit, false));
+    setGridCtxMenu({
+      x: e.clientX,
+      y: e.clientY,
+      target: {
+        ...parseRowKey(hit.row),
+        colIndex: hit.col,
+        colName: col.name,
+        dataType: col.dataType,
+      },
+    });
+  };
+
+  // Keep the context menu, whose height depends on what is selected, inside the window.
+  useLayoutEffect(() => {
+    const menu = gridCtxMenuRef.current;
+    if (!menu || !gridCtxMenu) return;
+    const left = Math.max(8, Math.min(gridCtxMenu.x, window.innerWidth - menu.offsetWidth - 8));
+    menu.style.left = `${left}px`;
+    menu.style.top = `${Math.max(8, Math.min(gridCtxMenu.y, window.innerHeight - menu.offsetHeight - 8))}px`;
+    menu.classList.toggle('sub-left', left + menu.offsetWidth + 200 > window.innerWidth);
+    for (const sub of menu.querySelectorAll<HTMLElement>('.context-submenu')) {
+      sub.style.display = 'flex';
+      sub.style.top = '-5px';
+      const overflow = sub.getBoundingClientRect().bottom - (window.innerHeight - 8);
+      if (overflow > 0) sub.style.top = `${-5 - overflow}px`;
+      sub.style.display = '';
+    }
+  }, [gridCtxMenu]);
+
+  const cellPlainText = (target: SelectedCellTarget): string => {
+    const info = getCellMetaAndValue(target);
+    if (!info) return '';
+    if (!info.hasValue) return 'DEFAULT';
+    return info.value === null ? 'NULL' : formatCellPlainText(info.value);
+  };
+
+  /** One cell is copied as its value; more are copied as tab-separated text. */
+  const copySelection = () => {
+    if (!result || summary.cellCount === 0) return;
+    const targetAt = (row: string, col: number): SelectedCellTarget => ({
+      ...parseRowKey(row),
+      colIndex: col,
+      colName: result.columns[col].name,
+      dataType: result.columns[col].dataType,
+    });
+    if (summary.cellCount === 1) {
+      void handleCopyText(cellPlainText(targetAt(summary.rows[0], summary.cols[0])), false, 'Copied cell');
+      return;
+    }
+    const text = selectionToTSV(selection, summary, (row, col) =>
+      // A NULL is an empty field here, as in the CSV and TSV exports.
+      formatCellPlainText(getCellMetaAndValue(targetAt(row, col))?.value ?? undefined),
+    );
+    void handleCopyText(text, false, `Copied ${summary.cellCount} cells`);
+  };
+
+  const selectedExportRows = (): ExportRow[] =>
+    summary.rows.flatMap((key) => {
+      const col = result?.columns[0];
+      if (!col) return [];
+      const row = getRowDataForTarget({
+        ...parseRowKey(key),
+        colIndex: 0,
+        colName: col.name,
+        dataType: col.dataType,
+      });
+      return row ? [row] : [];
+    });
+
+  const rowsLabel = (n: number) => (n === 1 ? 'row' : `${n} rows`);
+
+  const copySelectedRows = (format: RowFormat) => {
+    if (!result) return;
+    const rows = selectedExportRows();
+    if (rows.length === 0) return;
+    const label = ROW_FORMATS.find((f) => f.id === format)?.label ?? format;
+    void handleCopyText(buildRowsText(format, result, rows), false, `Copied ${rowsLabel(rows.length)} as ${label}`);
+  };
+
+  const downloadSelectedRows = (format: RowFormat) => {
+    const rows = selectedExportRows();
+    const spec = ROW_FORMATS.find((f) => f.id === format);
+    if (!result || !spec || rows.length === 0) return;
+    triggerBlobDownload(
+      new Blob([buildRowsText(format, result, rows)], { type: `${spec.mime};charset=utf-8` }),
+      `${result.table?.name || 'grid_export'}_selected${spec.suffix}`,
+    );
+  };
+
+  const selectedRefs = useMemo(() => {
+    const existing: number[] = [];
+    const inserts: string[] = [];
+    for (const key of summary.rows) {
+      const ref = parseRowKey(key);
+      if (ref.kind === 'existing') existing.push(ref.rowIndex);
+      else inserts.push(ref.tempId);
+    }
+    return { existing, inserts };
+  }, [summary]);
+  // Deleting again restores, once every selected row is marked as deleted.
+  const selectedAllDeleted =
+    selectedRefs.inserts.length === 0 &&
+    selectedRefs.existing.length > 0 &&
+    selectedRefs.existing.every((idx) => pendingChanges.deletes[idx]);
+
+  const deleteSelectedRows = () => {
+    if (!isEditableTable || applying) return;
+    if (selectedRefs.existing.length > 0) onSetRowsDeleted(selectedRefs.existing, !selectedAllDeleted);
+    if (selectedRefs.inserts.length > 0) {
+      onRemoveInsertRows(selectedRefs.inserts);
+      if (selectedRefs.existing.length === 0) setSelection(EMPTY_SELECTION);
+    }
+  };
+
+  const nullableSelection = (): NullEdits => {
+    const edits: NullEdits = { existing: [], inserts: [] };
+    if (!result || !isEditableTable) return edits;
+    const cols = summary.cols.filter((c) => {
+      const col = result.columns[c];
+      return col.editable && (colMetaMap.get(col.name)?.nullable ?? true);
+    });
+    for (const key of summary.rows) {
+      const ref = parseRowKey(key);
+      for (const colIndex of cols) {
+        if (!isCellSelected(selection, key, colIndex)) continue;
+        if (ref.kind === 'insert') {
+          edits.inserts.push({ tempId: ref.tempId, colName: result.columns[colIndex].name });
+        } else if (!pendingChanges.deletes[ref.rowIndex]) {
+          edits.existing.push({ rowIndex: ref.rowIndex, colIndex });
+        }
+      }
+    }
+    return edits;
   };
 
   const handleCurrentGridExport = (format: 'csv' | 'json' | 'sql' | 'tsv' | 'md') => {
@@ -1100,28 +1356,26 @@ export function ResultsGrid({
     }
   };
 
-  const handleDuplicateSelectedRow = useCallback(
-    (target: SelectedCellTarget | null) => {
-      if (!result || !target || !onDuplicateRow || !isEditableTable) return;
-      const rowData = getRowDataForTarget(target);
-      if (!rowData) return;
+  const duplicateSelectedRows = () => {
+    if (!result || !onDuplicateRows || !isEditableTable || applying) return;
+    const copies = selectedExportRows().map(({ effectiveRow }) => {
       const values: Record<string, unknown> = {};
       result.columns.forEach((col, i) => {
         const meta = colMetaMap.get(col.name);
         // Skip auto-generated primary key columns so PostgreSQL assigns a fresh PK.
         if (meta?.isPrimaryKey && meta?.hasDefault) return;
-        const v = rowData.effectiveRow[i];
-        if (v !== undefined) values[col.name] = v;
+        if (effectiveRow[i] !== undefined) values[col.name] = effectiveRow[i];
       });
-      onDuplicateRow(values);
-      flashCopyToast('Duplicated row (staged NEW)');
-    },
-    [result, onDuplicateRow, isEditableTable, getRowDataForTarget, colMetaMap, flashCopyToast],
-  );
+      return values;
+    });
+    if (copies.length === 0) return;
+    onDuplicateRows(copies);
+    flashCopyToast(`Duplicated ${rowsLabel(copies.length)} (staged NEW)`);
+  };
 
   // Full Grid keyboard navigation + DataGrip shortcuts (Ctrl+D, Delete/Ctrl+Y, Alt+Insert, Ctrl+Enter, Ctrl+Shift+C, Ctrl+F, Ctrl+B)
   const handleGridKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (!result || editing) return;
+    if (!result || editing || gridCtxMenu) return;
     const tag = (e.target as HTMLElement).tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
 
@@ -1148,7 +1402,7 @@ export function ResultsGrid({
 
     if (mod && key === 'd' && selectedCell && isEditableTable) {
       e.preventDefault();
-      handleDuplicateSelectedRow(selectedCell);
+      duplicateSelectedRows();
       return;
     }
 
@@ -1164,39 +1418,29 @@ export function ResultsGrid({
       return;
     }
 
-    if (mod && e.shiftKey && key === 'c' && selectedCell) {
-      const rowData = getRowDataForTarget(selectedCell);
-      if (rowData) {
-        e.preventDefault();
-        const sql = buildRowInsertSQL(result, rowData.effectiveRow);
-        void handleCopyText(sql, false, 'Copied SQL INSERT');
-      }
+    if (mod && key === 'a' && !transpose) {
+      e.preventDefault();
+      setSelection(selectAll(selection, order));
       return;
     }
 
-    if (mod && key === 'c' && selectedInfo) {
-      const winSel = window.getSelection()?.toString() ?? '';
-      if (!winSel) {
+    if (mod && e.shiftKey && key === 'c' && selectedCell) {
+      e.preventDefault();
+      copySelectedRows('insert');
+      return;
+    }
+
+    if (mod && key === 'c' && selectedCell) {
+      if (!window.getSelection()?.toString()) {
         e.preventDefault();
-        const text =
-          selectedCell?.kind === 'insert' && !selectedInfo.hasValue
-            ? 'DEFAULT'
-            : selectedInfo.value === null
-              ? 'NULL'
-              : formatCellPlainText(selectedInfo.value);
-        void handleCopyText(text, false, 'Copied cell');
+        copySelection();
       }
       return;
     }
 
     if ((e.key === 'Delete' || (mod && key === 'y')) && selectedCell && isEditableTable) {
       e.preventDefault();
-      if (selectedCell.kind === 'insert') {
-        onRemoveInsertRow(selectedCell.tempId);
-        setSelectedCell(null);
-      } else {
-        onToggleDeleteRow(selectedCell.rowIndex);
-      }
+      deleteSelectedRows();
       return;
     }
 
@@ -1219,70 +1463,28 @@ export function ResultsGrid({
       return;
     }
 
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-      e.preventDefault();
-      const delta = e.key === 'ArrowRight' ? 1 : -1;
-      const nextCol = Math.min(Math.max(0, selectedCell.colIndex + delta), result.columns.length - 1);
-      const col = result.columns[nextCol];
-      setSelectedCell(
-        selectedCell.kind === 'existing'
-          ? {
-              kind: 'existing',
-              rowIndex: selectedCell.rowIndex,
-              colIndex: nextCol,
-              colName: col.name,
-              dataType: col.dataType,
-            }
-          : {
-              kind: 'insert',
-              tempId: selectedCell.tempId,
-              colIndex: nextCol,
-              colName: col.name,
-              dataType: col.dataType,
-            },
-      );
+    if (e.key === 'Escape') {
+      setSelectedCell(selectedCell);
       return;
     }
 
-    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    const pageRows = Math.max(1, Math.floor((scrollRef.current?.clientHeight ?? 0) / GRID_ROW_HEIGHT) - 2);
+    const moves: Record<string, [number, number]> = {
+      ArrowLeft: [0, -1],
+      ArrowRight: [0, 1],
+      ArrowUp: [-1, 0],
+      ArrowDown: [1, 0],
+      PageUp: [-pageRows, 0],
+      PageDown: [pageRows, 0],
+      Home: [mod ? -Infinity : 0, -Infinity],
+      End: [mod ? Infinity : 0, Infinity],
+    };
+    const move = moves[e.key];
+    if (move) {
       e.preventDefault();
-      const delta = e.key === 'ArrowDown' ? 1 : -1;
-      const insertCount = pendingChanges.inserts.length;
-      const totalVisual = insertCount + tableRows.length;
-      if (totalVisual === 0) return;
-
-      let curVisual = 0;
-      if (selectedCell.kind === 'insert') {
-        curVisual = pendingChanges.inserts.findIndex((r) => r.tempId === selectedCell.tempId);
-      } else {
-        const idxInTable = tableRows.findIndex((r) => r.index === selectedCell.rowIndex);
-        curVisual = insertCount + Math.max(0, idxInTable);
-      }
-
-      const nextVisual = Math.min(Math.max(0, curVisual + delta), totalVisual - 1);
-      const col = result.columns[selectedCell.colIndex];
-
-      if (nextVisual < insertCount) {
-        setSelectedCell({
-          kind: 'insert',
-          tempId: pendingChanges.inserts[nextVisual].tempId,
-          colIndex: selectedCell.colIndex,
-          colName: col.name,
-          dataType: col.dataType,
-        });
-      } else {
-        const tIdx = nextVisual - insertCount;
-        const targetRow = tableRows[tIdx];
-        if (!targetRow) return;
-        setSelectedCell({
-          kind: 'existing',
-          rowIndex: targetRow.index, // ORIGINAL index!
-          colIndex: selectedCell.colIndex,
-          colName: col.name,
-          dataType: col.dataType,
-        });
-        rowVirtualizer.scrollToIndex(tIdx, { align: 'auto' });
-      }
+      const next = moveSelection(selection, order, move[0], move[1], e.shiftKey);
+      setSelection(next);
+      scrollLeadIntoView(next);
     }
   };
 
@@ -1337,8 +1539,6 @@ export function ResultsGrid({
   }
 
   const isNonRowStatement = result.columns.length === 0;
-  const selectedExistingDeleted =
-    selectedCell?.kind === 'existing' ? Boolean(pendingChanges.deletes[selectedCell.rowIndex]) : false;
   const filterActive = quickFilter.trim().length > 0 || activeColFilterCount > 0;
   const pageSize = result.limit || 500;
   const startRowNum = result.rowCount > 0 ? page * pageSize + 1 : 0;
@@ -1452,27 +1652,15 @@ export function ResultsGrid({
                   type="button"
                   className="btn btn-icon btn-ghost dg-tb-btn"
                   disabled={applying || !selectedCell}
-                  onClick={() => {
-                    if (!selectedCell) return;
-                    if (selectedCell.kind === 'insert') {
-                      onRemoveInsertRow(selectedCell.tempId);
-                      setSelectedCell(null);
-                    } else {
-                      onToggleDeleteRow(selectedCell.rowIndex);
-                    }
-                  }}
+                  onClick={deleteSelectedRows}
                   title={
                     !selectedCell
                       ? 'Select a row to delete (Delete)'
-                      : selectedCell.kind === 'insert'
-                        ? 'Discard new row'
-                        : selectedExistingDeleted
-                          ? 'Restore row'
-                          : 'Delete row (Delete / Ctrl+Y)'
+                      : `${selectedAllDeleted ? 'Restore' : 'Delete'} ${rowsLabel(summary.rows.length)} (Delete / Ctrl+Y)`
                   }
                   aria-label="Delete or Restore Row"
                 >
-                  {selectedExistingDeleted ? <UndoIcon size={12} /> : <MinusIcon size={13} />}
+                  {selectedAllDeleted ? <UndoIcon size={12} /> : <MinusIcon size={13} />}
                 </button>
                 <button
                   type="button"
@@ -1501,12 +1689,12 @@ export function ResultsGrid({
                     <SubmitUpIcon size={12} />
                   )}
                 </button>
-                {onDuplicateRow && (
+                {onDuplicateRows && (
                   <button
                     type="button"
                     className="btn btn-icon btn-ghost dg-tb-btn"
                     disabled={applying || !selectedCell}
-                    onClick={() => handleDuplicateSelectedRow(selectedCell)}
+                    onClick={duplicateSelectedRows}
                     title="Duplicate Row (Ctrl+D)"
                     aria-label="Duplicate Row"
                   >
@@ -1632,6 +1820,24 @@ export function ResultsGrid({
               </button>
               {showExportMenu && (
                 <div className="export-menu" role="menu">
+                  {summary.rows.length > 0 && !transpose && (
+                    <>
+                      {ROW_FORMATS.filter((f) => !f.existingOnly || selectedRefs.existing.length > 0).map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          className="export-menu-item"
+                          onClick={() => {
+                            setShowExportMenu(false);
+                            downloadSelectedRows(f.id);
+                          }}
+                        >
+                          Selected {rowsLabel(summary.rows.length)} — {f.label}
+                        </button>
+                      ))}
+                      <div className="export-menu-divider" />
+                    </>
+                  )}
                   <button
                     type="button"
                     className="export-menu-item"
@@ -1930,18 +2136,30 @@ export function ResultsGrid({
                 </tbody>
               </table>
             ) : (
-            <table className="grid-table">
+            <table
+              className="grid-table"
+              onMouseDown={handleGridMouseDown}
+              onContextMenu={handleGridContextMenu}
+            >
               <thead className="grid-thead">
                 {table.getHeaderGroups().map((hg) => (
                   <tr key={hg.id}>
-                    <th className="grid-th grid-th-rownum" />
+                    <th
+                      className="grid-th grid-th-rownum"
+                      title="Select all (Ctrl+A)"
+                      onClick={() => {
+                        setSelection(selectAll(selection, order));
+                        rootRef.current?.focus();
+                      }}
+                    />
                     {hg.headers.map((header, hIdx) => {
                       const sortDir = header.column.getIsSorted();
                       const colMeta = visibleColumnsMeta[hIdx];
-                      const isActiveCol = colMeta ? selectedCell?.colIndex === colMeta.colIndex : false;
+                      const isActiveCol = colMeta ? selectedCols.has(colMeta.colIndex) : false;
                       return (
                         <th
                           key={header.id}
+                          data-head-col={colMeta?.colIndex}
                           className={`grid-th sortable${isActiveCol ? ' active-col' : ''}`}
                           style={{
                             width: header.getSize(),
@@ -1949,6 +2167,20 @@ export function ResultsGrid({
                             maxWidth: header.getSize(),
                           }}
                           onClick={(e) => {
+                            if (colMeta && (e.ctrlKey || e.metaKey || e.shiftKey)) {
+                              const hit: GridHit = {
+                                kind: 'column',
+                                row: order.rows[0] ?? '',
+                                col: colMeta.colIndex,
+                              };
+                              setSelection(
+                                e.shiftKey
+                                  ? extendSelection(selection, order, hit)
+                                  : startSelection(selection, order, hit, true),
+                              );
+                              rootRef.current?.focus();
+                              return;
+                            }
                             if (isTableTab && onApplyWhereOrder && colMeta) {
                               const quotedCol = `"${colMeta.col.name.replace(/"/g, '""')}"`;
                               const curTrim = orderDraft.trim();
@@ -2009,14 +2241,16 @@ export function ResultsGrid({
               <tbody>
                 {/* Staged NEW insert rows aligned to exact header sizes */}
                 {pendingChanges.inserts.map((insRow: PendingInsertRow) => {
+                  const rowKey = insertRowKey(insRow.tempId);
                   const isActiveInsRow =
                     selectedCell?.kind === 'insert' && selectedCell.tempId === insRow.tempId;
                   return (
                     <tr
                       key={insRow.tempId}
+                      data-row={rowKey}
                       className={`grid-row row-inserted${isActiveInsRow ? ' row-active' : ''}`}
                     >
-                      <td className={`grid-td grid-td-rownum${isActiveInsRow ? ' active-row' : ''}`}>
+                      <td className={`grid-td grid-td-rownum${isActiveInsRow || selection.cells.has(rowKey) ? ' active-row' : ''}${isRowSelected(selection, order, rowKey) ? ' row-selected' : ''}`}>
                         <span className="new-row-badge">NEW</span>
                       </td>
                       {flatHeaders.map((header, visIdx) => {
@@ -2026,8 +2260,8 @@ export function ResultsGrid({
                         const meta = colMetaMap.get(col.name);
                         const hasVal = Object.prototype.hasOwnProperty.call(insRow.values, col.name);
                         const val = hasVal ? insRow.values[col.name] : undefined;
-                        const isColActive = selectedCell?.colIndex === cIdx;
-                        const isSelected = isActiveInsRow && isColActive;
+                        const isLead = isActiveInsRow && selectedCell?.colIndex === cIdx;
+                        const isSelected = isCellSelected(selection, rowKey, cIdx);
                         const isEditingHere =
                           editing?.kind === 'insert' &&
                           editing.tempId === insRow.tempId &&
@@ -2038,7 +2272,8 @@ export function ResultsGrid({
                         return (
                           <td
                             key={`${insRow.tempId}_${cIdx}`}
-                            className={`grid-td${isColActive ? ' col-active' : ''}${isSelected ? ' selected' : ''}${isEditingHere ? ' editing' : ''}${col.editable ? ' editable-cell' : ''}${numericAlign ? ' cell-align-right' : ''}`}
+                            data-col={cIdx}
+                            className={`grid-td${isSelected ? ' selected' : ''}${isLead ? ' lead' : ''}${isEditingHere ? ' editing' : ''}${col.editable ? ' editable-cell' : ''}${numericAlign ? ' cell-align-right' : ''}`}
                             style={{ width, minWidth: width, maxWidth: width }}
                             title={
                               !hasVal
@@ -2047,26 +2282,8 @@ export function ResultsGrid({
                                   : 'NULL (double-click to edit)'
                                 : formatCellPlainText(val)
                             }
-                            onClick={() =>
-                              setSelectedCell({
-                                kind: 'insert',
-                                tempId: insRow.tempId,
-                                colIndex: cIdx,
-                                colName: col.name,
-                                dataType: col.dataType,
-                              })
-                            }
                             onDoubleClick={() =>
                               openEditorForCell({
-                                kind: 'insert',
-                                tempId: insRow.tempId,
-                                colIndex: cIdx,
-                                colName: col.name,
-                                dataType: col.dataType,
-                              })
-                            }
-                            onContextMenu={(e) =>
-                              handleCellContextMenu(e, {
                                 kind: 'insert',
                                 tempId: insRow.tempId,
                                 colIndex: cIdx,
@@ -2262,18 +2479,19 @@ export function ResultsGrid({
                   const row = tableRows[vRow.index];
                   const origRowIdx = row.index; // CRITICAL: ALWAYS original result.rows index!
                   const isDeleted = Boolean(pendingChanges.deletes[origRowIdx]);
-                  const zebra = vRow.index % 2 === 0 ? 'grid-row-even' : 'grid-row-odd';
                   const rowUpdates = pendingChanges.updates[origRowIdx];
+                  const rowKey = existingRowKey(origRowIdx);
                   const isActiveRow =
                     selectedCell?.kind === 'existing' && selectedCell.rowIndex === origRowIdx;
 
                   return (
                     <tr
                       key={row.id}
-                      className={`grid-row ${zebra}${isActiveRow ? ' row-active' : ''}${isDeleted ? ' row-deleted' : ''}`}
+                      data-row={rowKey}
+                      className={`grid-row${isActiveRow ? ' row-active' : ''}${isDeleted ? ' row-deleted' : ''}`}
                       style={{ height: vRow.size }}
                     >
-                      <td className={`grid-td grid-td-rownum${isActiveRow ? ' active-row' : ''}`}>
+                      <td className={`grid-td grid-td-rownum${isActiveRow || selection.cells.has(rowKey) ? ' active-row' : ''}${isRowSelected(selection, order, rowKey) ? ' row-selected' : ''}`}>
                         {origRowIdx + 1}
                       </td>
                       {row.getVisibleCells().map((cell, visIdx) => {
@@ -2285,8 +2503,8 @@ export function ResultsGrid({
                           rowUpdates !== undefined &&
                           Object.prototype.hasOwnProperty.call(rowUpdates, colMeta.name);
                         const val = isDirty ? rowUpdates[colMeta.name] : cell.getValue();
-                        const isColActive = selectedCell?.colIndex === cIdx;
-                        const isSelected = isActiveRow && isColActive;
+                        const isLead = isActiveRow && selectedCell?.colIndex === cIdx;
+                        const isSelected = isCellSelected(selection, rowKey, cIdx);
                         const isEditingHere =
                           editing?.kind === 'existing' &&
                           editing.rowIndex === origRowIdx &&
@@ -2297,7 +2515,8 @@ export function ResultsGrid({
                         return (
                           <td
                             key={cell.id}
-                            className={`grid-td${isColActive ? ' col-active' : ''}${isSelected ? ' selected' : ''}${isDirty ? ' cell-dirty' : ''}${isEditingHere ? ' editing' : ''}${colMeta.editable && isEditableTable && !isDeleted ? ' editable-cell' : ''}${numericAlign ? ' cell-align-right' : ''}`}
+                            data-col={cIdx}
+                            className={`grid-td${isSelected ? ' selected' : ''}${isLead ? ' lead' : ''}${isDirty ? ' cell-dirty' : ''}${isEditingHere ? ' editing' : ''}${colMeta.editable && isEditableTable && !isDeleted ? ' editable-cell' : ''}${numericAlign ? ' cell-align-right' : ''}`}
                             style={{ width, minWidth: width, maxWidth: width }}
                             title={
                               val === null
@@ -2306,26 +2525,8 @@ export function ResultsGrid({
                                   ? 'Empty string ""'
                                   : formatCellPlainText(val)
                             }
-                            onClick={() =>
-                              setSelectedCell({
-                                kind: 'existing',
-                                rowIndex: origRowIdx,
-                                colIndex: cIdx,
-                                colName: colMeta.name,
-                                dataType: colMeta.dataType,
-                              })
-                            }
                             onDoubleClick={() =>
                               openEditorForCell({
-                                kind: 'existing',
-                                rowIndex: origRowIdx,
-                                colIndex: cIdx,
-                                colName: colMeta.name,
-                                dataType: colMeta.dataType,
-                              })
-                            }
-                            onContextMenu={(e) =>
-                              handleCellContextMenu(e, {
                                 kind: 'existing',
                                 rowIndex: origRowIdx,
                                 colIndex: cIdx,
@@ -2844,6 +3045,12 @@ export function ResultsGrid({
               {result.notices.length} {result.notices.length === 1 ? 'notice' : 'notices'}
             </button>
           )}
+          {summary.cellCount > 1 && !transpose && (
+            <span className="status-mono">
+              Selected: {summary.rows.length} {summary.rows.length === 1 ? 'row' : 'rows'} ·{' '}
+              {summary.cellCount} cells
+            </span>
+          )}
           {copyToast && <span className="copy-toast">{copyToast}</span>}
         </div>
         <div className="status-group">
@@ -2874,21 +3081,44 @@ export function ResultsGrid({
       {gridCtxMenu && (() => {
         const target = gridCtxMenu.target;
         const info = getCellMetaAndValue(target);
-        const rowData = getRowDataForTarget(target);
-        const isExisting = target.kind === 'existing';
-        const isRowDeleted = isExisting ? Boolean(pendingChanges.deletes[target.rowIndex]) : false;
-        const cellPlain = info
-          ? target.kind === 'insert' && !info.hasValue
-            ? 'DEFAULT'
-            : info.value === null
-              ? 'NULL'
-              : formatCellPlainText(info.value)
-          : '';
-        const headerLabel =
-          target.kind === 'insert'
+        const nRows = summary.rows.length;
+        const multi = summary.cellCount > 1;
+        const headerLabel = multi
+          ? `${nRows} ${nRows === 1 ? 'row' : 'rows'} · ${summary.cellCount} cells selected`
+          : target.kind === 'insert'
             ? `NEW Row · ${target.colName}`
             : `Row #${target.rowIndex + 1} · ${target.colName}`;
         const insertTitle = result.table ? `INSERT ${result.table.name}` : 'SQL INSERT';
+        const formats = ROW_FORMATS.filter((f) => !f.existingOnly || selectedRefs.existing.length > 0);
+        const nulls = info?.editable || multi ? nullableSelection() : { existing: [], inserts: [] };
+        const nullCount = nulls.existing.length + nulls.inserts.length;
+        const rowsText = nRows > 1 ? `${nRows} Rows` : 'Row';
+        const formatSubmenu = (label: string, icon: JSX.Element, run: (format: RowFormat) => void) => (
+          <div className="context-submenu-wrap">
+            <button type="button" className="context-menu-item" aria-haspopup="menu">
+              {icon}
+              <span>{label}</span>
+              <span className="context-submenu-arrow">
+                <ChevronDownIcon size={10} />
+              </span>
+            </button>
+            <div className="context-menu context-submenu" role="menu">
+              {formats.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  className="context-menu-item"
+                  onClick={() => {
+                    run(f.id);
+                    setGridCtxMenu(null);
+                  }}
+                >
+                  <span>{f.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        );
 
         return (
           <div
@@ -2902,76 +3132,37 @@ export function ResultsGrid({
               type="button"
               className="context-menu-item"
               onClick={() => {
-                void handleCopyText(cellPlain, false, 'Copied value');
+                copySelection();
                 setGridCtxMenu(null);
               }}
             >
               <CopyIcon size={12} />
-              <span>Copy Value</span>
+              <span>{multi ? 'Copy Selection (Ctrl+C)' : 'Copy Value (Ctrl+C)'}</span>
             </button>
-            {rowData && (
+            {nRows > 0 && (
               <>
                 <button
                   type="button"
                   className="context-menu-item"
                   onClick={() => {
-                    const sql = buildRowInsertSQL(result, rowData.effectiveRow);
-                    void handleCopyText(sql, false, 'Copied SQL INSERT');
+                    copySelectedRows('insert');
                     setGridCtxMenu(null);
                   }}
                 >
                   <ConsoleIcon size={12} />
-                  <span>Copy Row as SQL INSERT</span>
+                  <span>Copy {rowsText} as SQL INSERT</span>
                 </button>
-                {isExisting && (
-                  <>
-                    <button
-                      type="button"
-                      className="context-menu-item"
-                      onClick={() => {
-                        const sql = buildRowUpdateSQL(result, rowData.effectiveRow, rowData.originalRow);
-                        void handleCopyText(sql, false, 'Copied SQL UPDATE');
-                        setGridCtxMenu(null);
-                      }}
-                    >
-                      <ConsoleIcon size={12} />
-                      <span>Copy Row as SQL UPDATE</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="context-menu-item"
-                      onClick={() => {
-                        const sql = buildRowDeleteSQL(result, rowData.originalRow ?? rowData.effectiveRow);
-                        void handleCopyText(sql, false, 'Copied SQL DELETE');
-                        setGridCtxMenu(null);
-                      }}
-                    >
-                      <TrashIcon size={12} />
-                      <span>Copy Row as SQL DELETE</span>
-                    </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  className="context-menu-item"
-                  onClick={() => {
-                    const json = buildRowJSON(result, rowData.effectiveRow);
-                    void handleCopyText(json, false, 'Copied row JSON');
-                    setGridCtxMenu(null);
-                  }}
-                >
-                  <CopyIcon size={12} />
-                  <span>Copy Row as JSON</span>
-                </button>
+                {formatSubmenu(`Copy ${rowsText} As`, <CopyIcon size={12} />, copySelectedRows)}
+                {formatSubmenu(`Export ${rowsText} to File`, <DownloadIcon size={12} />, downloadSelectedRows)}
               </>
             )}
             <div className="context-menu-divider" />
-            {rowData && onOpenCustomSQL && (
+            {nRows > 0 && onOpenCustomSQL && (
               <button
                 type="button"
                 className="context-menu-item"
                 onClick={() => {
-                  const sql = buildRowInsertSQL(result, rowData.effectiveRow);
+                  const sql = buildRowsText('insert', result, selectedExportRows());
                   onOpenCustomSQL(insertTitle, sql, false);
                   setGridCtxMenu(null);
                 }}
@@ -2994,56 +3185,47 @@ export function ResultsGrid({
             {isEditableTable && (
               <>
                 <div className="context-menu-divider" />
-                {info?.editable && info.nullable && (
+                {nullCount > 0 && (
                   <button
                     type="button"
                     className="context-menu-item"
                     onClick={() => {
-                      if (target.kind === 'existing') {
-                        onUpdateCell(target.rowIndex, target.colName, target.colIndex, null);
-                      } else {
-                        onUpdateInsertCell(target.tempId, target.colName, null);
-                      }
+                      onSetCellsNull(nulls);
                       setGridCtxMenu(null);
                     }}
                   >
                     <CloseIcon size={11} />
-                    <span>Set NULL</span>
+                    <span>Set NULL{nullCount > 1 ? ` (${nullCount} cells)` : ''}</span>
                   </button>
                 )}
-                {isEditableTable && onDuplicateRow && (
+                {onDuplicateRows && (
                   <button
                     type="button"
                     className="context-menu-item"
                     onClick={() => {
-                      handleDuplicateSelectedRow(target);
+                      duplicateSelectedRows();
                       setGridCtxMenu(null);
                     }}
                   >
                     <DuplicateIcon size={12} />
-                    <span>Duplicate Row (Ctrl+D)</span>
+                    <span>Duplicate {rowsText} (Ctrl+D)</span>
                   </button>
                 )}
                 <button
                   type="button"
                   className="context-menu-item"
                   onClick={() => {
-                    if (target.kind === 'insert') {
-                      onRemoveInsertRow(target.tempId);
-                      setSelectedCell(null);
-                    } else {
-                      onToggleDeleteRow(target.rowIndex);
-                    }
+                    deleteSelectedRows();
                     setGridCtxMenu(null);
                   }}
                 >
-                  {isRowDeleted ? <UndoIcon size={12} /> : <TrashIcon size={12} />}
+                  {selectedAllDeleted ? <UndoIcon size={12} /> : <TrashIcon size={12} />}
                   <span>
-                    {target.kind === 'insert'
-                      ? 'Discard NEW Row'
-                      : isRowDeleted
-                        ? 'Restore Row'
-                        : 'Delete Row'}
+                    {selectedAllDeleted
+                      ? `Restore ${rowsText}`
+                      : selectedRefs.existing.length === 0
+                        ? `Discard NEW ${rowsText}`
+                        : `Delete ${rowsText}`}
                   </span>
                 </button>
               </>
