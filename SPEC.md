@@ -366,10 +366,14 @@ datacc, bağlandığı sunucuya yük olmamalıdır:
 - Yanıtın üst düzey alanları ilk ifadenin sonucudur. Sonraki ifadelerinki sırayla `moreResults` dizisindedir; her biri `columns`, `table`, `rows`, `rowCount`, `truncated`, `commandTag` ve `affectedRows` alanlarını taşır. `limit` her sonuca ayrı uygulanır.
 - En fazla `100` sonuç döner; fazlası çalıştırılır, sayısı `notices` içinde bildirilir.
 
-#### `GET` / `PUT /api/workspace`
-- Açık sekmelerin (SQL metni, filtreler, bağlı olduğu veritabanı) yalnızca **sunucu belleğinde** tutulan JSON kopyasıdır; sayfa yenilenince sekmeler geri gelir. Diske ya da tarayıcıya yazılmaz, sunucu yeniden başlayınca silinir. Sonuçlar ve bağlantı bilgileri içinde yoktur. Kayıt yoksa `GET` `null` döner; `PUT` `204` döner.
+#### `/api/workspace?window={id}`
+- Açık sekmelerin (SQL metni, filtreler, bağlı olduğu veritabanı) yalnızca **sunucu belleğinde** tutulan JSON kopyasıdır; her pencerenin kendi kopyası vardır (en çok 20). Diske ya da tarayıcı deposuna yazılmaz, sunucu yeniden başlayınca silinir. Sonuçlar ve bağlantı bilgileri içinde yoktur.
+- `POST`: `{"window": "<id>", "workspace": {...} | null}`. Yenilenen pencere kendi sekmelerini, yeni pencere en son kapatılan pencereninkileri alır; kapatılan yoksa `null`. Hâlâ açık bir pencerenin kimliğiyle gelen (kopyalanmış tarayıcı sekmesi) yeni kimlikle bir kopya alır. İstemci kimliği `window.name` içinde tutar.
+- `PUT` kaydeder, `DELETE` pencerenin kapandığını bildirir; ikisi de `204` döner.
 
 ---
+
+- **Sayfalama sırası:** Arayüz tablo sayfalarını, kullanıcının `ORDER BY` metninin sonuna birincil anahtarı ekleyerek okur; sırasız sayfalarda satır atlanıp tekrarlanabilir. Birincil anahtarı olmayan tabloda bu garanti yoktur.
 
 ### 5.5 `POST /api/query/{queryId}/cancel`
 - **Kimlik doğrulama:** `AUTH_TOKEN` tanımlıysa zorunludur.

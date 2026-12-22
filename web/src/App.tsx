@@ -14,7 +14,8 @@ import {
   fetchSchema,
   fetchSession,
   fetchTableDDL,
-  fetchWorkspace,
+  openWorkspace,
+  closeWorkspace,
   generateQueryId,
   importRows,
   mutateData,
@@ -73,6 +74,7 @@ import { ident, qualified } from './tableSql';
 import { sourceTables } from './resultSource';
 import { afterRun, resultTabsOf, withAppliedChanges } from './resultTabs';
 import { lastConsoleNumber, readWorkspace, saveWorkspace, type SavedTab } from './savedWorkspace';
+import { pagedOrderBy } from './sortClause';
 import { heavyStatements, isReadOnlySql, unboundedStatements, type HeavyStatement } from './sqlStatement';
 import { describeLoss, lossOf } from './tabLoss';
 import type {
@@ -130,11 +132,12 @@ function buildTableSelectSQL(
   orderByClause: string,
   limit: number,
   page: number,
+  primaryKey: string[],
 ): string {
   const parts = [`SELECT * FROM ${quoteIdent(schemaName)}.${quoteIdent(tableName)}`];
   const w = whereClause.trim();
   if (w) parts.push(`WHERE ${w}`);
-  const o = orderByClause.trim();
+  const o = pagedOrderBy(orderByClause, primaryKey);
   if (o) parts.push(`ORDER BY ${o}`);
   // Request limit + 1 so backend detects whether another page exists (truncated = true).
   parts.push(`LIMIT ${limit + 1}`);
@@ -264,6 +267,12 @@ export default function App() {
   const liveRef = useRef(false);
   liveRef.current = Boolean(session?.limits?.live);
   const confirmHeavyRef = useRef<(heavy: HeavyStatement[]) => Promise<boolean>>(async () => true);
+  const primaryKeyOfRef = useRef<(database: string, schemaName: string, table: string) => string[]>(() => []);
+  primaryKeyOfRef.current = (database, schemaName, table) => {
+    const inDatabase = !database || database === session?.database ? schema : otherSchemas[database]?.schema;
+    const info = inDatabase?.schemas.find((x) => x.name === schemaName)?.tables.find((x) => x.name === table);
+    return info?.primaryKey ?? [];
+  };
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
 
@@ -417,7 +426,7 @@ export default function App() {
       }
       const pgReady = Boolean(pgSess && (pgSess.autoConnected || pgSess.connected));
       if (!workspaceReadRef.current) {
-        const saved = readWorkspace(await fetchWorkspace().catch(() => null));
+        const saved = readWorkspace(await openWorkspace().catch(() => null));
         workspaceReadRef.current = true;
         if (saved) {
           const restored = saved.tabs.map(restoreTab);
@@ -802,7 +811,7 @@ export default function App() {
       const { schema: s, table: t } = tab.sourceTablePreview;
       const lim = tab.limit || 500;
       const safePage = Math.max(0, nextPage);
-      const sql = buildTableSelectSQL(s, t, tab.whereClause ?? '', tab.orderByClause ?? '', lim, safePage);
+      const sql = buildTableSelectSQL(s, t, tab.whereClause ?? '', tab.orderByClause ?? '', lim, safePage, primaryKeyOfRef.current(tab.database, s, t));
       setTabs((prev) => prev.map((x) => (x.id === tabId ? { ...x, sql, page: safePage } : x)));
       void handleRunSQL(tabId, sql, {
         limitOverride: lim,
@@ -818,7 +827,7 @@ export default function App() {
       const tab = tabsRef.current.find((t) => t.id === tabId);
       if (!tab?.sourceTablePreview) return;
       const { schema: s, table: t } = tab.sourceTablePreview;
-      const sql = buildTableSelectSQL(s, t, tab.whereClause ?? '', tab.orderByClause ?? '', newLimit, 0);
+      const sql = buildTableSelectSQL(s, t, tab.whereClause ?? '', tab.orderByClause ?? '', newLimit, 0, primaryKeyOfRef.current(tab.database, s, t));
       setTabs((prev) =>
         prev.map((x) => (x.id === tabId ? { ...x, limit: newLimit, page: 0, sql } : x)),
       );
@@ -837,7 +846,7 @@ export default function App() {
       if (!tab?.sourceTablePreview) return;
       const { schema: s, table: t } = tab.sourceTablePreview;
       const lim = tab.limit || 500;
-      const sql = buildTableSelectSQL(s, t, whereClause, orderByClause, lim, 0);
+      const sql = buildTableSelectSQL(s, t, whereClause, orderByClause, lim, 0, primaryKeyOfRef.current(tab.database, s, t));
       setTabs((prev) =>
         prev.map((x) =>
           x.id === tabId
@@ -861,7 +870,7 @@ export default function App() {
       const { schema: s, table: t } = tab.sourceTablePreview;
       const lim = tab.limit || 500;
       const p = tab.page ?? 0;
-      const sql = buildTableSelectSQL(s, t, tab.whereClause ?? '', tab.orderByClause ?? '', lim, p);
+      const sql = buildTableSelectSQL(s, t, tab.whereClause ?? '', tab.orderByClause ?? '', lim, p, primaryKeyOfRef.current(tab.database, s, t));
       void handleRunSQL(tabId, sql, {
         limitOverride: lim,
         pageOverride: p,
@@ -977,7 +986,7 @@ export default function App() {
         }
         return;
       }
-      const sql = buildTableSelectSQL(schemaName, tableName, '', '', 500, 0);
+      const sql = buildTableSelectSQL(schemaName, tableName, '', '', 500, 0, primaryKeyOfRef.current(database, schemaName, tableName));
       const src = { schema: schemaName, table: tableName };
       const newTab = createTab(tableName, database, sql, src, 'table', 'ddl');
       setTabs((prev) => [...prev, newTab]);
@@ -1058,7 +1067,7 @@ export default function App() {
         }
         return;
       }
-      const sql = buildTableSelectSQL(schemaName, tableName, where, '', 500, 0);
+      const sql = buildTableSelectSQL(schemaName, tableName, where, '', 500, 0, primaryKeyOfRef.current(database, schemaName, tableName));
       const src = { schema: schemaName, table: tableName };
       const newTab = { ...createTab(title, database, sql, src, 'table', 'data'), whereClause: where };
       setTabs((prev) => [...prev, newTab]);
@@ -1550,6 +1559,8 @@ export default function App() {
     };
     const onPageHide = () => {
       flushWorkspaceRef.current();
+      closeWorkspace();
+      savedJSONRef.current = ''; // saved again if the page comes back
       for (const t of tabsRef.current) if (t.kind === 'console' && t.executedSql) closeConsole(t.id);
     };
     window.addEventListener('beforeunload', onBeforeUnload);
