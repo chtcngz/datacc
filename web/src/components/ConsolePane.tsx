@@ -22,6 +22,7 @@ import { SqlEditor, type CursorPosition } from './SqlEditor';
 import { countPendingChanges } from '../sqlPreview';
 import type { NullEdits } from '../pendingEdits';
 import { formatSQL } from '../sqlFormat';
+import type { RelatedRows } from '../cellCondition';
 
 interface ConsolePaneProps {
   tabs: ConsoleTab[];
@@ -66,6 +67,7 @@ interface ConsolePaneProps {
   onChangePage: (tabId: string, page: number) => void;
   onChangePageSize: (tabId: string, pageSize: number) => void;
   onApplyWhereOrder: (tabId: string, whereClause: string, orderByClause: string) => void;
+  onOpenRelated: (tabId: string, related: RelatedRows) => void;
   onCountRows: (tabId: string) => void;
   onGoLastPage: (tabId: string) => void;
   onRefreshTable: (tabId: string) => void;
@@ -124,6 +126,7 @@ export function ConsolePane({
   onChangePage,
   onChangePageSize,
   onApplyWhereOrder,
+  onOpenRelated,
   onCountRows,
   onGoLastPage,
   onRefreshTable,
@@ -270,6 +273,7 @@ export function ConsolePane({
       onChangePage={(p) => onChangePage(activeTab.id, p)}
       onChangePageSize={(sz) => onChangePageSize(activeTab.id, sz)}
       onApplyWhereOrder={(w, o) => onApplyWhereOrder(activeTab.id, w, o)}
+      onOpenRelated={(related) => onOpenRelated(activeTab.id, related)}
       onCountRows={() => onCountRows(activeTab.id)}
       onGoLastPage={() => onGoLastPage(activeTab.id)}
       onRefresh={isTableTab ? () => onRefreshTable(activeTab.id) : activeTab.executedSql ? () => onReloadResult(activeTab.id) : undefined}

@@ -300,9 +300,16 @@ Tüm API yanıtları `Content-Type: application/json; charset=utf-8` döner.
           "default": "gen_random_uuid()",
           "isPrimaryKey": true
         }
+      ],
+      "foreignKeys": [
+        { "name": "users_org_fkey", "columns": ["org_id"], "schema": "public", "table": "orgs", "otherColumns": ["id"] }
+      ],
+      "referencedBy": [
+        { "name": "orders_user_fkey", "columns": ["id"], "schema": "public", "table": "orders", "otherColumns": ["user_id"] }
       ]
     }
     ```
+    - `foreignKeys` tablonun yabancı anahtarları, `referencedBy` ona işaret eden tablolardır. `columns` bu tablonun, `otherColumns` öbür tablonun kolonlarıdır ve sıraları eşleşir. PostgreSQL'in her bölüm (partition) için tuttuğu kopyalar listelenmez.
     - Birden fazla farklı `TableOID` (JOIN) varsa veya hiç `TableOID != 0` kolon yoksa: `table: null`, tüm kolonlar `editable: false`.
     - Tek `TableOID` bir `view`, `matview` veya `foreign_table` ise: `editable: false`, `readOnlyReason: "Views and foreign tables are read-only"`.
     - Tek temel tablo fakat Primary Key tanımlı değilse: `editable: false`, `readOnlyReason: "Table has no primary key"`.
@@ -492,7 +499,7 @@ Backend, her hücreyi `rows.RawValues()[i]` ve sütunun `pg_type` bilgisi (`OID`
   - **IDE Kabuğu:** Üst ana bar (`36px`, çift tonlu logo + breadcrumb bağlantı kapsülü), sol dikey Tool Window ikon şeridi (`34px`, Veritabanı Gezgini aç/kapa), birleşik alt IDE durum çubuğu (`24px`, bağlantı durumu + editör `Ln, Col` + sorgu özeti).
   - **Veritabanı Gezgini:** Dikey ağaç kılavuz çizgileri, veri tipine duyarlı renkli kolon ikonları (`PK`, `#`, `T`, `{}`, `[]`, tarih/saat, `bool`, `01`, `uuid`), tek tıkla açılıp kapanan satırlar (tabloda çift tık veriyi açar; etkin olmayan bağlantıya çift tık ya da `Connect` ile geçilir), hover mikro aksiyonu ve ekran sınırına duyarlı sağ tık bağlam menüsü (`Open Data`, `SELECT columns`, `INSERT template`, `Copy Quoted Name`).
   - **SQL Konsolu:** Tablo vs konsol sekme ikonları, orta tıkla sekme kapatma, DataGrip imzalı yeşil `Execute` düğmesi, güvenli hafif `Format SQL` (literal/yorum/`$$` bloklarını bozmadan) ve CodeMirror 6 imleç/seçim bildirimi.
-  - **Data Editor Grid & Sağ `Value Editor`:** Sürüklenebilir sütun boyutlandırma, başlığa tıklayınca sıralama (`ASC`/`DESC`), anlık `Filter rows...` araması (`row.index` orijinal satır eşlemesiyle güvenli CRUD), DataGrip tarzı seçim (satır numarasına tıklayınca satır, `Ctrl`+başlık ile sütun, `Ctrl`/`Shift`+tık, sürükleme, `Shift`+oklar, `Ctrl+A`; seçim filtrelenmiş satırları ve gizli sütunları kapsamaz), `Ctrl+C` ile seçili hücreleri sekmeyle ayrılmış kopyalama, seçili satırları `SQL INSERT` (tekli/çoklu), `UPDATE`, `DELETE`, `CSV`, `TSV`, `JSON`, `Markdown` olarak kopyalama ya da dosyaya aktarma, toplu silme/çoğaltma/`Set NULL`, klavye ok tuşlarıyla gezinme, **doğrudan `<td>` hücre-içi düzenleme** (`Tab`/`Shift+Tab`, `Enter`, `Escape`, `Space`, sağ-üst kehribar dirty üçgeni) ve sağ kenarda açılıp kapanabilen **`Value Editor`** (`Format JSON` / `Minify`, `Apply Cell`, `Set NULL`, `Set DEFAULT`).
+  - **Data Editor Grid & Sağ `Value Editor`:** Sürüklenebilir sütun boyutlandırma, başlığa tıklayınca sıralama (`ASC`/`DESC`), anlık `Filter rows...` araması (`row.index` orijinal satır eşlemesiyle güvenli CRUD), DataGrip tarzı seçim (satır numarasına tıklayınca satır, `Ctrl`+başlık ile sütun, `Ctrl`/`Shift`+tık, sürükleme, `Shift`+oklar, `Ctrl+A`; seçim filtrelenmiş satırları ve gizli sütunları kapsamaz), `Ctrl+C` ile seçili hücreleri sekmeyle ayrılmış kopyalama, seçili satırları `SQL INSERT` (tekli/çoklu), `UPDATE`, `DELETE`, `CSV`, `TSV`, `JSON`, `Markdown` olarak kopyalama ya da dosyaya aktarma, toplu silme/çoğaltma/`Set NULL`, klavye ok tuşları ve `Tab` ile gezinme, seçili hücrede yazmaya başlayınca düzenleme, `Ctrl+F5` ile sayfayı yeniden yükleme, sağ tıkta `Filter By` (hücre değerinden `WHERE` koşulu), yabancı anahtar hücresinden (`F4` ya da ok düğmesi) ilişkili satıra ve satırdan ona işaret eden satırlara geçiş, tarihlerin `2026-12-22 08:08:51.43 +00:00` biçiminde gösterimi (kopyalama ve düzenleme ham değerle), **doğrudan `<td>` hücre-içi düzenleme** (`Tab`/`Shift+Tab`, `Enter`, `Escape`, `Space`, sağ-üst kehribar dirty üçgeni) ve sağ kenarda açılıp kapanabilen **`Value Editor`** (`Format JSON` / `Minify`, `Apply Cell`, `Set NULL`, `Set DEFAULT`).
 - **Faz 3 Redis IDE Kabul Kriterleri:**
   - `ConnectScreen` üzerinde **PostgreSQL | Redis** motor sekmeleri; her iki motor bağlıysa sol dikey rayda motor geçiş düğmeleri.
   - Redis anahtar gezgini: `db0..dbN` seçici, pattern filtresi (`*`, `user:*`), `:` ayırıcılı ağaç / düz görünüm geçişi, tip rozetleri (`STR`, `HASH`, `LIST`, `SET`, `ZSET`, `STRM`), TTL rozeti, `Load More` (`SCAN` cursor) ve sağ tık bağlam menüsü.
