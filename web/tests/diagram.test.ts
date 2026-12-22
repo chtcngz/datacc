@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildDiagram, linkPath, tableId, type Diagram } from '../src/diagram.ts';
+import { buildDiagram, inArea, linkPath, showsColumns, tableId, type Diagram, type DiagramTable } from '../src/diagram.ts';
 import type { SchemaInfo, TableInfo } from '../src/types.ts';
 
 /** `keys` are the names of the tables it points to, as `schema.table` or `table`. */
@@ -75,4 +75,21 @@ test('a table with very many around it stays in reach', () => {
 
 test('an empty schema', () => {
   assert.deepEqual(buildDiagram([schema('public', [])], { schema: 'public' }), { tables: [], links: [], width: 0, height: 0 });
+});
+
+test('only what shows in a part of the diagram is drawn', () => {
+  const at = (id: string, x: number, y: number, columns = 0) =>
+    ({ id, x, y, width: 100, height: 100, columns: Array(columns).fill({}) }) as unknown as DiagramTable;
+  const link = (from: string, to: string) => ({ name: `${from}_${to}`, from, to, fromColumns: [], toColumns: [] });
+  const tables = new Map([at('a', 0, 0), at('b', 1000, 0), at('c', 5000, 5000), at('d', 6000, 5000)].map((t) => [t.id, t]));
+  const seen = inArea(tables, [link('a', 'b'), link('c', 'd')], { left: 400, top: 0, right: 600, bottom: 300 });
+  // The line from a to b crosses the area though neither table is in it.
+  assert.deepEqual(seen.tables.map((t) => t.id), []);
+  assert.deepEqual(seen.links.map((l) => l.name), ['a_b']);
+  assert.deepEqual(inArea(tables, [], { left: 50, top: 50, right: 1000, bottom: 60 }).tables.map((t) => t.id), ['a', 'b']);
+
+  const many = Array.from({ length: 300 }, (_, i) => at(String(i), 0, 0, 10));
+  assert.equal(showsColumns(many, 0.1), false);
+  assert.equal(showsColumns(many, 1), true);
+  assert.equal(showsColumns(many.slice(0, 50), 0.1), true);
 });

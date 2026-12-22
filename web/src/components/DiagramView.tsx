@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   buildDiagram,
   HEAD_HEIGHT,
+  inArea,
   linkPath,
   ROW_HEIGHT,
   shortType,
+  showsColumns,
   tableId,
   type DiagramTable,
 } from '../diagram';
@@ -46,6 +49,9 @@ export function DiagramView({
   const [moved, setMoved] = useState<Record<string, { x: number; y: number }>>({});
   const [active, setActive] = useState<string | null>(null);
   const [view, setView] = useState<View>({ x: PADDING, y: PADDING, zoom: 1 });
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  /** While the diagram is saved all of it is drawn, not only what is in sight. */
+  const [saving, setSaving] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGGElement>(null);
   const dragRef = useRef<{ id: string | null; fromX: number; fromY: number; x: number; y: number } | null>(null);
@@ -58,6 +64,27 @@ export function DiagramView({
     () => new Map(diagram.tables.map((t): [string, DiagramTable] => [t.id, { ...t, ...moved[t.id] }])),
     [diagram, moved],
   );
+
+  const drawn = useMemo(() => {
+    if (saving) return { tables: [...tables.values()], links: diagram.links };
+    return inArea(tables, diagram.links, {
+      left: -view.x / view.zoom,
+      top: -view.y / view.zoom,
+      right: (size.width - view.x) / view.zoom,
+      bottom: (size.height - view.y) / view.zoom,
+    });
+  }, [saving, tables, diagram, view, size]);
+  const withColumns = saving || showsColumns(drawn.tables, view.zoom);
+
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    if (!box) return;
+    const measure = () => setSize({ width: box.clientWidth, height: box.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
 
   const fit = useCallback(() => {
     const box = boxRef.current;
@@ -139,15 +166,17 @@ export function DiagramView({
   };
 
   const exportSvg = () => {
-    const drawn = svgRef.current;
-    if (!drawn) return;
+    const drawing = svgRef.current;
+    if (!drawing) return;
     const placed = [...tables.values()];
     const left = Math.min(...placed.map((t) => t.x)) - PADDING;
     const top = Math.min(...placed.map((t) => t.y)) - PADDING;
     const width = Math.max(...placed.map((t) => t.x + t.width)) + 2 * PADDING - left;
     const height = Math.max(...placed.map((t) => t.y + t.height)) + PADDING - top;
     const background = getComputedStyle(boxRef.current!).backgroundColor;
-    saveSvg(drawn, { x: left, y: top, width, height }, background, `${target.table ?? target.schema}_diagram.svg`);
+    flushSync(() => setSaving(true));
+    saveSvg(drawing, { x: left, y: top, width, height }, background, `${target.table ?? target.schema}_diagram.svg`);
+    setSaving(false);
   };
 
   return (
@@ -220,7 +249,7 @@ export function DiagramView({
           {diagram.tables.length === 0 && <div className="diagram-empty">This schema has no tables.</div>}
           <svg width="100%" height="100%">
             <g ref={svgRef} transform={`translate(${view.x},${view.y}) scale(${view.zoom})`}>
-              {diagram.links.map((l) => {
+              {drawn.links.map((l) => {
                 const lit = active !== null && (l.from === active || l.to === active);
                 const to = tables.get(l.to);
                 const path = linkPath(l, tables);
@@ -234,13 +263,14 @@ export function DiagramView({
                   </g>
                 );
               })}
-              {[...tables.values()].map((t) => (
+              {drawn.tables.map((t) => (
                 <TableBox
                   key={t.id}
                   table={t}
                   title={t.schema === target.schema ? t.table.name : `${t.schema}.${t.table.name}`}
                   main={t.id === tableId(target.schema, target.table ?? '')}
                   active={t.id === active}
+                  withColumns={withColumns}
                   onPointerDown={(e) => startDrag(e, t)}
                   onDoubleClick={() => onOpenTable(t.schema, t.table.name)}
                 />
@@ -258,6 +288,7 @@ function TableBox({
   title,
   main,
   active,
+  withColumns,
   onPointerDown,
   onDoubleClick,
 }: {
@@ -266,6 +297,7 @@ function TableBox({
   /** The table the diagram was opened for. */
   main: boolean;
   active: boolean;
+  withColumns: boolean;
   onPointerDown: (e: React.PointerEvent) => void;
   onDoubleClick: () => void;
 }) {
@@ -284,7 +316,7 @@ function TableBox({
         {clip(title, chars)}
       </text>
       {t.columns.length > 0 && <line className="rule" x1={0} x2={t.width} y1={HEAD_HEIGHT - 2} y2={HEAD_HEIGHT - 2} />}
-      {t.columns.map((c, i) => {
+      {withColumns && t.columns.map((c, i) => {
         const y = HEAD_HEIGHT + i * ROW_HEIGHT + ROW_HEIGHT / 2 + 4;
         const type = shortType(c.type) + (c.nullable ? '?' : '');
         const room = Math.max(4, chars - 3 - c.name.length);
