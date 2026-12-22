@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"strings"
 	"testing"
 	"time"
 )
@@ -140,26 +139,54 @@ func TestQueryGivesWay(t *testing.T) {
 	f.run("", "SELECT pg_sleep(1.5)")
 }
 
-func TestPaceSlowsDownOnlyWhileBusy(t *testing.T) {
-	busy := false
-	no := func() bool { return false }
-	p := &pace{ctx: context.Background(), busy: func() bool { return busy }}
-	copyAll := func() time.Duration {
-		start := time.Now()
-		_, _ = io.Copy(pacedWriter{io.Discard, p}, pacedReader{strings.NewReader(strings.Repeat("x", paceBytes)), &pace{ctx: context.Background(), busy: no}})
-		return time.Since(start)
+// endless are rows that keep coming.
+type endless struct{}
+
+func (endless) Read(b []byte) (int, error) {
+	time.Sleep(time.Millisecond)
+	return copy(b, "5,x\n"), nil
+}
+
+func TestImportGivesWay(t *testing.T) {
+	f := newConsoleFixture(t)
+	made := f.table + "_big"
+	done := make(chan error, 1)
+	start := time.Now()
+	go func() {
+		_, err := f.m.ImportRows(context.Background(), ImportRequest{Schema: "public", Table: made, Columns: []string{"id", "name"},
+			CreateSQL: "CREATE TABLE " + made + " (id int, name text)"}, endless{})
+		done <- err
+	}()
+	time.Sleep(300 * time.Millisecond)
+	crowd(t, 10)
+	var busy *BusyError
+	if err := <-done; !errors.As(err, &busy) || busy.Now < busy.Before+6 {
+		t.Fatalf("after %s: %v", time.Since(start), err)
 	}
-	if took := copyAll(); took > pacePause/2 {
-		t.Errorf("not busy: %s", took)
+	// The connection of the import is closed, and the server may need a moment to notice.
+	for range 50 {
+		if f.run("", "SELECT to_regclass('"+made+"')::text").Rows[0][0] == nil {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
-	busy = true
-	if took := copyAll(); took < pacePause {
-		t.Errorf("busy: %s", took)
+	t.Error("the table of a stopped import stayed")
+}
+
+func TestExportGivesWay(t *testing.T) {
+	f := newConsoleFixture(t)
+	done := make(chan error, 1)
+	go func() {
+		done <- f.m.ExportQuery(context.Background(), io.Discard, ExportRequest{Format: "csv", QueryID: "big",
+			SQL: "SELECT i, pg_sleep(0.01) FROM generate_series(1, 100000) i"}, nil)
+	}()
+	time.Sleep(300 * time.Millisecond)
+	crowd(t, 10)
+	var busy *BusyError
+	if err := <-done; !errors.As(err, &busy) {
+		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	p.ctx = ctx
-	if took := copyAll(); took > pacePause/2 {
-		t.Errorf("cancelled: %s", took)
+	if out := f.m.QueryStatus("big").Export; out == nil || out.Error != busy.Error() {
+		t.Errorf("outcome: %+v", out)
 	}
 }

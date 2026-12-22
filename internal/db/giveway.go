@@ -3,7 +3,6 @@ package db
 import (
 	"context"
 	"fmt"
-	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,7 +15,9 @@ import (
 
 // Giving way: a query that is within all limits can still take the processor or disk time that others
 // need. When their transactions pile up while it runs, or get slower on a server that was full before,
-// long queries are stopped, short ones have to pause and an export or import slows down.
+// what has run for long is stopped and the rest has to pause. Exports and imports are no exception: to
+// slow them down would only keep their transaction open for longer, and that keeps the server from
+// cleaning up after the others.
 
 const (
 	loadPoll = 400 * time.Millisecond
@@ -340,57 +341,19 @@ func (y *yielded) check(sql string) error {
 	return nil
 }
 
-const (
-	paceBytes = 64 << 10
-	pacePause = 500 * time.Millisecond
-)
-
-// pace slows an export or import down while the server is busy.
-type pace struct {
-	ctx   context.Context
-	busy  func() bool
-	bytes int
-}
-
-func (p *pace) moved(n int) {
-	if p.bytes += n; p.bytes < paceBytes {
-		return
-	}
-	p.bytes = 0
-	if p.busy() {
-		select {
-		case <-time.After(pacePause):
-		case <-p.ctx.Done():
-		}
-	}
-}
-
-type pacedWriter struct {
-	io.Writer
-	*pace
-}
-
-func (w pacedWriter) Write(b []byte) (int, error) {
-	w.moved(len(b))
-	return w.Writer.Write(b)
-}
-
-type pacedReader struct {
-	io.Reader
-	*pace
-}
-
-func (r pacedReader) Read(b []byte) (int, error) {
-	n, err := r.Reader.Read(b)
-	r.moved(n)
-	return n, err
-}
-
-func (m *Manager) newPace(ctx context.Context, pool *pgxpool.Pool) (p *pace, stop func()) {
+// giveWay watches the load while something runs, until done. When others suffer from it, stop is called.
+func (m *Manager) giveWay(ctx context.Context, pool *pgxpool.Pool, entry *activeQuery, stop func()) (done func()) {
 	guard := m.getGuard()
 	if !*guard.limits.GiveWay {
-		return &pace{ctx: ctx, busy: func() bool { return false }}, func() {}
+		return func() {}
 	}
 	guard.monitor.begin(ctx, pool)
-	return &pace{ctx: ctx, busy: guard.monitor.busy}, guard.monitor.finish
+	untrack := guard.monitor.track(entry, func(why BusyError) {
+		entry.giveWay(why)
+		stop()
+	})
+	return func() {
+		untrack()
+		guard.monitor.finish()
+	}
 }

@@ -29,7 +29,7 @@ type ImportResponse struct {
 
 // ImportRows copies rows, in the CSV of COPY (an unquoted empty field is NULL), into a table. All of
 // them go in or none.
-func (m *Manager) ImportRows(ctx context.Context, req ImportRequest, rows io.Reader) (ImportResponse, error) {
+func (m *Manager) ImportRows(ctx context.Context, req ImportRequest, rows io.Reader) (resp ImportResponse, err error) {
 	if req.Schema == "" || req.Table == "" || len(req.Columns) == 0 {
 		return ImportResponse{}, newBadRequest("schema, table and columns are required")
 	}
@@ -42,10 +42,20 @@ func (m *Manager) ImportRows(ctx context.Context, req ImportRequest, rows io.Rea
 		return ImportResponse{}, ErrQueryCancelled
 	}
 	defer transfers.release(false)
+	if err := m.getGuard().monitor.rest(ctx); err != nil {
+		return ImportResponse{}, ErrQueryCancelled
+	}
 	start := time.Now()
-	pace, stopPace := m.newPace(ctx, pool)
-	defer stopPace()
-	rows = pacedReader{rows, pace}
+	outer := ctx
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	entry := &activeQuery{}
+	defer func() {
+		if busy := entry.gaveWay(); busy != nil && err != nil && outer.Err() == nil {
+			err = busy
+		}
+	}()
+	defer m.giveWay(ctx, pool, entry, cancel)()
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
 		return ImportResponse{}, err

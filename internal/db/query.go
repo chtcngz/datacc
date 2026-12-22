@@ -312,14 +312,7 @@ func (m *Manager) runQuery(ctx context.Context, req QueryRequest, entry *activeQ
 	}
 
 	if !endsTransaction(sqlText) {
-		if monitor := &m.getGuard().monitor; *m.getGuard().limits.GiveWay {
-			monitor.begin(ctx, pool)
-			defer monitor.finish()
-			defer monitor.track(entry, func(why BusyError) {
-				entry.giveWay(why)
-				m.cancelEntry(context.WithoutCancel(ctx), entry)
-			})()
-		}
+		defer m.giveWay(ctx, pool, entry, func() { m.cancelEntry(context.WithoutCancel(ctx), entry) })()
 	}
 
 	stop, err := newStopper(ctx, pool, conn, sqlText)
