@@ -45,6 +45,7 @@ type ConnectParams struct {
 	UseCurrentPassword bool   `json:"useCurrentPassword,omitempty"`
 	Database           string `json:"database"`
 	SSLMode            string `json:"sslMode"`
+	Limits             Limits `json:"limits"`
 }
 
 // TestConnectionResult is returned by POST /api/session/test.
@@ -64,6 +65,7 @@ type SessionInfo struct {
 	User          string `json:"user"`
 	SSLMode       string `json:"sslMode"`
 	ServerVersion string `json:"serverVersion"`
+	Limits        Limits `json:"limits"`
 }
 
 // SchemaResponse matches GET /api/schema.
@@ -213,12 +215,14 @@ type ResultSet struct {
 	Columns []QueryColumn    `json:"columns"`
 	Table   *ResultTableMeta `json:"table"`
 	// Tables are those of a join, where Table is nil.
-	Tables       []ResultTableMeta `json:"tables,omitempty"`
-	Rows         [][]any           `json:"rows"`
-	RowCount     int               `json:"rowCount"`
-	Truncated    bool              `json:"truncated"`
-	CommandTag   string            `json:"commandTag"`
-	AffectedRows *int64            `json:"affectedRows"`
+	Tables    []ResultTableMeta `json:"tables,omitempty"`
+	Rows      [][]any           `json:"rows"`
+	RowCount  int               `json:"rowCount"`
+	Truncated bool              `json:"truncated"`
+	// SizeCapped says that the rows end because of maxResultBytes, not of the limit.
+	SizeCapped   bool   `json:"sizeCapped,omitempty"`
+	CommandTag   string `json:"commandTag"`
+	AffectedRows *int64 `json:"affectedRows"`
 }
 
 // QueryResponse matches the POST /api/query response body. The ResultSet is the first statement's.
@@ -229,10 +233,18 @@ type QueryResponse struct {
 	MoreResults []ResultSet `json:"moreResults,omitempty"`
 	Limit       int         `json:"limit"`
 	DurationMs  float64     `json:"durationMs"`
-	Notices     []string    `json:"notices"`
+	// QueuedMs is how long the query waited for others to end before it ran.
+	QueuedMs float64  `json:"queuedMs,omitempty"`
+	Notices  []string `json:"notices"`
 	// TxStatus is the state the run left its console in: "idle", "active" or "failed"; empty
 	// without a console.
 	TxStatus string `json:"txStatus,omitempty"`
+}
+
+// QueryStatus matches GET /api/query/{id}.
+type QueryStatus struct {
+	State    string `json:"state"`              // "queued", "running" or "unknown"
+	Position int    `json:"position,omitempty"` // in the queue, from 1
 }
 
 // QueryRequest matches the POST /api/query request body.

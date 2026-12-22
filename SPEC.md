@@ -65,6 +65,11 @@ datacc/
 | `PG_PASSWORD` | `""` | PostgreSQL parolası. |
 | `PG_DATABASE` | `postgres` | Başlangıç veritabanı adı. |
 | `PG_SSLMODE` | `prefer` | `disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full`. |
+| `PG_STATEMENT_TIMEOUT` | `30` | Bir ifadenin en uzun süresi, saniye (`0`: sınırsız). |
+| `PG_LOCK_TIMEOUT` | `5` | Bir ifadenin kilit bekleme süresi, saniye (`0`: sınırsız). |
+| `PG_IDLE_TX_TIMEOUT` | `300` | Kullanılmayan açık transaction bu kadar saniye sonra geri alınır (`0`: 30 dakika). |
+| `PG_MAX_CONNECTIONS` | `10` | Sunucuya açılan toplam bağlantı: tüm veritabanları ve konsollar (`3–100`). |
+| `PG_MAX_QUERIES` | `3` | Aynı anda çalışan sorgu; fazlası sırada bekler. |
 | `PORT` | `8080` | HTTP dinleme portu. `LISTEN_ADDR` tanımlıysa önceliklidir (varsayılan `:8080`). |
 | `AUTH_TOKEN` | `""` | Boşsa kimlik doğrulama kapalıdır. Tanımlıysa `/api/health` ve statik UI dosyaları (`/`, `/assets/*`) hariç tüm `/api/*` uç noktaları doğrulama zorunlu tutar. |
 | `DEFAULT_THEME` | `dark` | `dark` veya `light`. İstemcide `?theme=dark|light` URL query parametresi varsa `DEFAULT_THEME` değerini ezer. |
@@ -162,7 +167,8 @@ Tüm API yanıtları `Content-Type: application/json; charset=utf-8` döner.
   "database": "appdb",
   "user": "postgres",
   "sslMode": "disable",
-  "serverVersion": "16.4"
+  "serverVersion": "16.4",
+  "limits": { "statementTimeoutSec": 30, "lockTimeoutSec": 5, "idleTxTimeoutSec": 300, "maxConnections": 10, "maxQueries": 3 }
 }
 ```
   `PG_HOST` verilmişse `autoConnected: true` döner ve frontend login ekranını atlar.
@@ -180,6 +186,14 @@ Tüm API yanıtları `Content-Type: application/json; charset=utf-8` döner.
   }
   ```
   Başarılı yanıtta (`200 OK`) güncel `GET /api/session` şemasını döner. Bağlantı hatasında `400 Bad Request` ile standart hata şeması döner.
+  İsteğe bağlı `limits` nesnesi sınırları bu bağlantı için değiştirir; verilmeyen alan ENV değerini alır.
+
+#### Sınırlar (`limits`)
+datacc, bağlandığı sunucuya yük olmamalıdır:
+- Süre sınırları her bağlantıda `SET` ile kurulur. Sunucunun, veritabanının ya da rolün daha sıkı sınırı gevşetilmez. Kullanıcı kendi konsolunda `SET statement_timeout` ile değiştirebilir. Dışa ve içe aktarmanın ifade sınırı 10 dakikadır.
+- `maxConnections` dolunca boş havuz bağlantısı, yoksa en uzun süredir kullanılmayan ve açık transaction'ı olmayan konsol bağlantısı kapatılır. Konsollar 2 bağlantıyı diğer işlere bırakır. 4 saniyede yer açılmazsa `503` ve `CONNECTION_LIMIT` döner.
+- `maxQueries` kadar sorgu aynı anda çalışır, fazlası geliş sırasıyla bekler. Tek bir okuma ifadesi, yer yoksa ek bir **hızlı şeritte** 2 saniye denenir; yetmezse sıraya girer. Yalnızca `COMMIT` / `ROLLBACK` sıraya girmez.
+- Aynı anda en çok 2 dışa ya da içe aktarma çalışır.
 
 ---
 
@@ -259,7 +273,9 @@ Tüm API yanıtları `Content-Type: application/json; charset=utf-8` döner.
   - `sql`: Boş veya sadece whitespace ise `400 Bad Request` (`BAD_REQUEST`).
   - `queryId`: İstemci tarafından üretilen benzersiz kimlik; boşsa sunucu UUIDv4 üretir.
   - `limit`: Belirtilmezse veya `<= 0` ise varsayılan **`500`**; üst sınır **`10000`**.
-  - **Satır limiti kuralı:** Kullanıcı SQL metnine string birleştirme ile `LIMIT` **eklenmez** (noktalı virgül, mevcut `LIMIT`, `CTE`, `EXPLAIN`, DDL/DML ifadelerini bozmamak için). Satır sınırı `pgx.Rows` okunurken uygulanır: en fazla `limit` satır toplanır, ardından `limit + 1`. satırın var olup olmadığı kontrol edilerek `truncated: true|false` belirlenir ve `rows.Close()` çağrılır.
+  - **Satır limiti kuralı:** Kullanıcı SQL metnine string birleştirme ile `LIMIT` **eklenmez** (noktalı virgül, mevcut `LIMIT`, `CTE`, `EXPLAIN`, DDL/DML ifadelerini bozmamak için). Satır sınırı `pgx.Rows` okunurken uygulanır: en fazla `limit` satır toplanır, ardından `limit + 1`. satırın var olup olmadığı kontrol edilerek `truncated: true|false` belirlenir.
+  - **Sınırda durma:** Sınıra ulaşınca kalan satırlar okunmaz: 30 ms içinde bitmeyen ifadeye iptal isteği gönderilir. Bu yalnızca tek bir okuma ifadesi için ve transaction henüz bir şey yazmamışsa yapılır (`backend_xid IS NULL`); açık transaction bir `SAVEPOINT` ile korunur. Diğer durumlarda kalan satırlar okunup atılır.
+  - **Boyut sınırı:** Bir çalıştırmanın satırları bellekte en çok yaklaşık 32 MB tutar. Aşılınca satırlar kesilir: `truncated: true`, `sizeCapped: true` ve `notices` içinde bir açıklama.
   - **Sorgu yürütme modu:** Basit/esnek çoklu ifade ve tip güvenliği için `pgx.QueryExecModeSimpleProtocol` (veya metin formatında `RawValues()` güvenle alınabilen mod) tercih edilebilir; ancak `pgx.FieldDescription` üzerinden `DataTypeOID` ve `RawValues()` ile Bölüm 6'daki tip dönüşüm kurallarının %100 kayıpsız uygulanması zorunludur.
 - **Yanıt (`200 OK`):**
 ```json
@@ -284,6 +300,7 @@ Tüm API yanıtları `Content-Type: application/json; charset=utf-8` döner.
   "notices": []
 }
 ```
+  - Sırada beklemişse `queuedMs` bekleme süresidir; `durationMs` onu içermez.
   - **JOIN sonuçları (`tables` & `columns[].source`):** Kolonlar birden çok tablodan geliyorsa `table` `null`, `tables` ise bu tabloların (en fazla 10) meta verisidir. `columns[].source` = `{"table": <tables içindeki sıra>, "column": <gerçek kolon adı>}`; takma adlı kolonda da gerçek adı verir, ifadelerde yoktur. Her tablo kendi PK'sı sonuçta varsa düzenlenebilir. Aynı tabloyu iki kez okuyan sorgu (self-join) salt okunurdur, çünkü PostgreSQL değerin hangi satırdan geldiğini bildirmez.
   - **Faz 2 Düzenlenebilirlik Meta Verisi (`table` & `columns[].editable`):**
     PostgreSQL `RowDescription` (`FieldDescription.TableOID` ve `TableAttributeNumber`) kullanılarak sonucun tek bir temel tabloya (`relkind IN ('r', 'p')`) ait olup olmadığı otomatik tespit edilir:
@@ -332,7 +349,7 @@ Tüm API yanıtları `Content-Type: application/json; charset=utf-8` döner.
 - Yanıt ve hata nesnesi (`error.txStatus`) konsolun son durumunu taşır: `txStatus: "idle" | "active" | "failed"`.
 - `inTransaction: true`, istemcinin açık bir transaction olduğunu varsaydığını bildirir. Transaction bağlantısıyla birlikte kapanmışsa ifade çalıştırılmaz, `409` ve `TRANSACTION_LOST` döner.
 - Konsolun açık transaction'ı içindeki `/api/data/mutate` bir `SAVEPOINT` kullanır; `COMMIT` kullanıcıya aittir.
-- Kullanılmayan konsol bağlantısı `10` dakika, transaction açıksa `30` dakika sonra kapatılır (`ROLLBACK`).
+- Kullanılmayan konsol bağlantısı `10` dakika, transaction açıksa `idleTxTimeoutSec` sonra kapatılır (`ROLLBACK`).
 - `POST /api/console/{consoleId}/close` bağlantıyı kapatır (`204`); sekme kapanırken çağrılır.
 - Birden çok ifade gönderildiğinde herhangi birinin hatası isteğin hatasıdır.
 - `manualTx: true` (sorgu ve `mutate`), açık transaction yoksa önce `BEGIN` çalıştırır; ifade zaten `BEGIN`, `COMMIT`, `ROLLBACK` gibi bir komutla başlıyorsa çalıştırmaz.
@@ -360,6 +377,11 @@ Tüm API yanıtları `Content-Type: application/json; charset=utf-8` döner.
 }
 ```
   Sorgu zaten tamamlanmış veya bulunamamışsa hata fırlatmak yerine `200 OK` ve `{"queryId": "...", "cancelled": false}` döner.
+
+  Sırada bekleyen sorgu da iptal edilir ve hiç çalışmaz.
+
+#### `GET /api/query/{queryId}`
+- `{"state": "queued", "position": 2}`, `{"state": "running"}` veya `{"state": "unknown"}`. Arayüz, bekleyen sorgunun yerini bununla gösterir.
 
 ---
 

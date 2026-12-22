@@ -17,7 +17,10 @@ type consoleFixture struct {
 }
 
 func newConsoleFixture(t *testing.T) *consoleFixture {
-	params := realServerParams(t)
+	return newConsoleFixtureWith(t, realServerParams(t))
+}
+
+func newConsoleFixtureWith(t *testing.T, params ConnectParams) *consoleFixture {
 	f := &consoleFixture{T: t, m: NewManager(context.Background(), params), table: fmt.Sprintf("console_test_%d", time.Now().UnixNano())}
 	f.run("", "CREATE TABLE "+f.table+" (id int PRIMARY KEY, name text); INSERT INTO "+f.table+" VALUES (1, 'a'), (2, 'b')")
 	t.Cleanup(func() {

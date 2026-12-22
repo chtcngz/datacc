@@ -25,15 +25,16 @@ type healthResponse struct {
 }
 
 type sessionResponse struct {
-	Connected     bool   `json:"connected"`
-	AutoConnected bool   `json:"autoConnected"`
-	DefaultTheme  string `json:"defaultTheme"`
-	Host          string `json:"host"`
-	Port          int    `json:"port"`
-	Database      string `json:"database"`
-	User          string `json:"user"`
-	SSLMode       string `json:"sslMode"`
-	ServerVersion string `json:"serverVersion"`
+	Connected     bool      `json:"connected"`
+	AutoConnected bool      `json:"autoConnected"`
+	DefaultTheme  string    `json:"defaultTheme"`
+	Host          string    `json:"host"`
+	Port          int       `json:"port"`
+	Database      string    `json:"database"`
+	User          string    `json:"user"`
+	SSLMode       string    `json:"sslMode"`
+	ServerVersion string    `json:"serverVersion"`
+	Limits        db.Limits `json:"limits"`
 }
 
 type cancelResponse struct {
@@ -194,6 +195,10 @@ func (s *Server) handleCancelQuery(w http.ResponseWriter, r *http.Request, query
 	})
 }
 
+func (s *Server) handleQueryStatus(w http.ResponseWriter, queryID string) {
+	writeJSON(w, http.StatusOK, s.db.QueryStatus(queryID))
+}
+
 func (s *Server) handleCloseConsole(w http.ResponseWriter, consoleID string) {
 	s.db.CloseConsole(consoleID)
 	w.WriteHeader(http.StatusNoContent)
@@ -312,7 +317,22 @@ func (s *Server) toSessionResponse(info db.SessionInfo) sessionResponse {
 		User:          info.User,
 		SSLMode:       info.SSLMode,
 		ServerVersion: info.ServerVersion,
+		Limits:        info.Limits,
 	}
+}
+
+// hintOf explains the errors that come from datacc's own time limits.
+func hintOf(e *pgconn.PgError) string {
+	if e.Hint != "" {
+		return e.Hint
+	}
+	switch e.Code {
+	case "57014":
+		return "The time limit is a setting of the data source (Options). For one console: SET statement_timeout = '5min'."
+	case "55P03":
+		return "Someone else's open transaction holds a lock on this. Try again later; the time limit is a setting of the data source (Options)."
+	}
+	return ""
 }
 
 func (s *Server) writeDBError(w http.ResponseWriter, err error) {
@@ -335,6 +355,13 @@ func dbErrorDetail(err error) (int, ErrorDetail) {
 		return http.StatusServiceUnavailable, ErrorDetail{
 			Code:    "NOT_CONNECTED",
 			Message: "not connected to PostgreSQL",
+		}
+	}
+	if errors.Is(err, db.ErrConnectionLimit) {
+		return http.StatusServiceUnavailable, ErrorDetail{
+			Code:    "CONNECTION_LIMIT",
+			Message: db.ErrConnectionLimit.Error(),
+			Hint:    "Commit or roll back open transactions, or close consoles. The number is a setting of the data source (Options).",
 		}
 	}
 	if errors.Is(err, db.ErrQueryCancelled) {
@@ -363,7 +390,7 @@ func dbErrorDetail(err error) (int, ErrorDetail) {
 			Message:  pgErr.Message,
 			SQLState: pgErr.Code,
 			Detail:   pgErr.Detail,
-			Hint:     pgErr.Hint,
+			Hint:     hintOf(pgErr),
 			Position: pgErr.Position,
 		}
 	}

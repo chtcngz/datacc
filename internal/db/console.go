@@ -22,8 +22,8 @@ const (
 	TxFailed = "failed"
 )
 
-// How long an unused console connection is kept. An open transaction holds locks, but is work of
-// the user's, so it is kept longer.
+// How long an unused console connection is kept. The time with an open transaction, which holds
+// locks, is Limits.IdleTxTimeoutSec, or this where that is off.
 var (
 	consoleIdleTime   = 10 * time.Minute
 	consoleTxIdleTime = 30 * time.Minute
@@ -56,6 +56,7 @@ type console struct {
 	gone  bool // closed: a waiting request must start over
 	timer *time.Timer
 	until time.Time
+	used  time.Time
 }
 
 // consoleRegistry holds the consoles of all databases of the connected server.
@@ -212,21 +213,22 @@ func (m *Manager) lease(ctx context.Context, ref ConsoleRef) (*lease, error) {
 	if err != nil {
 		return nil, err
 	}
+	limits := m.getGuard().limits
 	return &lease{conn: pooled.Conn(), release: func() {
-		resetSession(pooled.Conn().PgConn())
+		resetSession(pooled.Conn().PgConn(), limits)
 		pooled.Release() // drops a connection that is still in a transaction
 	}}, nil
 }
 
 // resetSession undoes SET, SET ROLE and temporary tables, so that a pooled connection does not
 // carry them to the next request. (DISCARD ALL would also drop the statements pgx has prepared.)
-func resetSession(c *pgconn.PgConn) {
+func resetSession(c *pgconn.PgConn, limits Limits) {
 	if c.IsClosed() || c.TxStatus() != 'I' {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	_, _ = c.Exec(ctx, "RESET SESSION AUTHORIZATION; RESET ALL; DISCARD TEMP").ReadAll()
+	_, _ = c.Exec(ctx, "RESET SESSION AUTHORIZATION; RESET ALL; DISCARD TEMP; "+limits.sessionSQL()).ReadAll()
 }
 
 func (m *Manager) leaseConsole(ctx context.Context, ref ConsoleRef) (*lease, error) {
@@ -271,6 +273,9 @@ func (m *Manager) leaseConsole(ctx context.Context, ref ConsoleRef) (*lease, err
 
 // open makes sure that the console has a live connection, and the transaction the caller counts on.
 func (c *console) open(ctx context.Context, ref ConsoleRef) error {
+	if c.conn != nil && !c.conn.IsClosed() && c.conn.PgConn().CheckConn() != nil {
+		closeSoon(c.conn.PgConn()) // the server ended it meanwhile
+	}
 	if ref.InTransaction && c.txStatus() == TxIdle {
 		return &ConsoleError{Err: ErrTransactionLost, TxStatus: TxIdle}
 	}
@@ -284,8 +289,13 @@ func (c *console) open(ctx context.Context, ref ConsoleRef) error {
 	cfg := pool.Config().ConnConfig
 	// No named prepared statements: the user's own DISCARD ALL or DEALLOCATE ALL would drop them.
 	cfg.DefaultQueryExecMode = pgx.QueryExecModeDescribeExec
-	c.conn, err = pgx.ConnectConfig(ctx, cfg)
-	return err
+	g := c.owner.getGuard()
+	g.budget.govern(&cfg.Config, consoleReserve)
+	if c.conn, err = pgx.ConnectConfig(ctx, cfg); err != nil {
+		return err
+	}
+	g.limits.apply(ctx, c.conn.PgConn())
+	return nil
 }
 
 // park starts the idle time of a console that its holder is about to let go of.
@@ -293,8 +303,12 @@ func (c *console) park(id string) {
 	keep := consoleIdleTime
 	if c.txStatus() != TxIdle {
 		keep = consoleTxIdleTime
+		if sec := *c.owner.getGuard().limits.IdleTxTimeoutSec; sec > 0 {
+			keep = time.Duration(sec) * time.Second
+		}
 	}
-	c.until = time.Now().Add(keep)
+	c.used = time.Now()
+	c.until = c.used.Add(keep)
 	c.timer = time.AfterFunc(keep, func() {
 		select {
 		case c.busy <- struct{}{}:

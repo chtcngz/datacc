@@ -16,6 +16,7 @@ import {
   PostgresLogoIcon,
   SettingsGearIcon,
 } from './Icons';
+import { LimitFields } from './LimitFields';
 
 interface DataSourcesModalProps {
   dataSources: DataSourceConfig[];
@@ -187,6 +188,7 @@ export function DataSourcesModal({
         useCurrentPassword: Boolean(!selected.password && selected.useCurrentPassword),
         database: selected.database,
         sslMode: selected.sslMode || 'prefer',
+        limits: selected.limits,
       });
       setTestResult({
         ok: true,
@@ -524,6 +526,11 @@ export function DataSourcesModal({
 
               {activeTab === 'options' && (
                 <div className="ds-options-pane">
+                  <LimitFields
+                    key={selected.id}
+                    limits={selected.limits}
+                    onChange={(limits) => patchSelected({ limits }, false)}
+                  />
                   <div className="ds-info-card">
                     <strong>In-Memory Session Only</strong>
                     <p>

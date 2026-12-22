@@ -6,6 +6,7 @@ import {
   closeConsole,
   connectRedisSession,
   connectSession,
+  fetchQueryStatus,
   executeQuery,
   exportQueryBlob,
   fetchHealth,
@@ -48,6 +49,7 @@ import { QuickDoc } from './components/QuickDoc';
 import { RedisWorkspace } from './components/RedisWorkspace';
 import { SchemaExplorer } from './components/SchemaExplorer';
 import { SearchEverywhere, type SearchItem } from './components/SearchEverywhere';
+import { queuePositionOf } from './queueStatus';
 import type { CursorPosition } from './components/SqlEditor';
 import { StructureDialog, type StructureChange } from './components/StructureDialog';
 import { TokenScreen } from './components/TokenScreen';
@@ -116,6 +118,9 @@ function bootstrapFromURL(): BootstrapParams {
 }
 
 const initialBootstrap = bootstrapFromURL();
+
+/** How often a running query is asked whether it waits for others. */
+const QUEUE_POLL_MS = 1000;
 
 function buildTableSelectSQL(
   schemaName: string,
@@ -386,6 +391,7 @@ export default function App() {
         sslMode: sess.sslMode || 'prefer',
         connectionType: 'default',
         serverVersion: sess.serverVersion,
+        limits: sess.limits,
         isAuto: sess.autoConnected,
       };
       setActiveDataSourceId(id);
@@ -480,6 +486,27 @@ export default function App() {
     return () => window.clearInterval(id);
   }, [anyRunning]);
 
+  useEffect(() => {
+    if (!anyRunning) return;
+    const id = window.setInterval(() => {
+      for (const tab of tabsRef.current) {
+        const queryId = tab.activeQueryId;
+        if (!tab.running || !queryId || tab.elapsedMs < QUEUE_POLL_MS / 2) continue;
+        void fetchQueryStatus(queryId)
+          .then((status) => {
+            const queuePosition = queuePositionOf(status);
+            setTabs((prev) =>
+              prev.map((t) =>
+                t.activeQueryId === queryId && t.queuePosition !== queuePosition ? { ...t, queuePosition } : t,
+              ),
+            );
+          })
+          .catch(() => {}); // the query itself reports what is wrong
+      }
+    }, QUEUE_POLL_MS);
+    return () => window.clearInterval(id);
+  }, [anyRunning]);
+
   const handleTokenSubmit = async (token: string) => {
     setAuthToken(token);
     setAuthError('');
@@ -518,6 +545,7 @@ export default function App() {
           sslMode: sess.sslMode,
           connectionType: 'default',
           serverVersion: sess.serverVersion,
+          limits: sess.limits,
         },
       ]);
       setActiveDataSourceId(id);
@@ -605,6 +633,7 @@ export default function App() {
             running: true,
             cancelling: false,
             activeQueryId: queryId,
+            queuePosition: undefined,
             startedAt,
             elapsedMs: 0,
             page: effectivePage,
@@ -1633,11 +1662,12 @@ export default function App() {
           useCurrentPassword: Boolean(!ds.password && ds.useCurrentPassword),
           database: ds.database,
           sslMode: ds.sslMode || 'prefer',
+          limits: ds.limits,
         });
         enterConnection(session, sess);
         setActiveDataSourceId(ds.id);
         setDataSources((prev) =>
-          prev.map((x) => (x.id === ds.id ? { ...x, serverVersion: sess.serverVersion } : x)),
+          prev.map((x) => (x.id === ds.id ? { ...x, serverVersion: sess.serverVersion, limits: sess.limits } : x)),
         );
         void loadSchema(includeSystem);
       } catch (err) {
@@ -1683,12 +1713,13 @@ export default function App() {
           useCurrentPassword: Boolean(!target.password && target.useCurrentPassword),
           database: target.database,
           sslMode: target.sslMode || 'prefer',
+          limits: target.limits,
         });
         enterConnection(session, sess);
         setActiveDataSourceId(target.id);
         setDataSources(
           nextList.map((d) =>
-            d.id === target.id ? { ...d, serverVersion: sess.serverVersion } : d,
+            d.id === target.id ? { ...d, serverVersion: sess.serverVersion, limits: sess.limits } : d,
           ),
         );
         void loadSchema(includeSystem);

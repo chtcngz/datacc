@@ -8,6 +8,7 @@ import type {
   MutateRequest,
   MutateResponse,
   QueryResponse,
+  QueryStatus,
   RedisCommandResponse,
   RedisConnectPayload,
   RedisDeleteByRegexPayload,
@@ -206,6 +207,11 @@ export function cancelQuery(queryId: string): Promise<CancelResponse> {
     `./api/query/${encodeURIComponent(queryId)}/cancel`,
     { method: 'POST' },
   );
+}
+
+/** Tells whether a query runs yet or waits for others. */
+export function fetchQueryStatus(queryId: string): Promise<QueryStatus> {
+  return apiFetch<QueryStatus>(`./api/query/${encodeURIComponent(queryId)}`);
 }
 
 /** Ends a console's connection. Also sent while the page goes away. */

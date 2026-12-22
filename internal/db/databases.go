@@ -30,7 +30,7 @@ const siblingIdleTime = time.Minute
 // Cancel works on all of them. An empty name is the connected database.
 func (m *Manager) InDatabase(ctx context.Context, name string) (Session, error) {
 	m.mu.RLock()
-	mainPool, params, sibling := m.pool, m.params, m.siblings[name]
+	mainPool, params, guard, sibling := m.pool, m.params, m.guard, m.siblings[name]
 	m.mu.RUnlock()
 
 	if strings.TrimSpace(name) == "" || name == params.Database {
@@ -44,8 +44,8 @@ func (m *Manager) InDatabase(ctx context.Context, name string) (Session, error) 
 	}
 
 	params.Database = name
-	sibling = &Manager{params: params, typeCache: NewTypeCache(), registry: m.registry, consoles: m.consoles}
-	pool, err := sibling.newPool(ctx, params, siblingIdleTime)
+	sibling = &Manager{params: params, typeCache: NewTypeCache(), registry: m.registry, consoles: m.consoles, guard: guard}
+	pool, err := sibling.newPool(ctx, params, siblingIdleTime, guard)
 	if err != nil {
 		return nil, err
 	}

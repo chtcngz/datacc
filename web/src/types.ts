@@ -43,6 +43,22 @@ export interface SessionResponse {
   user: string;
   sslMode: string;
   serverVersion: string;
+  limits: ConnectionLimits;
+}
+
+/** How much of the server datacc may take; 0 turns a time limit off. */
+export interface ConnectionLimits {
+  statementTimeoutSec: number;
+  lockTimeoutSec: number;
+  idleTxTimeoutSec: number;
+  maxConnections: number;
+  maxQueries: number;
+}
+
+export interface QueryStatus {
+  state: 'queued' | 'running' | 'unknown';
+  /** In the queue, from 1. */
+  position?: number;
 }
 
 export interface ConnectPayload {
@@ -53,6 +69,8 @@ export interface ConnectPayload {
   useCurrentPassword?: boolean;
   database: string;
   sslMode: string;
+  /** Left out: the server's defaults. */
+  limits?: ConnectionLimits;
 }
 
 export interface TestConnectionResponse {
@@ -76,6 +94,7 @@ export interface DataSourceConfig {
   database: string;
   sslMode: string;
   connectionType?: 'default' | 'url';
+  limits?: ConnectionLimits;
   serverVersion?: string;
   isAuto?: boolean;
 }
@@ -224,6 +243,8 @@ export interface ResultSet {
   rows: unknown[][];
   rowCount: number;
   truncated: boolean;
+  /** The rows end because the result was too large, not because of the limit. */
+  sizeCapped?: boolean;
   commandTag: string;
   affectedRows: number | null;
 }
@@ -317,6 +338,8 @@ export interface ConsoleTab {
   cancelling: boolean;
   activeQueryId: string | null;
   startedAt: number | null;
+  /** While the query waits for others to end: its place, from 1. */
+  queuePosition?: number;
   elapsedMs: number;
   /** The result shown: one of `results`. */
   result: QueryResponse | null;

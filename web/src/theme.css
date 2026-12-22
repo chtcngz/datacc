@@ -3919,6 +3919,29 @@ textarea {
   font-weight: 500;
 }
 
+.ds-limits {
+  margin-bottom: 14px;
+}
+.ds-limit-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ds-limit-row .ds-input {
+  flex: none;
+  width: 84px;
+}
+.ds-limit-unit {
+  flex: none;
+  width: 52px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ds-input.invalid {
+  border-color: var(--danger);
+}
+
 .ds-options-pane {
   display: flex;
   flex-direction: column;

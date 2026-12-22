@@ -48,6 +48,7 @@ import { ChartView } from './ChartView';
 import { arrangeColumns, moveColumn } from '../gridColumns';
 import { nextOrderBy, nextSort, parseOrderBy, type SortKey } from '../sortClause';
 import { isDateTimeType, readableDate, typedCharacter } from '../cellText';
+import { queueLabel } from '../queueStatus';
 import type { CellEdits } from '../pendingEdits';
 import { buildRowsText, ROW_FORMATS, type ExportRow, type RowFormat } from '../rowExport';
 import { detectExplainPlan, ExplainPlanView } from './ExplainPlan';
@@ -108,6 +109,7 @@ import { LocalFilterPopover, serializeFilterValue } from './LocalFilterPopover';
 interface ResultsGridProps {
   running: boolean;
   elapsedMs: number;
+  queuePosition?: number;
   result: QueryResponse | null;
   error: ApiErrorInfo | null;
   pendingChanges: PendingChanges;
@@ -472,6 +474,7 @@ const PAGE_SIZE_OPTIONS = [100, 250, 500, 1000, 5000];
 export function ResultsGrid({
   running,
   elapsedMs,
+  queuePosition,
   result,
   error,
   pendingChanges,
@@ -2078,7 +2081,7 @@ export function ResultsGrid({
       <div className="results-pane">
         <div className="results-empty">
           <span className="spinner" style={{ width: 18, height: 18 }} />
-          <span>Executing query… ({formatDuration(elapsedMs)})</span>
+          <span>{queueLabel(queuePosition) ?? 'Executing query…'} ({formatDuration(elapsedMs)})</span>
         </div>
       </div>
     );
@@ -2123,7 +2126,7 @@ export function ResultsGrid({
   const pageSize = result.limit || 500;
   const startRowNum = result.rowCount > 0 ? page * pageSize + 1 : 0;
   const endRowNum = page * pageSize + result.rowCount;
-  const hasNextPage = Boolean(result.truncated || (totalRowCount != null && endRowNum < totalRowCount));
+  const hasNextPage = !result.sizeCapped && Boolean(result.truncated || (totalRowCount != null && endRowNum < totalRowCount));
   const totalDisplay = countingRows
     ? '…'
     : totalRowCount != null
@@ -3287,7 +3290,9 @@ export function ResultsGrid({
               : `${result.rowCount} ${result.rowCount === 1 ? 'row' : 'rows'}`}
           </span>
           {result.truncated && (
-            <span className="truncated-badge">Limit {result.limit} (truncated)</span>
+            <span className="truncated-badge">
+              {result.sizeCapped ? 'Too large: not all rows' : `Limit ${result.limit} (truncated)`}
+            </span>
           )}
           {result.commandTag && (
             <span className="status-mono" style={{ color: 'var(--text-muted)' }}>

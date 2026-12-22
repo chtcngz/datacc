@@ -37,8 +37,23 @@ func (m *Manager) ImportRows(ctx context.Context, req ImportRequest, rows io.Rea
 	if err != nil {
 		return ImportResponse{}, err
 	}
+	transfers := m.getGuard().transfers
+	if _, err := transfers.acquire(ctx, false, nil); err != nil {
+		return ImportResponse{}, ErrQueryCancelled
+	}
+	defer transfers.release(false)
 	start := time.Now()
-	tx, err := pool.Begin(ctx)
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		return ImportResponse{}, err
+	}
+	defer conn.Release()
+	restore, err := m.getGuard().limits.raiseTimeout(ctx, conn.Conn().PgConn(), transferTimeout)
+	if err != nil {
+		return ImportResponse{}, err
+	}
+	defer restore()
+	tx, err := conn.Begin(ctx)
 	if err != nil {
 		return ImportResponse{}, err
 	}

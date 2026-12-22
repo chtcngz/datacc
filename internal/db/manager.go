@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -41,6 +42,29 @@ type Manager struct {
 	typeCache *TypeCache
 	registry  *queryRegistry
 	consoles  *consoleRegistry
+
+	defaults Limits // of a connect request that sets none
+	guard    *guard // of the connected server; siblings share it
+}
+
+// guard is what enforces the limits of one server.
+type guard struct {
+	limits    Limits
+	budget    *budget
+	queries   *slots
+	transfers *slots // exports and imports
+}
+
+// maxTransfers is how many exports and imports run at once.
+const maxTransfers = 2
+
+func newGuard(l Limits, evict func()) *guard {
+	return &guard{
+		limits:    l,
+		budget:    &budget{free: *l.MaxConnections, evict: evict},
+		queries:   newSlots(*l.MaxQueries, true),
+		transfers: newSlots(maxTransfers, false),
+	}
 }
 
 // NewManager creates a Manager. If autoCfg.Host is non-empty, it configures auto-connection
@@ -51,6 +75,14 @@ func NewManager(ctx context.Context, autoCfg ConnectParams) *Manager {
 		registry:  newQueryRegistry(),
 		consoles:  newConsoleRegistry(),
 	}
+	defaults, err := autoCfg.Limits.over(DefaultLimits())
+	if err != nil {
+		log.Printf("db: invalid limits, using the defaults: %v", err)
+		defaults = DefaultLimits()
+	}
+	m.defaults = defaults
+	autoCfg.Limits = defaults
+	m.guard = newGuard(defaults, m.evictOne)
 
 	if strings.TrimSpace(autoCfg.Host) == "" {
 		return m
@@ -65,7 +97,7 @@ func NewManager(ctx context.Context, autoCfg ConnectParams) *Manager {
 	m.autoConnected = true
 	m.params = normalized
 
-	pool, err := m.newPool(ctx, normalized, mainIdleTime)
+	pool, err := m.newPool(ctx, normalized, mainIdleTime, m.guard)
 	if err != nil {
 		log.Printf("db: failed to prepare initial pool for %s:%d/%s: %v", normalized.Host, normalized.Port, normalized.Database, err)
 		return m
@@ -103,12 +135,15 @@ func (m *Manager) TestConnection(ctx context.Context, params ConnectParams) (Tes
 	if err != nil {
 		return TestConnectionResult{}, err
 	}
+	if normalized.Limits, err = normalized.Limits.over(m.defaults); err != nil {
+		return TestConnectionResult{}, err
+	}
 
 	testCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 
 	start := time.Now()
-	tmpPool, err := m.newPool(testCtx, normalized, mainIdleTime)
+	tmpPool, err := m.newPool(testCtx, normalized, mainIdleTime, newGuard(normalized.Limits, func() {}))
 	if err != nil {
 		return TestConnectionResult{}, fmt.Errorf("create pool: %w", err)
 	}
@@ -134,11 +169,15 @@ func (m *Manager) Connect(ctx context.Context, params ConnectParams) (SessionInf
 	if err != nil {
 		return SessionInfo{}, err
 	}
+	if normalized.Limits, err = normalized.Limits.over(m.defaults); err != nil {
+		return SessionInfo{}, err
+	}
+	guard := newGuard(normalized.Limits, m.evictOne)
 
 	connectCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
-	newPool, err := m.newPool(connectCtx, normalized, mainIdleTime)
+	newPool, err := m.newPool(connectCtx, normalized, mainIdleTime, guard)
 	if err != nil {
 		return SessionInfo{}, fmt.Errorf("create pool: %w", err)
 	}
@@ -161,6 +200,7 @@ func (m *Manager) Connect(ctx context.Context, params ConnectParams) (SessionInf
 	m.mu.Lock()
 	oldPool, oldSiblings := m.pool, m.siblings
 	m.pool = newPool
+	m.guard = guard
 	m.siblings = nil
 	m.params = normalized
 	m.serverVersion = version
@@ -205,7 +245,14 @@ func (m *Manager) SessionInfo() SessionInfo {
 		User:          m.params.User,
 		SSLMode:       m.params.SSLMode,
 		ServerVersion: m.serverVersion,
+		Limits:        m.guard.limits,
 	}
+}
+
+func (m *Manager) getGuard() *guard {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.guard
 }
 
 // Close cancels all active queries and closes the underlying pool.
@@ -235,13 +282,13 @@ func (m *Manager) getPool() (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-func (m *Manager) newPool(ctx context.Context, p ConnectParams, idleTime time.Duration) (*pgxpool.Pool, error) {
+func (m *Manager) newPool(ctx context.Context, p ConnectParams, idleTime time.Duration, g *guard) (*pgxpool.Pool, error) {
 	dsn := buildDSN(p)
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
-	cfg.MaxConns = 10
+	cfg.MaxConns = int32(*g.limits.MaxConnections)
 	cfg.MinConns = 0
 	cfg.MaxConnIdleTime = idleTime
 	cfg.ConnConfig.ConnectTimeout = 10 * time.Second
@@ -256,6 +303,15 @@ func (m *Manager) newPool(ctx context.Context, p ConnectParams, idleTime time.Du
 			msg = n.Message
 		}
 		m.registry.addNotice(c.PID(), msg)
+	}
+	cfg.ConnConfig.RuntimeParams["application_name"] = "datacc"
+	cfg.BeforeConnect = func(_ context.Context, c *pgx.ConnConfig) error {
+		g.budget.govern(&c.Config, 0)
+		return nil
+	}
+	cfg.AfterConnect = func(ctx context.Context, c *pgx.Conn) error {
+		g.limits.apply(ctx, c.PgConn())
+		return nil
 	}
 	return pgxpool.NewWithConfig(ctx, cfg)
 }

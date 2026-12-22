@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
+import { queueLabel } from '../queueStatus';
 import type { ConsoleTab, DatabaseInfo, QueryHistoryEntry, SchemaResponse, ThemeMode } from '../types';
 import { ContextMenu, type MenuState } from './ContextMenu';
 import { DdlViewer } from './DdlViewer';
@@ -308,6 +309,7 @@ export function ConsolePane({
       key={`${activeTab.id}:${activeTab.activeResult}`}
       running={activeTab.running}
       elapsedMs={activeTab.elapsedMs}
+      queuePosition={activeTab.queuePosition}
       result={activeTab.result}
       error={activeTab.error}
       pendingChanges={activeTab.pendingChanges}
@@ -504,7 +506,11 @@ export function ConsolePane({
                     {activeTab.running && (
                       <span className="running-timer">
                         <span className="spinner" />
-                        <span>{formatElapsed(activeTab.elapsedMs)}</span>
+                        <span>
+                          {[queueLabel(activeTab.queuePosition), formatElapsed(activeTab.elapsedMs)]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
                       </span>
                     )}
                   </div>

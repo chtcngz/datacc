@@ -207,6 +207,11 @@ On first load, `datacc` reads `?token=` into **in-memory JS state**, strips it f
 | `PG_PASSWORD` | `""` | PostgreSQL password |
 | `PG_DATABASE` | `postgres` | Initial PostgreSQL database |
 | `PG_SSLMODE` | `prefer` | `disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full` |
+| `PG_STATEMENT_TIMEOUT` | `30` | Seconds after which a statement is stopped (`0`: no limit) |
+| `PG_LOCK_TIMEOUT` | `5` | Seconds a statement waits for a lock (`0`: no limit) |
+| `PG_IDLE_TX_TIMEOUT` | `300` | Seconds after which an unused open transaction is rolled back |
+| `PG_MAX_CONNECTIONS` | `10` | Connections to the server in total, consoles included (`3–100`) |
+| `PG_MAX_QUERIES` | `3` | Queries that run at once; more of them wait their turn |
 | `REDIS_HOST` | `""` | Redis host (if set, auto-connects on startup) |
 | `REDIS_PORT` | `6379` | Redis port (`1–65535`) |
 | `REDIS_USERNAME` | `""` | Redis 6+ ACL username (optional) |
