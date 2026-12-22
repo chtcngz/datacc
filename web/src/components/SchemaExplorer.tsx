@@ -50,6 +50,7 @@ import {
   TypeTextIcon,
   TypeUuidIcon,
   UploadIcon,
+  DiagramIcon,
   ViewIcon,
 } from './Icons';
 
@@ -81,6 +82,8 @@ interface SchemaExplorerProps {
   onOpenRoutine: (routine: RoutineInfo, database: string) => void;
   /** Asks for a file and imports it into the table, or into a new one. */
   onImport: (schemaName: string, table: TableInfo | null, database: string) => void;
+  /** The diagram of a table and its neighbours, or of the whole schema. */
+  onShowDiagram: (schemaName: string, table: string | null, database: string) => void;
   onNewConsole?: (database?: string) => void;
   onOpenProperties: (dsId?: string) => void;
   onAddDataSource: () => void;
@@ -311,6 +314,7 @@ export function SchemaExplorer({
   onChangeStructure,
   onOpenRoutine,
   onImport,
+  onShowDiagram,
   onNewConsole,
   onOpenProperties,
   onAddDataSource,
@@ -649,6 +653,12 @@ export function SchemaExplorer({
     label: 'Import from File…',
     icon: <UploadIcon size={12} />,
     run: () => onImport(schemaName, table, database),
+  });
+
+  const diagramItem = (schemaName: string, table: string | null, database: string): MenuItem => ({
+    label: 'Show Diagram',
+    icon: <DiagramIcon size={12} />,
+    run: () => onShowDiagram(schemaName, table, database),
   });
 
   /** A folder of the tree with its rows, shown once it is opened. */
@@ -1297,6 +1307,7 @@ export function SchemaExplorer({
                                         newConsoleItem(db),
                                         newTableItem(sc.name, db),
                                         importItem(sc.name, null, db),
+                                        diagramItem(sc.name, null, db),
                                         refreshItem,
                                         null,
                                         ...structureItems({ kind: 'schema', schema: sc.name, name: sc.name }, db),
@@ -1779,6 +1790,7 @@ export function SchemaExplorer({
                       ),
                   },
                   importItem(ctxMenu.schemaName, ctxMenu.table, ctxMenu.database),
+                  diagramItem(ctxMenu.schemaName, ctxMenu.table.name, ctxMenu.database),
                 ]
               : []),
             ...structureItems(

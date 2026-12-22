@@ -545,6 +545,16 @@ export function RecordIcon({ size = 13, ...props }: IconProps) {
   );
 }
 
+export function DiagramIcon({ size = 13, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <rect x="1.5" y="2" width="5.5" height="4.5" rx="1" />
+      <rect x="9" y="9.5" width="5.5" height="4.5" rx="1" />
+      <path d="M4.2 6.5v5.2H9" />
+    </svg>
+  );
+}
+
 export function DuplicateIcon({ size = 12, ...props }: IconProps) {
   return (
     <svg {...baseProps(size, props)}>

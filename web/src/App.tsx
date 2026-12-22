@@ -40,6 +40,7 @@ import {
   TypeTextIcon,
   ViewIcon,
 } from './components/Icons';
+import { DiagramView, type DiagramTarget } from './components/DiagramView';
 import { ImportDialog, type ImportTarget } from './components/ImportDialog';
 import { ParametersModal } from './components/ParametersModal';
 import { QuickDoc } from './components/QuickDoc';
@@ -1755,6 +1756,13 @@ export default function App() {
   const [importTarget, setImportTarget] = useState<(ImportTarget & { database: string }) | null>(null);
   const closeImport = useCallback(() => setImportTarget(null), []);
 
+  const [diagram, setDiagram] = useState<(DiagramTarget & { database: string }) | null>(null);
+  const closeDiagram = useCallback(() => setDiagram(null), []);
+  const handleShowDiagram = (schemaName: string, table: string | null, database: string) => {
+    const from = database === '' || database === schema?.database ? schema : otherSchemas[database]?.schema;
+    if (from) setDiagram({ schemas: from.schemas, schema: schemaName, table: table ?? undefined, database });
+  };
+
   const handleImport = (schemaName: string, table: TableInfo | null, database: string) => {
     const input = document.createElement('input');
     input.type = 'file';
@@ -1981,6 +1989,7 @@ export default function App() {
       onChangeStructure={(change, database) => setStructure({ change, database })}
       onOpenRoutine={(routine, database) => void handleOpenRoutine(routine, database)}
       onImport={handleImport}
+      onShowDiagram={handleShowDiagram}
       onNewConsole={handleAddTab}
       onOpenProperties={handleOpenProperties}
       onAddDataSource={handleAddDataSource}
@@ -2368,6 +2377,17 @@ export default function App() {
             .flatMap((s) => (s.types ?? []).map((ty) => (s.name === 'public' ? ident(ty.name) : qualified(s.name, ty.name)))) ?? []}
           onRun={handleRunStructure}
           onClose={closeStructure}
+        />
+      )}
+
+      {diagram && (
+        <DiagramView
+          target={diagram}
+          onOpenTable={(schemaName, table) => {
+            closeDiagram();
+            handleOpenTable(schemaName, table, diagram.database);
+          }}
+          onClose={closeDiagram}
         />
       )}
 

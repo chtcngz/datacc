@@ -286,8 +286,18 @@ func (m *Manager) GetSchema(ctx context.Context, includeSystem bool) (SchemaResp
 		         ),
 		         ARRAY[]::text[]
 		       ) AS columns,
-		       pg_catalog.pg_get_constraintdef(con.oid, true) AS definition
+		       pg_catalog.pg_get_constraintdef(con.oid, true) AS definition,
+		       COALESCE(fn.nspname, ''),
+		       COALESCE(ft.relname, ''),
+		       ARRAY(
+		         SELECT a.attname::text
+		         FROM unnest(con.confkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
+		         JOIN pg_catalog.pg_attribute a ON a.attrelid = con.confrelid AND a.attnum = k.attnum
+		         ORDER BY k.ord
+		       )
 		FROM pg_catalog.pg_constraint con
+		LEFT JOIN pg_catalog.pg_class ft ON ft.oid = con.confrelid
+		LEFT JOIN pg_catalog.pg_namespace fn ON fn.oid = ft.relnamespace
 		JOIN pg_catalog.pg_class t ON t.oid = con.conrelid
 		JOIN pg_catalog.pg_namespace n ON n.oid = t.relnamespace
 		WHERE con.contype IN ('p', 'u', 'f')
@@ -303,7 +313,9 @@ func (m *Manager) GetSchema(ctx context.Context, includeSystem bool) (SchemaResp
 		for keyRows.Next() {
 			var schemaName, tableName, keyName, keyType, definition string
 			var cols []string
-			if scanErr := keyRows.Scan(&schemaName, &tableName, &keyName, &keyType, &cols, &definition); scanErr != nil {
+			var target KeyTarget
+			if scanErr := keyRows.Scan(&schemaName, &tableName, &keyName, &keyType, &cols, &definition,
+				&target.Schema, &target.Table, &target.Columns); scanErr != nil {
 				keyRows.Close()
 				return SchemaResponse{}, scanErr
 			}
@@ -314,12 +326,16 @@ func (m *Manager) GetSchema(ctx context.Context, includeSystem bool) (SchemaResp
 			if cols == nil {
 				cols = make([]string, 0)
 			}
-			t.Keys = append(t.Keys, KeyInfo{
+			key := KeyInfo{
 				Name:       keyName,
 				Type:       keyType,
 				Columns:    cols,
 				Definition: definition,
-			})
+			}
+			if target.Table != "" {
+				key.References = &target
+			}
+			t.Keys = append(t.Keys, key)
 		}
 		if err := keyRows.Err(); err != nil {
 			keyRows.Close()

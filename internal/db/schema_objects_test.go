@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -32,6 +33,14 @@ func TestSchemaListsRoutinesTypesAndTriggers(t *testing.T) {
 		if sc.Name == s {
 			got = sc
 		}
+	}
+
+	if len(got.Tables) != 1 || len(got.Tables[0].Keys) != 1 {
+		t.Fatalf("tables = %+v", got.Tables)
+	}
+	target := KeyTarget{Schema: "public", Table: f.table, Columns: []string{"id"}}
+	if ref := got.Tables[0].Keys[0].References; ref == nil || !reflect.DeepEqual(*ref, target) {
+		t.Errorf("foreign key points to %+v, want %+v", ref, target)
 	}
 
 	var routines []string
