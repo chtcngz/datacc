@@ -10,7 +10,7 @@ import {
 } from '../diagram';
 import type { SchemaInfo } from '../types';
 import { useReturnFocus } from '../useReturnFocus';
-import { triggerBlobDownload } from '../sqlPreview';
+import { saveSvg } from '../svgExport';
 import { CloseIcon, DownloadIcon, MinusIcon, PlusIcon } from './Icons';
 
 export interface DiagramTarget {
@@ -30,9 +30,6 @@ const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 2.5;
 const PADDING = 24;
 const clip = (text: string, chars: number) => (text.length > chars ? `${text.slice(0, Math.max(1, chars - 1))}…` : text);
-
-/** The styles an exported file needs, since it has no stylesheet. */
-const EXPORTED = ['fill', 'stroke', 'stroke-width', 'font-family', 'font-size', 'font-weight', 'text-anchor'];
 
 export function DiagramView({
   target,
@@ -149,20 +146,8 @@ export function DiagramView({
     const top = Math.min(...placed.map((t) => t.y)) - PADDING;
     const width = Math.max(...placed.map((t) => t.x + t.width)) + 2 * PADDING - left;
     const height = Math.max(...placed.map((t) => t.y + t.height)) + PADDING - top;
-    const copy = drawn.cloneNode(true) as SVGGElement;
-    copy.removeAttribute('transform');
-    const originals = drawn.querySelectorAll('*');
-    copy.querySelectorAll('*').forEach((el, i) => {
-      const style = getComputedStyle(originals[i]);
-      for (const name of EXPORTED) el.setAttribute(name, style.getPropertyValue(name));
-      el.removeAttribute('class');
-    });
     const background = getComputedStyle(boxRef.current!).backgroundColor;
-    const text =
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${left} ${top} ${width} ${height}" width="${width}" height="${height}">` +
-      `<rect x="${left}" y="${top}" width="${width}" height="${height}" fill="${background}"/>` +
-      `${new XMLSerializer().serializeToString(copy)}</svg>`;
-    triggerBlobDownload(new Blob([text], { type: 'image/svg+xml' }), `${target.table ?? target.schema}_diagram.svg`);
+    saveSvg(drawn, { x: left, y: top, width, height }, background, `${target.table ?? target.schema}_diagram.svg`);
   };
 
   return (

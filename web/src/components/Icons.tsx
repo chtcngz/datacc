@@ -555,6 +555,14 @@ export function DiagramIcon({ size = 13, ...props }: IconProps) {
   );
 }
 
+export function ChartIcon({ size = 13, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M2 2v12h12M5.5 11V8M8.5 11V4.5M11.5 11V6.5" />
+    </svg>
+  );
+}
+
 export function DuplicateIcon({ size = 12, ...props }: IconProps) {
   return (
     <svg {...baseProps(size, props)}>
