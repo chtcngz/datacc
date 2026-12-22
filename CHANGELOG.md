@@ -3,6 +3,15 @@
 All notable changes to **datacc** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0](https://github.com/chtcngz/datacc/compare/v0.7.0...v0.8.0) (2026-12-22)
+
+
+### Features
+
+* browse and switch between all databases of a connection ([#3](https://github.com/chtcngz/datacc/issues/3)) ([1d67e28](https://github.com/chtcngz/datacc/commit/1d67e28d4bfc79184f0adda1d2cf4f2889e2a555))
+* **explorer:** open tree rows with a single click ([#4](https://github.com/chtcngz/datacc/issues/4)) ([893b65b](https://github.com/chtcngz/datacc/commit/893b65b3b56f4031a51bb7f7d71c6d29accdf7b1))
+* **grid:** DataGrip-style selection and export of the selected rows ([#6](https://github.com/chtcngz/datacc/issues/6)) ([a21000f](https://github.com/chtcngz/datacc/commit/a21000f7941145e1c86470a4f14b2396c5f7d4d0))
+
 ## [0.7.0](https://github.com/chtcngz/datacc/compare/v0.6.0...v0.7.0) (2026-12-21)
 
 
