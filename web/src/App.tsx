@@ -72,7 +72,7 @@ import { ident, qualified } from './tableSql';
 import { sourceTables } from './resultSource';
 import { afterRun, resultTabsOf, withAppliedChanges } from './resultTabs';
 import { lastConsoleNumber, readWorkspace, saveWorkspace, type SavedTab } from './savedWorkspace';
-import { isReadOnlySql, unboundedStatements } from './sqlStatement';
+import { heavyStatements, isReadOnlySql, unboundedStatements, type HeavyStatement } from './sqlStatement';
 import { describeLoss, lossOf } from './tabLoss';
 import type {
   ApiErrorInfo,
@@ -260,6 +260,9 @@ export default function App() {
   const [activeTabId, setActiveTabId] = useState<string>(() => tabs[0].id);
   const sessionDbRef = useRef('');
   sessionDbRef.current = session?.database ?? '';
+  const liveRef = useRef(false);
+  liveRef.current = Boolean(session?.limits?.live);
+  const confirmHeavyRef = useRef<(heavy: HeavyStatement[]) => Promise<boolean>>(async () => true);
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
 
@@ -873,6 +876,7 @@ export default function App() {
     const { schema: s, table: t } = tab.sourceTablePreview;
     const w = (tab.whereClause ?? '').trim();
     const countSQL = `SELECT count(*) FROM ${quoteIdent(s)}.${quoteIdent(t)}${w ? ` WHERE ${w}` : ''};`;
+    if (liveRef.current && !(await confirmHeavyRef.current(heavyStatements(countSQL)))) return null;
     setTabs((prev) => prev.map((x) => (x.id === tabId ? { ...x, countingRows: true } : x)));
     try {
       const res = await executeQuery(countSQL, generateQueryId(), 1, tab.database);
@@ -1428,12 +1432,38 @@ export default function App() {
     );
   }, []);
 
+  /** Asks before something that a live server can suffer from. */
+  const confirmHeavy = useCallback(
+    (heavy: HeavyStatement[]): Promise<boolean> =>
+      new Promise((resolve) => {
+        disconnectAnswerRef.current = resolve;
+        setUnsavedPrompt({
+          title: 'This is a live database',
+          lines: [...new Set(heavy.map((h) => h.why))],
+          sql: heavy.map((h) => h.sql).join(';\n'),
+          discardLabel: 'Execute anyway',
+          onDiscard: () => {
+            disconnectAnswerRef.current = null;
+            setUnsavedPrompt(null);
+            resolve(true);
+          },
+        });
+      }),
+    [],
+  );
+  confirmHeavyRef.current = confirmHeavy;
+
   /** Runs the user's SQL, after asking about its parameters and what it would lose or change unasked. */
   const handleRunUserSQL = useCallback(
     (tabId: string, written: string, options: { docFrom?: number; replaceResult?: number } = {}) => {
       guardTab(tabId, 'reload', () => withParams(written, (sql) => {
         const run = () => void handleRunSQL(tabId, sql, options);
         const unbounded = unboundedStatements(sql);
+        const heavy = liveRef.current ? heavyStatements(sql) : [];
+        if (unbounded.length === 0 && heavy.length > 0) {
+          void confirmHeavy(heavy).then((yes) => yes && run());
+          return;
+        }
         if (unbounded.length === 0) {
           run();
           return;
@@ -2104,6 +2134,13 @@ export default function App() {
                   <span className="conn-breadcrumb-db">{dbPart}</span>
                 </>
               )}
+              {session?.limits?.live ? (
+                <span className="live-tag" title="Live database: read-only unless allowed in Options, with tight limits">
+                  LIVE
+                </span>
+              ) : (
+                session?.limits?.readOnly && <span className="version-tag">Read-only</span>
+              )}
               {session?.serverVersion && (
                 <span className="version-tag">PG {session.serverVersion}</span>
               )}
@@ -2425,6 +2462,7 @@ export default function App() {
           typeNames={(structure.database === schema?.database ? schema : otherSchemas[structure.database]?.schema)?.schemas
             .filter((s) => !s.isSystem)
             .flatMap((s) => (s.types ?? []).map((ty) => (s.name === 'public' ? ident(ty.name) : qualified(s.name, ty.name)))) ?? []}
+          live={Boolean(session?.limits?.live)}
           onRun={handleRunStructure}
           onClose={closeStructure}
         />

@@ -29,12 +29,14 @@ const TYPES = [
 export function StructureDialog({
   change,
   typeNames,
+  live,
   onRun,
   onClose,
 }: {
   change: StructureChange;
   /** The database's own types, offered beside the built-in ones. */
   typeNames: string[];
+  live: boolean;
   /** Runs the SQL; rejects with the server's error. */
   onRun: (sql: string, newName?: string) => Promise<void>;
   onClose: () => void;
@@ -222,6 +224,11 @@ export function StructureDialog({
             </>
           )}
           <pre className="structure-sql">{problem ?? (sql || 'No changes.')}</pre>
+          {live && sql && (
+            <div className="inline-banner error">
+              This is a live database. The change locks the table: everyone who uses it waits until it is done.
+            </div>
+          )}
           {error && <div className="inline-banner error">{error}</div>}
         </div>
         <div className="modal-footer">

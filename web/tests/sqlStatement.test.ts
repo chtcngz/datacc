@@ -6,6 +6,7 @@ import {
   isReadOnlySql,
   maskSql,
   splitStatements,
+  heavyStatements,
   unboundedStatements,
 } from '../src/sqlStatement.ts';
 
@@ -87,4 +88,17 @@ test('an error position marks the word it points at', () => {
   assert.equal(at("select '😀', çöp", 13), 'çöp'); // characters, not UTF-16 units
   assert.equal(at('select * from', 14), 'from'); // an unexpected end
   assert.equal(at('select 1', 0), null);
+});
+
+test('what a live server can suffer from', () => {
+  const heavy = (sql: string) => heavyStatements(sql).length;
+  for (const sql of [
+    'ALTER TABLE t ADD c int', 'drop table t', '/* x */ truncate t', 'CREATE INDEX i ON t (a)', 'VACUUM (FULL) t', 'vacuum full t',
+    'refresh materialized view v', 'SELECT count(*) FROM t;', "select sum(a) from t -- where",
+  ]) assert.equal(heavy(sql), 1, sql);
+  for (const sql of [
+    'SELECT * FROM t', 'select count(*) from t where a = 1', 'create index concurrently i on t (a)', 'VACUUM t', "select 'alter table'",
+    'select count(*)', 'create table t (a int)', 'update t set a = 1 where b = 2',
+  ]) assert.equal(heavy(sql), 0, sql);
+  assert.equal(heavy('select 1; alter table t add c int; select count(*) from t'), 2);
 });

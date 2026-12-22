@@ -291,6 +291,9 @@ func (m *Manager) runQuery(ctx context.Context, req QueryRequest, entry *activeQ
 			}
 			err = nil
 		}
+		if *m.getGuard().limits.ReadOnly {
+			makeReadOnly(&r.ResultSet)
+		}
 		results[i] = r.ResultSet
 	}
 
@@ -460,6 +463,25 @@ func describeSources(r *ResultSet, origins []fieldOrigin, cats []*tableCatalogIn
 			r.Columns[c].Source = &ColumnSource{Table: t, Column: name}
 			r.Columns[c].Editable = editable[c]
 		}
+	}
+}
+
+// makeReadOnly is for the results of a read-only connection.
+func makeReadOnly(r *ResultSet) {
+	reason := "The connection is read-only"
+	lock := func(t *ResultTableMeta) {
+		if t.Editable {
+			t.Editable, t.ReadOnlyReason = false, &reason
+		}
+	}
+	if r.Table != nil {
+		lock(r.Table)
+	}
+	for i := range r.Tables {
+		lock(&r.Tables[i])
+	}
+	for i := range r.Columns {
+		r.Columns[i].Editable = false
 	}
 }
 

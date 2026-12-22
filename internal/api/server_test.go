@@ -826,6 +826,7 @@ func TestLimitErrors(t *testing.T) {
 	}{
 		{db.ErrConnectionLimit, http.StatusServiceUnavailable, "CONNECTION_LIMIT", "consoles"},
 		{&pgconn.PgError{Code: "57014", Message: "timeout"}, http.StatusBadRequest, "SQL_ERROR", "statement_timeout"},
+		{&pgconn.PgError{Code: "25006", Message: "ro"}, http.StatusBadRequest, "SQL_ERROR", "read-only"},
 		{&pgconn.PgError{Code: "55P03", Message: "lock"}, http.StatusBadRequest, "SQL_ERROR", "transaction"},
 	} {
 		if status, d := dbErrorDetail(tc.err); status != tc.status || d.Code != tc.code || !strings.Contains(d.Hint, tc.inHint) {

@@ -13,7 +13,7 @@ test('a limit is a whole number in its range', () => {
 });
 
 test('every limit has a field whose default is valid', () => {
-  assert.deepEqual(LIMIT_FIELDS.map((f) => f.key).sort(), Object.keys(DEFAULT_LIMITS).sort());
+  assert.deepEqual([...LIMIT_FIELDS.map((f) => f.key), 'live', 'readOnly'].sort(), Object.keys(DEFAULT_LIMITS).sort());
   for (const f of LIMIT_FIELDS) assert.equal(parseLimit(f, String(DEFAULT_LIMITS[f.key])), DEFAULT_LIMITS[f.key]);
 });
 

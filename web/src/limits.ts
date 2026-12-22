@@ -7,10 +7,25 @@ export const DEFAULT_LIMITS: ConnectionLimits = {
   idleTxTimeoutSec: 300,
   maxConnections: 10,
   maxQueries: 3,
+  readOnly: false,
+  live: false,
 };
 
+/** Those of a live server. */
+export const LIVE_LIMITS: ConnectionLimits = {
+  statementTimeoutSec: 10,
+  lockTimeoutSec: 2,
+  idleTxTimeoutSec: 60,
+  maxConnections: 5,
+  maxQueries: 1,
+  readOnly: true,
+  live: true,
+};
+
+type NumberLimit = Exclude<keyof ConnectionLimits, 'readOnly' | 'live'>;
+
 export interface LimitField {
-  key: keyof ConnectionLimits;
+  key: NumberLimit;
   label: string;
   unit: string;
   hint: string;
@@ -22,7 +37,7 @@ const WEEK = 7 * 24 * 3600;
 
 export const LIMIT_FIELDS: LimitField[] = [
   { key: 'statementTimeoutSec', label: 'Query time limit:', unit: 'seconds', hint: 'A query that runs longer is stopped. 0: no limit', min: 0, max: WEEK },
-  { key: 'lockTimeoutSec', label: 'Lock wait limit:', unit: 'seconds', hint: 'A statement that waits longer for a lock gives up. 0: no limit', min: 0, max: WEEK },
+  { key: 'lockTimeoutSec', label: 'Lock wait limit:', unit: 'seconds', hint: 'How long to wait for others, or keep them waiting with an open transaction. 0: no limit', min: 0, max: WEEK },
   { key: 'idleTxTimeoutSec', label: 'Idle transaction:', unit: 'seconds', hint: 'An open transaction nobody uses is rolled back. 0: after 30 minutes', min: 0, max: WEEK },
   { key: 'maxConnections', label: 'Connections:', unit: 'at most', hint: 'For the whole server, consoles included', min: 3, max: 100 },
   { key: 'maxQueries', label: 'Queries at once:', unit: 'at most', hint: 'More of them wait their turn', min: 1, max: 100 },

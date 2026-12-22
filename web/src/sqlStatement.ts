@@ -168,6 +168,29 @@ export function unboundedStatements(text: string): { verb: 'UPDATE' | 'DELETE'; 
   return found;
 }
 
+export interface HeavyStatement {
+  sql: string;
+  why: string;
+}
+
+/** Statements that a server which others depend on can suffer from. */
+export function heavyStatements(text: string): HeavyStatement[] {
+  const found: HeavyStatement[] = [];
+  for (const { sql } of splitStatements(text)) {
+    const code = topLevelCode(sql).trim();
+    if (
+      /^(alter|drop|truncate|cluster|lock|reindex)\b/.test(code) ||
+      /^vacuum\b.*\bfull\b/s.test(maskSql(sql).toLowerCase().trim()) ||
+      (/^(create\s+(unique\s+)?index|refresh\s+materialized)\b/.test(code) && !/\bconcurrently\b/.test(code))
+    ) {
+      found.push({ sql, why: 'This locks the table. Everyone who uses it waits until it is done:' });
+    } else if (/^select\b.*\bfrom\b/s.test(code) && /^select\s+(count|sum|avg|min|max)\b/.test(code) && !/\bwhere\b/.test(code)) {
+      found.push({ sql, why: 'This reads the whole table:' });
+    }
+  }
+  return found;
+}
+
 /** Whether running the SQL again only reads (as far as its text tells). */
 export function isReadOnlySql(text: string): boolean {
   const statements = splitStatements(text);
