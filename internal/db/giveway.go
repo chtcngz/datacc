@@ -40,6 +40,9 @@ const (
 	busyMemory  = 10 * time.Second
 	restPerWork = 4
 	maxRest     = 5 * time.Second
+	// firstLook is how long a query on a full server runs alone: enough for loadChecks.
+	firstLook = 1200 * time.Millisecond
+	turnPoll  = 20 * time.Millisecond
 )
 
 // BusyError means that a query was stopped, or not run, to give way to others.
@@ -275,36 +278,40 @@ func (g *monitor) track(q *activeQuery, stop func(BusyError)) (done func()) {
 		g.mu.Lock()
 		defer g.mu.Unlock()
 		delete(g.queries, q)
-		if now := time.Now(); now.Before(g.busyUntil) {
-			next := g.nextAt
-			if next.Before(now) {
-				next = now
-			}
-			g.nextAt = next.Add(restPerWork * now.Sub(start))
-			if latest := now.Add(maxRest); g.nextAt.After(latest) {
-				g.nextAt = latest
-			}
+		now := time.Now()
+		g.nextAt = now
+		if now.Before(g.busyUntil) {
+			g.nextAt = now.Add(min(restPerWork*now.Sub(start), maxRest))
 		}
 	}
 }
 
-// rest waits until the next query may start: while the server is busy, queries take turns with pauses.
-func (g *monitor) rest(ctx context.Context) error {
+// rest waits until the next query may start. While the server is busy, queries take turns with pauses.
+// On a full server they start one after the other, so that it shows what one does before the next adds
+// to it; one that is done quickly holds up nobody.
+func (g *monitor) rest(ctx context.Context, q *activeQuery) error {
 	for {
 		g.mu.Lock()
-		next := g.nextAt
-		if g.busyUntil.Before(next) {
-			next = g.busyUntil
+		now := time.Now()
+		turn := time.Duration(0)
+		if now.Before(g.busyUntil) {
+			turn = maxRest
+		} else if g.watching && g.before.open >= fullServer {
+			turn = firstLook
 		}
-		g.mu.Unlock()
-		wait := time.Until(next)
-		if wait <= 0 {
+		if turn == 0 || !now.Before(g.nextAt) {
+			g.nextAt = now.Add(turn)
+			g.mu.Unlock()
 			return nil
 		}
+		g.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(wait):
+		case <-time.After(turnPoll):
+			if q.wasCancelled() {
+				return ErrQueryCancelled
+			}
 		}
 	}
 }
@@ -341,13 +348,18 @@ func (y *yielded) check(sql string) error {
 	return nil
 }
 
-// giveWay watches the load while something runs, until done. When others suffer from it, stop is called.
-func (m *Manager) giveWay(ctx context.Context, pool *pgxpool.Pool, entry *activeQuery, stop func()) (done func()) {
+// giveWay waits for the turn of what is about to run, and watches the load while it runs, until done.
+// When others suffer from it, stop is called.
+func (m *Manager) giveWay(ctx context.Context, pool *pgxpool.Pool, entry *activeQuery, stop func()) (done func(), err error) {
 	guard := m.getGuard()
 	if !*guard.limits.GiveWay {
-		return func() {}
+		return func() {}, nil
 	}
 	guard.monitor.begin(ctx, pool)
+	if err := guard.monitor.rest(ctx, entry); err != nil {
+		guard.monitor.finish()
+		return nil, ErrQueryCancelled
+	}
 	untrack := guard.monitor.track(entry, func(why BusyError) {
 		entry.giveWay(why)
 		stop()
@@ -355,5 +367,5 @@ func (m *Manager) giveWay(ctx context.Context, pool *pgxpool.Pool, entry *active
 	return func() {
 		untrack()
 		guard.monitor.finish()
-	}
+	}, nil
 }

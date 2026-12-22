@@ -43,20 +43,24 @@ func TestMonitorStopsLongQueriesAndPausesShortOnes(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	short()
 	start := time.Now()
-	if err := g.rest(context.Background()); err != nil || time.Since(start) < 150*time.Millisecond {
+	if err := g.rest(context.Background(), &activeQuery{}); err != nil || time.Since(start) < 150*time.Millisecond {
 		t.Errorf("paused %s: %v", time.Since(start), err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	g.nextAt = time.Now().Add(time.Minute)
-	if err := g.rest(ctx); err == nil {
+	if err := g.rest(ctx, &activeQuery{}); err == nil {
 		t.Error("a cancelled query went on")
+	}
+	q := &activeQuery{cancelled: true}
+	if err := g.rest(context.Background(), q); !errors.Is(err, ErrQueryCancelled) {
+		t.Errorf("cancelled by the user: %v", err)
 	}
 	if high = g.compare(load{open: 5}, high); high != 0 || !g.busy() {
 		t.Errorf("after a good check: %d", high)
 	}
 	g.busyUntil = time.Now()
-	if err := g.rest(ctx); err != nil {
+	if err := g.rest(ctx, &activeQuery{}); err != nil {
 		t.Errorf("not busy any more: %v", err)
 	}
 	// What lasts is the new normal.
@@ -64,6 +68,30 @@ func TestMonitorStopsLongQueriesAndPausesShortOnes(t *testing.T) {
 	g.compare(load{open: 20}, 0)
 	if high = g.compare(load{open: 20}, 0); high != 0 {
 		t.Error("measured against an old state")
+	}
+}
+
+func TestQueriesStartOneByOneOnAFullServer(t *testing.T) {
+	ctx := context.Background()
+	took := func(g *monitor) time.Duration {
+		start := time.Now()
+		if err := g.rest(ctx, &activeQuery{}); err != nil {
+			t.Error(err)
+		}
+		return time.Since(start)
+	}
+	quiet := &monitor{watching: true, before: load{open: 2}}
+	if a, b := took(quiet), took(quiet); a+b > firstLook/4 {
+		t.Errorf("waited on a server with room: %s", a+b)
+	}
+	full := &monitor{watching: true, before: load{open: fullServer}}
+	if a, b := took(full), took(full); a > firstLook/4 || b < firstLook*3/4 {
+		t.Errorf("the first waited %s, the second %s", a, b)
+	}
+	// Done at once: the next need not wait.
+	full.track(&activeQuery{}, nil)()
+	if a := took(full); a > firstLook/4 {
+		t.Errorf("after a quick one: %s", a)
 	}
 }
 

@@ -42,9 +42,6 @@ func (m *Manager) ImportRows(ctx context.Context, req ImportRequest, rows io.Rea
 		return ImportResponse{}, ErrQueryCancelled
 	}
 	defer transfers.release(false)
-	if err := m.getGuard().monitor.rest(ctx); err != nil {
-		return ImportResponse{}, ErrQueryCancelled
-	}
 	start := time.Now()
 	outer := ctx
 	ctx, cancel := context.WithCancel(ctx)
@@ -55,7 +52,11 @@ func (m *Manager) ImportRows(ctx context.Context, req ImportRequest, rows io.Rea
 			err = busy
 		}
 	}()
-	defer m.giveWay(ctx, pool, entry, cancel)()
+	done, err := m.giveWay(ctx, pool, entry, cancel)
+	if err != nil {
+		return ImportResponse{}, err
+	}
+	defer done()
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
 		return ImportResponse{}, err
