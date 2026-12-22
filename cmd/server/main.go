@@ -177,6 +177,13 @@ func loadConfig() appConfig {
 			Password: os.Getenv("PG_PASSWORD"),
 			Database: envOrDefault("PG_DATABASE", "postgres"),
 			SSLMode:  envOrDefault("PG_SSLMODE", "prefer"),
+			Limits: db.Limits{
+				StatementTimeoutSec: envInt("PG_STATEMENT_TIMEOUT"),
+				LockTimeoutSec:      envInt("PG_LOCK_TIMEOUT"),
+				IdleTxTimeoutSec:    envInt("PG_IDLE_TX_TIMEOUT"),
+				MaxConnections:      envInt("PG_MAX_CONNECTIONS"),
+				MaxQueries:          envInt("PG_MAX_QUERIES"),
+			},
 		},
 		redis: redis.ConnectParams{
 			Host:     strings.TrimSpace(os.Getenv("REDIS_HOST")),
@@ -191,6 +198,20 @@ func loadConfig() appConfig {
 		authToken:    os.Getenv("AUTH_TOKEN"),
 		defaultTheme: normalizeTheme(envOrDefault("DEFAULT_THEME", "dark")),
 	}
+}
+
+// envInt is nil where the variable is not set or not a number.
+func envInt(key string) *int {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		log.Printf("config: invalid %s %q, using the default", key, raw)
+		return nil
+	}
+	return &n
 }
 
 func envOrDefault(key, fallback string) string {

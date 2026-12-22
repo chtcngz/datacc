@@ -26,6 +26,14 @@ type activeQuery struct {
 	cancelled bool
 	done      bool
 	notices   []string
+	queue     *slots // while it waits for its turn
+	waiter    *waiter
+}
+
+func (aq *activeQuery) setQueue(s *slots, w *waiter) {
+	aq.mu.Lock()
+	aq.queue, aq.waiter = s, w
+	aq.mu.Unlock()
 }
 
 func (aq *activeQuery) addNotice(msg string) {
@@ -80,6 +88,29 @@ func (r *queryRegistry) register(aq *activeQuery) {
 	r.mu.Unlock()
 }
 
+// attach names the connection the query runs on from now on.
+func (r *queryRegistry) attach(aq *activeQuery, conn *pgconn.PgConn, keepConn bool) {
+	aq.mu.Lock()
+	aq.pid, aq.pgConn, aq.keepConn = conn.PID(), conn, keepConn
+	aq.mu.Unlock()
+	r.mu.Lock()
+	r.byPID[conn.PID()] = aq
+	r.mu.Unlock()
+}
+
+// detach is for a query that goes back to the queue, or is about to end.
+func (r *queryRegistry) detach(aq *activeQuery) {
+	aq.mu.Lock()
+	pid := aq.pid
+	aq.pid, aq.pgConn = 0, nil
+	aq.mu.Unlock()
+	r.mu.Lock()
+	if r.byPID[pid] == aq {
+		delete(r.byPID, pid)
+	}
+	r.mu.Unlock()
+}
+
 func (r *queryRegistry) unregister(aq *activeQuery) {
 	aq.markDone()
 	r.mu.Lock()
@@ -122,27 +153,74 @@ func (r *queryRegistry) addNotice(pid uint32, msg string) {
 
 // ExecuteQuery runs SQL with the simple protocol, without modifying the user's SQL.
 // Rows are capped during iteration; checking for the (limit+1)th row determines Truncated.
+// It waits while Limits.MaxQueries others run.
 func (m *Manager) ExecuteQuery(ctx context.Context, req QueryRequest) (resp QueryResponse, err error) {
-	sqlText := req.SQL
-	if strings.TrimSpace(sqlText) == "" {
+	if strings.TrimSpace(req.SQL) == "" {
 		return QueryResponse{}, fmt.Errorf("sql must not be empty")
 	}
+	if _, err := m.getPool(); err != nil {
+		return QueryResponse{}, err
+	}
+	if req.QueryID = strings.TrimSpace(req.QueryID); req.QueryID == "" {
+		req.QueryID = GenerateUUIDv4()
+	}
 
+	// Known from the start, so that a query can also be cancelled while it waits.
+	qCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	entry := &activeQuery{queryID: req.QueryID, cancel: cancel}
+	m.registry.register(entry)
+	defer m.registry.unregister(entry)
+
+	queue := m.getGuard().queries
+	fastOK := isSingleRead(req.SQL) && !req.InTransaction && !req.ManualTx
+	var waited time.Duration
+	for {
+		fast := false
+		if !endsTransaction(req.SQL) {
+			start := time.Now()
+			fast, err = queue.acquire(qCtx, fastOK, func(w *waiter) { entry.setQueue(queue, w) })
+			entry.setQueue(nil, nil)
+			waited += time.Since(start)
+			if err != nil {
+				return QueryResponse{}, ErrQueryCancelled
+			}
+		}
+		resp, err = m.runQuery(qCtx, req, entry, fast)
+		m.registry.detach(entry)
+		if !endsTransaction(req.SQL) {
+			queue.release(fast)
+		}
+		if fast && errors.Is(err, errLeaveFastLane) {
+			fastOK = false
+			continue
+		}
+		if ms := roundMs(waited); ms >= 1 {
+			resp.QueuedMs = ms
+		}
+		return resp, err
+	}
+}
+
+// errLeaveFastLane sends a query from the fast lane to the queue.
+var errLeaveFastLane = errors.New("not a query for the fast lane")
+
+func roundMs(d time.Duration) float64 {
+	return math.Round(float64(d.Microseconds())/10.0) / 100.0
+}
+
+func (m *Manager) runQuery(ctx context.Context, req QueryRequest, entry *activeQuery, fast bool) (resp QueryResponse, err error) {
+	sqlText := req.SQL
+	limit := ClampLimit(req.Limit)
 	pool, err := m.getPool()
 	if err != nil {
 		return QueryResponse{}, err
 	}
 
-	queryID := strings.TrimSpace(req.QueryID)
-	if queryID == "" {
-		queryID = GenerateUUIDv4()
-	}
-	limit := ClampLimit(req.Limit)
-
 	start := time.Now()
 	l, err := m.lease(ctx, req.ConsoleRef)
 	if err != nil {
-		if errors.Is(err, context.Canceled) {
+		if errors.Is(err, context.Canceled) || entry.wasCancelled() {
 			return QueryResponse{}, ErrQueryCancelled
 		}
 		return QueryResponse{}, err
@@ -154,29 +232,39 @@ func (m *Manager) ExecuteQuery(ctx context.Context, req QueryRequest) (resp Quer
 	m.markConnected(ctx, pool)
 
 	pgConn := conn.PgConn()
-	qCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	m.registry.attach(entry, pgConn, l.console != nil)
 
-	entry := &activeQuery{
-		queryID:  queryID,
-		pid:      pgConn.PID(),
-		pgConn:   pgConn,
-		cancel:   cancel,
-		keepConn: l.console != nil,
+	if fast {
+		if txStatusOf(conn) != TxIdle {
+			return QueryResponse{}, errLeaveFastLane
+		}
+		restore, err := tightenTimeout(ctx, pgConn, fastLaneTimeout)
+		if err != nil {
+			return QueryResponse{}, errLeaveFastLane
+		}
+		defer restore()
 	}
-	m.registry.register(entry)
-	defer m.registry.unregister(entry)
 
 	if req.ManualTx && l.console != nil && txStatusOf(conn) == TxIdle && !controlsTransaction(sqlText) {
-		if _, err := conn.Exec(qCtx, "BEGIN"); err != nil {
+		if _, err := conn.Exec(ctx, "BEGIN"); err != nil {
 			return QueryResponse{}, err
 		}
 	}
 
-	raw, omitted, err := readResults(qCtx, pgConn, sqlText, limit, func(fds []pgconn.FieldDescription) []TypeInfo {
-		return m.columnTypes(ctx, pool, fds)
-	}, m.typeCache.Lookup)
+	stop, err := newStopper(ctx, pool, conn, sqlText)
 	if err != nil {
+		return QueryResponse{}, err
+	}
+	raw, omitted, err := readResults(ctx, pgConn, sqlText, limit, func(fds []pgconn.FieldDescription) []TypeInfo {
+		return m.columnTypes(ctx, pool, fds)
+	}, m.typeCache.Lookup, stop)
+	if finishErr := stop.finish(ctx); err == nil {
+		err = finishErr
+	}
+	if err != nil {
+		if fast && !entry.wasCancelled() && ctx.Err() == nil && isStatementTimeout(err) {
+			return QueryResponse{}, errLeaveFastLane
+		}
 		if isCancelledError(err, entry) {
 			return QueryResponse{}, ErrQueryCancelled
 		}
@@ -185,13 +273,16 @@ func (m *Manager) ExecuteQuery(ctx context.Context, req QueryRequest) (resp Quer
 	if omitted > 0 {
 		entry.addNotice(fmt.Sprintf("%d more results are not shown", omitted))
 	}
+	if slices.ContainsFunc(raw, func(r rawResult) bool { return r.SizeCapped }) {
+		entry.addNotice(fmt.Sprintf("Only the first rows are shown: a run returns at most %d MB. Select fewer columns, use a smaller page, or export the result.", maxResultBytes>>20))
+	}
 
 	results := make([]ResultSet, len(raw))
 	for i, r := range raw {
 		if oids := sourceTables(r.origins); len(oids) > 0 && len(oids) <= maxSourceTables && txStatusOf(conn) != TxFailed {
 			cats := make([]*tableCatalogInfo, len(oids))
 			for t, oid := range oids {
-				if cats[t], err = loadTableCatalogByOID(qCtx, conn, oid); err != nil {
+				if cats[t], err = loadTableCatalogByOID(ctx, conn, oid); err != nil {
 					break
 				}
 			}
@@ -203,14 +294,12 @@ func (m *Manager) ExecuteQuery(ctx context.Context, req QueryRequest) (resp Quer
 		results[i] = r.ResultSet
 	}
 
-	durationMs := math.Round(float64(time.Since(start).Microseconds())/10.0) / 100.0
-
 	return QueryResponse{
-		QueryID:     queryID,
+		QueryID:     req.QueryID,
 		ResultSet:   results[0],
 		MoreResults: results[1:],
 		Limit:       limit,
-		DurationMs:  durationMs,
+		DurationMs:  roundMs(time.Since(start)),
 		Notices:     entry.drainNotices(),
 		TxStatus:    l.txStatus(),
 	}, nil
@@ -218,6 +307,13 @@ func (m *Manager) ExecuteQuery(ctx context.Context, req QueryRequest) (resp Quer
 
 // maxResults caps the results kept of one run, for long scripts.
 const maxResults = 100
+
+// maxResultBytes caps the memory that the rows of one run take, about: a page of rows with large
+// values would otherwise take all there is.
+const maxResultBytes = 32 << 20
+
+// cellOverhead is what a value takes beside its text.
+const cellOverhead = 40
 
 type rawResult struct {
 	ResultSet
@@ -233,10 +329,13 @@ func readResults(
 	limit int,
 	typesOf func([]pgconn.FieldDescription) []TypeInfo,
 	lookup TypeLookup,
+	stop *stopper,
 ) (results []rawResult, omitted int, err error) {
+	size := 0
 	mrr := conn.Exec(ctx, sqlText)
+	stopped := false
 	defer func() {
-		if closeErr := mrr.Close(); closeErr != nil {
+		if closeErr := mrr.Close(); closeErr != nil && !stopped {
 			err = closeErr
 		}
 		if len(results) == 0 { // nothing but comments
@@ -263,13 +362,31 @@ func readResults(
 				break
 			}
 			values := rr.Values()
+			for _, v := range values {
+				size += len(v) + cellOverhead
+			}
+			if size > maxResultBytes && len(res.Rows) > 0 {
+				res.Truncated, res.SizeCapped = true, true
+				break
+			}
 			row := make([]any, len(fds))
 			for i := range fds {
 				row[i] = ConvertValue(values[i], types[i], lookup)
 			}
 			res.Rows = append(res.Rows, row)
 		}
-		tag, closeErr := rr.Close()
+		var tag pgconn.CommandTag
+		rest := func() (err error) {
+			tag, err = rr.Close()
+			return err
+		}
+		var closeErr error
+		if res.Truncated {
+			closeErr = stop.drain(rest)
+			stopped = stop.hasStopped()
+		} else {
+			closeErr = rest()
+		}
 		if closeErr != nil {
 			return results, omitted, closeErr
 		}
@@ -631,14 +748,31 @@ func isCancelledError(err error, entry *activeQuery) bool {
 	if entry != nil && entry.wasCancelled() {
 		return true
 	}
-	if errors.Is(err, context.Canceled) {
-		return true
-	}
+	return errors.Is(err, context.Canceled)
+}
+
+// isStatementTimeout tells whether the server ended the statement. It does that for its time limit,
+// and for a cancel request; one of ours is seen by isCancelledError.
+func isStatementTimeout(err error) bool {
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "57014" {
-		return true
+	return errors.As(err, &pgErr) && pgErr.Code == sqlStateCancelled
+}
+
+// QueryStatus tells whether a query waits for its turn, and behind how many.
+func (m *Manager) QueryStatus(queryID string) QueryStatus {
+	entry, ok := m.registry.get(queryID)
+	if !ok {
+		return QueryStatus{State: "unknown"}
 	}
-	return false
+	entry.mu.Lock()
+	queue, w := entry.queue, entry.waiter
+	entry.mu.Unlock()
+	if queue != nil {
+		if pos := queue.position(w); pos > 0 {
+			return QueryStatus{State: "queued", Position: pos}
+		}
+	}
+	return QueryStatus{State: "running"}
 }
 
 // ClampLimit applies default (500) and upper bound (10000).

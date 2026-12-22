@@ -9,6 +9,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -121,12 +122,33 @@ func (m *Manager) ExportQuery(
 		return err
 	}
 
+	transfers := m.getGuard().transfers
+	if _, err := transfers.acquire(ctx, false, nil); err != nil {
+		return ErrQueryCancelled
+	}
+	defer transfers.release(false)
+
 	l, err := m.lease(ctx, req.ConsoleRef)
 	if err != nil {
 		return err
 	}
 	defer l.release()
 	defer func() { err = l.fail(err) }()
+
+	restore, err := m.getGuard().limits.raiseTimeout(ctx, l.conn.PgConn(), transferTimeout)
+	if err != nil {
+		return err
+	}
+	defer restore()
+	stop, err := newStopper(ctx, pool, l.conn, req.SQL)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if finishErr := stop.finish(ctx); err == nil {
+			err = finishErr
+		}
+	}()
 
 	rows, err := l.conn.Query(ctx, req.SQL, pgx.QueryExecModeSimpleProtocol)
 	if err != nil {
@@ -162,14 +184,25 @@ func (m *Manager) ExportQuery(
 		if setHeaders != nil {
 			setHeaders(filename, "text/csv; charset=utf-8")
 		}
-		return streamCSV(w, rows, colNames, colTypes, m.typeCache.Lookup, limit)
+		return streamCSV(w, rows, colNames, colTypes, m.typeCache.Lookup, limit, stop)
 	}
 
 	filename := SanitizeExportFilename(req.Filename, "export", ".json")
 	if setHeaders != nil {
 		setHeaders(filename, "application/json; charset=utf-8")
 	}
-	return streamJSON(w, rows, colNames, colTypes, m.typeCache.Lookup, limit)
+	return streamJSON(w, rows, colNames, colTypes, m.typeCache.Lookup, limit, stop)
+}
+
+// transferTimeout is the time limit of an export or import, which also waits for the network.
+const transferTimeout = 10 * time.Minute
+
+// closeRows ends the reading of an export whose limit is reached.
+func closeRows(rows pgx.Rows, stop *stopper) error {
+	return stop.drain(func() error {
+		rows.Close()
+		return rows.Err()
+	})
 }
 
 func streamCSV(
@@ -179,6 +212,7 @@ func streamCSV(
 	colTypes []TypeInfo,
 	lookup TypeLookup,
 	limit int,
+	stop *stopper,
 ) error {
 	cw := csv.NewWriter(w)
 	if err := cw.Write(colNames); err != nil {
@@ -206,7 +240,7 @@ func streamCSV(
 		count++
 	}
 	cw.Flush()
-	if err := rows.Err(); err != nil {
+	if err := closeRows(rows, stop); err != nil {
 		return err
 	}
 	return cw.Error()
@@ -219,6 +253,7 @@ func streamJSON(
 	colTypes []TypeInfo,
 	lookup TypeLookup,
 	limit int,
+	stop *stopper,
 ) error {
 	dedup := DeduplicateColumnNames(colNames)
 	encodedKeys := make([][]byte, len(dedup))
@@ -270,6 +305,9 @@ func streamJSON(
 		count++
 	}
 
+	if err := closeRows(rows, stop); err != nil {
+		return err
+	}
 	if count > 0 {
 		if _, err := io.WriteString(w, "\n]\n"); err != nil {
 			return err
@@ -279,7 +317,7 @@ func streamJSON(
 			return err
 		}
 	}
-	return rows.Err()
+	return nil
 }
 
 func formatCSVCell(val any) string {

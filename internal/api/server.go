@@ -30,6 +30,7 @@ type DB interface {
 	// InDatabase is the session of a database on the connected server ("": the connected one).
 	InDatabase(ctx context.Context, name string) (db.Session, error)
 	Cancel(ctx context.Context, queryID string) (bool, error)
+	QueryStatus(queryID string) db.QueryStatus
 	CloseConsole(id string)
 }
 
@@ -296,6 +297,14 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, apiPath string
 				return
 			}
 			s.handleCancelQuery(w, r, queryID)
+			return
+		}
+		if queryID, ok := matchIDPath(apiPath, "/api/query/", ""); ok {
+			if r.Method != http.MethodGet {
+				writeMethodNotAllowed(w)
+				return
+			}
+			s.handleQueryStatus(w, queryID)
 			return
 		}
 		if consoleID, ok := matchCloseConsolePath(apiPath); ok {

@@ -101,6 +101,9 @@ func (f *fakeDB) ExecuteQuery(_ context.Context, req db.QueryRequest) (db.QueryR
 func (f *fakeDB) Cancel(_ context.Context, queryID string) (bool, error) {
 	return f.cancelMap[queryID], nil
 }
+func (f *fakeDB) QueryStatus(string) db.QueryStatus {
+	return db.QueryStatus{State: "queued", Position: 2}
+}
 func (f *fakeDB) CloseConsole(id string) { f.closedConsoles = append(f.closedConsoles, id) }
 func (f *fakeDB) MutateData(_ context.Context, req db.MutateRequest) (db.MutateResponse, error) {
 	f.lastMutateReq = req
@@ -799,6 +802,34 @@ func TestWorkspaceIsKept(t *testing.T) {
 	for _, method := range []string{http.MethodGet, http.MethodPut} {
 		if rec := do(method, "{}", "wrong"); rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s without the token: %d", method, rec.Code)
+		}
+	}
+}
+
+func TestQueryStatus(t *testing.T) {
+	srv, err := NewServer(&fakeDB{}, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/explorer/x/api/query/q1", nil))
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"state":"queued","position":2}` {
+		t.Errorf("%d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestLimitErrors(t *testing.T) {
+	for _, tc := range []struct {
+		err          error
+		status       int
+		code, inHint string
+	}{
+		{db.ErrConnectionLimit, http.StatusServiceUnavailable, "CONNECTION_LIMIT", "consoles"},
+		{&pgconn.PgError{Code: "57014", Message: "timeout"}, http.StatusBadRequest, "SQL_ERROR", "statement_timeout"},
+		{&pgconn.PgError{Code: "55P03", Message: "lock"}, http.StatusBadRequest, "SQL_ERROR", "transaction"},
+	} {
+		if status, d := dbErrorDetail(tc.err); status != tc.status || d.Code != tc.code || !strings.Contains(d.Hint, tc.inHint) {
+			t.Errorf("%v: %d %+v", tc.err, status, d)
 		}
 	}
 }
