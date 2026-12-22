@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -110,7 +111,7 @@ func (s *Server) handleRedisDeleteByRegex(w http.ResponseWriter, r *http.Request
 		})
 		return
 	}
-	res, err := s.redis.DeleteByRegex(r.Context(), req)
+	res, err := s.redis.DeleteByRegex(redisContext(r), req)
 	if err != nil {
 		s.writeRedisError(w, err)
 		return
@@ -131,7 +132,7 @@ func (s *Server) handleRedisKeys(w http.ResponseWriter, r *http.Request) {
 			count = n
 		}
 	}
-	resp, err := s.redis.ScanKeys(r.Context(), pattern, cursor, count)
+	resp, err := s.redis.ScanKeys(redisContext(r), pattern, cursor, count)
 	if err != nil {
 		s.writeRedisError(w, err)
 		return
@@ -151,7 +152,7 @@ func (s *Server) handleRedisGetKey(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	resp, err := s.redis.GetKey(r.Context(), key)
+	resp, err := s.redis.GetKey(redisContext(r), key)
 	if err != nil {
 		s.writeRedisError(w, err)
 		return
@@ -172,7 +173,7 @@ func (s *Server) handleRedisMutateKey(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	resp, err := s.redis.MutateKey(r.Context(), req)
+	resp, err := s.redis.MutateKey(redisContext(r), req)
 	if err != nil {
 		s.writeRedisError(w, err)
 		return
@@ -201,7 +202,7 @@ func (s *Server) handleRedisDeleteKeys(w http.ResponseWriter, r *http.Request) {
 		}
 		keys = req.Keys
 	}
-	deleted, err := s.redis.DeleteKeys(r.Context(), keys)
+	deleted, err := s.redis.DeleteKeys(redisContext(r), keys)
 	if err != nil {
 		s.writeRedisError(w, err)
 		return
@@ -227,7 +228,7 @@ func (s *Server) handleRedisCommand(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	resp, err := s.redis.ExecuteCommand(r.Context(), req.Command, req.Args)
+	resp, err := s.redis.ExecuteCommand(redisContext(r), req.Command, req.Args)
 	if err != nil {
 		s.writeRedisError(w, err)
 		return
@@ -239,7 +240,7 @@ func (s *Server) handleRedisInfo(w http.ResponseWriter, r *http.Request) {
 	if !s.requireRedis(w) {
 		return
 	}
-	resp, err := s.redis.GetInfo(r.Context())
+	resp, err := s.redis.GetInfo(redisContext(r))
 	if err != nil {
 		s.writeRedisError(w, err)
 		return
@@ -247,7 +248,24 @@ func (s *Server) handleRedisInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+// redisContext adds the window and the logical database that a request is for.
+func redisContext(r *http.Request) context.Context {
+	scope := redis.Scope{Window: r.Header.Get("X-Window-Id")}
+	if n, err := strconv.Atoi(r.Header.Get("X-Redis-DB")); err == nil && n >= 0 && n <= 255 {
+		scope.DB = &n
+	}
+	return redis.WithScope(r.Context(), scope)
+}
+
 func (s *Server) writeRedisError(w http.ResponseWriter, err error) {
+	var tooLarge *redis.ReplyTooLargeError
+	if errors.As(err, &tooLarge) {
+		writeError(w, http.StatusBadRequest, ErrorDetail{
+			Code:    "REDIS_ERROR",
+			Message: err.Error(),
+		})
+		return
+	}
 	if errors.Is(err, redis.ErrNotConnected) {
 		writeError(w, http.StatusServiceUnavailable, ErrorDetail{
 			Code:    "NOT_CONNECTED",

@@ -65,7 +65,7 @@ func (ms *mockRedisServer) handleConn(c net.Conn) {
 	defer c.Close()
 	r := bufio.NewReader(c)
 	for {
-		v, err := readValue(r)
+		v, err := readReply(r)
 		if err != nil || v.Kind != RESPArray || len(v.Array) == 0 {
 			return
 		}
@@ -169,6 +169,8 @@ func (ms *mockRedisServer) dispatch(args []string) string {
 			return bulk(val)
 		}
 		return "$-1\r\n"
+	case "STRLEN":
+		return fmt.Sprintf(":%d\r\n", len(ms.strings[args[1]]))
 	case "SET":
 		ms.strings[args[1]] = args[2]
 		keepTTL := false

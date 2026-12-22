@@ -190,8 +190,11 @@ export function RedisKeyViewer({
     await handleApplyTTL(parsed);
   };
 
+  // Saving the start of a value would drop the rest of it.
+  const readOnlyValue = Boolean(detail.isBinary || detail.truncated);
+
   const handleSaveString = () => {
-    if (detail.isBinary || saving) return;
+    if (readOnlyValue || saving) return;
     void onMutate({ key: detail.key, type: 'string', op: 'set', value: strDraft });
   };
 
@@ -455,11 +458,16 @@ export function RedisKeyViewer({
                 {detail.isBinary && (
                   <span className="truncated-badge">Binary (read-only)</span>
                 )}
+                {detail.truncated && (
+                  <span className="truncated-badge">
+                    First 1 MB of {(detail.size / 1048576).toFixed(1)} MB (read-only)
+                  </span>
+                )}
                 <span className="status-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                   {byteLengthUTF8(strDraft)} B · {strDraft.length} ch
                 </span>
               </div>
-              {!detail.isBinary && (
+              {!readOnlyValue && (
                 <div style={{ display: 'flex', gap: 5 }}>
                   {isJSON && (
                     <button
@@ -501,7 +509,7 @@ export function RedisKeyViewer({
                 className="value-editor-textarea"
                 style={{ fontSize: 13, lineHeight: 1.55 }}
                 value={strDraft}
-                readOnly={detail.isBinary}
+                readOnly={readOnlyValue}
                 onChange={(e) => setStrDraft(e.target.value)}
                 onKeyDown={(e) => {
                   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {

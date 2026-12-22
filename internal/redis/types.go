@@ -160,6 +160,8 @@ type CommandResponse struct {
 	Result     any      `json:"result"`
 	Formatted  string   `json:"formatted"`
 	DurationMs float64  `json:"durationMs"`
+	// DB is the logical database the console is on after the command.
+	DB int `json:"db"`
 }
 
 // InfoResponse is returned by GET /api/redis/info.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log"
 	"regexp"
@@ -11,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 )
@@ -22,9 +24,13 @@ const (
 	maxStreamEntries    = 100
 )
 
-// Manager manages an in-memory Redis connection and all Phase 3 operations.
+// maxStringBytes is how much of a string value is read to show it.
+const maxStringBytes = 1 << 20
+
+// Manager manages an in-memory Redis connection and all Phase 3 operations. Its connection is shared
+// by all windows; each request says which logical database it is for (Scope).
 type Manager struct {
-	mu            sync.Mutex
+	mu            sync.Mutex // held while a command runs
 	params        ConnectParams
 	conn          *conn
 	connected     bool
@@ -33,6 +39,22 @@ type Manager struct {
 	dbSize        int64
 	usedMemory    string
 	databases     int
+
+	state    atomic.Pointer[SessionInfo] // for those who must not wait for a running command
+	live     atomic.Pointer[conn]        // the same connection, for closing it under a running command
+	consoles consoles
+}
+
+// unlock publishes the state and lets the next command run.
+func (m *Manager) unlock() {
+	m.publish()
+	m.mu.Unlock()
+}
+
+func (m *Manager) publish() {
+	info := m.sessionInfoLocked()
+	m.state.Store(&info)
+	m.live.Store(m.conn)
 }
 
 // NewManager constructs a Redis Manager. If cfg.Host is non-empty, it marks
@@ -44,6 +66,7 @@ func NewManager(ctx context.Context, cfg ConnectParams) *Manager {
 		autoConnected: cfg.Host != "",
 		databases:     16,
 	}
+	defer m.publish()
 	if cfg.Host != "" {
 		initCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
@@ -77,6 +100,7 @@ func (m *Manager) connectLocked(ctx context.Context, p ConnectParams) error {
 		_ = m.conn.close()
 	}
 	m.conn = c
+	m.live.Store(c)
 	m.params = p
 	m.connected = true
 	m.refreshStatsLocked(ctx)
@@ -96,54 +120,60 @@ func (m *Manager) ensureConnLocked(ctx context.Context) (*conn, error) {
 	return m.conn, nil
 }
 
-func (m *Manager) doLocked(ctx context.Context, retryable bool, args ...string) (RESPValue, error) {
-	c, err := m.ensureConnLocked(ctx)
-	if err != nil {
-		return RESPValue{}, err
-	}
-	val, err := c.do(ctx, args...)
-	if err != nil && isTransportError(err) {
-		_ = c.close()
-		m.conn = nil
-		m.connected = false
-		if retryable && m.params.Host != "" {
-			if cerr := m.connectLocked(ctx, m.params); cerr != nil {
-				return RESPValue{}, err
-			}
-			val, err = m.conn.do(ctx, args...)
-			if err != nil && isTransportError(err) {
-				_ = m.conn.close()
-				m.conn = nil
-				m.connected = false
-			}
-		}
-	}
-	return val, err
-}
-
-func (m *Manager) pipelineLocked(ctx context.Context, cmds [][]string) ([]RESPValue, error) {
+// onDB returns the connection with the request's logical database selected.
+func (m *Manager) onDB(ctx context.Context) (*conn, error) {
 	c, err := m.ensureConnLocked(ctx)
 	if err != nil {
 		return nil, err
 	}
-	res, err := c.pipeline(ctx, cmds)
-	if err != nil && isTransportError(err) {
-		_ = c.close()
-		m.conn = nil
-		m.connected = false
-		if m.params.Host != "" {
-			if cerr := m.connectLocked(ctx, m.params); cerr != nil {
-				return nil, err
-			}
-			res, err = m.conn.pipeline(ctx, cmds)
-			if err != nil && isTransportError(err) {
-				_ = m.conn.close()
-				m.conn = nil
-				m.connected = false
-			}
-		}
+	return c, c.selectDB(ctx, m.dbOf(ctx))
+}
+
+// dbOf is the logical database the request is for.
+func (m *Manager) dbOf(ctx context.Context) int {
+	if s, ok := ctx.Value(scopeKey{}).(Scope); ok && s.DB != nil {
+		return *s.DB
 	}
+	return m.params.DB
+}
+
+func (m *Manager) doLocked(ctx context.Context, retryable bool, args ...string) (val RESPValue, err error) {
+	err = m.tryLocked(ctx, retryable, func(c *conn) error {
+		val, err = c.do(ctx, args...)
+		return err
+	})
+	return val, err
+}
+
+func (m *Manager) pipelineLocked(ctx context.Context, cmds [][]string) (res []RESPValue, err error) {
+	err = m.tryLocked(ctx, true, func(c *conn) error {
+		res, err = c.pipeline(ctx, cmds)
+		return err
+	})
 	return res, err
+}
+
+// tryLocked runs f, and once more on a new connection if the old one was lost.
+func (m *Manager) tryLocked(ctx context.Context, retryable bool, f func(*conn) error) error {
+	for {
+		c, err := m.onDB(ctx)
+		if c == nil {
+			return err
+		}
+		if err == nil {
+			err = f(c)
+		}
+		if !isTransportError(err) {
+			return err
+		}
+		_ = c.close()
+		m.conn, m.connected = nil, false
+		var tooLarge *ReplyTooLargeError
+		if !retryable || errors.As(err, &tooLarge) {
+			return err
+		}
+		retryable = false
+	}
 }
 
 func (m *Manager) refreshStatsLocked(ctx context.Context) {
@@ -185,23 +215,15 @@ func parseInfoField(infoText, key string) string {
 }
 
 // IsConnected reports whether a live Redis connection is currently open.
-func (m *Manager) IsConnected() bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.connected
-}
+func (m *Manager) IsConnected() bool { return m.SessionInfo().Connected }
 
 // IsAutoConnected reports whether REDIS_HOST was supplied via ENV.
-func (m *Manager) IsAutoConnected() bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.autoConnected
-}
+func (m *Manager) IsAutoConnected() bool { return m.SessionInfo().AutoConnected }
 
-// SessionInfo returns the current Redis session snapshot.
-func (m *Manager) SessionInfo() SessionInfo {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+// SessionInfo returns the current Redis session snapshot. It does not wait for a running command.
+func (m *Manager) SessionInfo() SessionInfo { return *m.state.Load() }
+
+func (m *Manager) sessionInfoLocked() SessionInfo {
 	return SessionInfo{
 		Connected:       m.connected,
 		AutoConnected:   m.autoConnected,
@@ -229,7 +251,7 @@ func (m *Manager) resolveParamsLocked(p ConnectParams) ConnectParams {
 func (m *Manager) TestConnection(ctx context.Context, p ConnectParams) (TestConnectionResult, error) {
 	m.mu.Lock()
 	resolved := m.resolveParamsLocked(p)
-	m.mu.Unlock()
+	m.unlock()
 
 	if resolved.Host == "" {
 		return TestConnectionResult{}, &BadRequestError{Message: "host is required"}
@@ -263,7 +285,7 @@ func (m *Manager) TestConnection(ctx context.Context, p ConnectParams) (TestConn
 // Connect establishes a new in-memory Redis connection.
 func (m *Manager) Connect(ctx context.Context, p ConnectParams) (SessionInfo, error) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	defer m.unlock()
 	p = m.resolveParamsLocked(p)
 	if p.Host == "" {
 		return SessionInfo{}, &BadRequestError{Message: "host is required"}
@@ -271,54 +293,36 @@ func (m *Manager) Connect(ctx context.Context, p ConnectParams) (SessionInfo, er
 	if err := m.connectLocked(ctx, p); err != nil {
 		return SessionInfo{}, err
 	}
-	return SessionInfo{
-		Connected:       m.connected,
-		AutoConnected:   m.autoConnected,
-		Host:            m.params.Host,
-		Port:            m.params.Port,
-		DB:              m.params.DB,
-		Username:        m.params.Username,
-		TLS:             m.params.TLS,
-		ServerVersion:   m.serverVersion,
-		DBSize:          m.dbSize,
-		UsedMemoryHuman: m.usedMemory,
-		Databases:       m.databases,
-	}, nil
+	m.consoles.closeAll()
+	return m.sessionInfoLocked(), nil
 }
 
-// SelectDB switches the active logical Redis database index.
+// SelectDB checks that a logical database can be used and returns the session as seen from it. Every
+// request names its own database, so this changes nothing for other windows.
 func (m *Manager) SelectDB(ctx context.Context, dbIndex int) (SessionInfo, error) {
 	if dbIndex < 0 || dbIndex > 255 {
 		return SessionInfo{}, &BadRequestError{Message: "invalid database index"}
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if _, err := m.doLocked(ctx, true, "SELECT", strconv.Itoa(dbIndex)); err != nil {
+	defer m.unlock()
+	ctx = WithScope(ctx, Scope{DB: &dbIndex})
+	size, err := m.doLocked(ctx, true, "DBSIZE")
+	if err != nil {
 		return SessionInfo{}, err
 	}
-	m.params.DB = dbIndex
-	if v, err := m.doLocked(ctx, true, "DBSIZE"); err == nil && v.Kind == RESPInteger {
-		m.dbSize = v.Int
-	}
-	return SessionInfo{
-		Connected:       m.connected,
-		AutoConnected:   m.autoConnected,
-		Host:            m.params.Host,
-		Port:            m.params.Port,
-		DB:              m.params.DB,
-		Username:        m.params.Username,
-		TLS:             m.params.TLS,
-		ServerVersion:   m.serverVersion,
-		DBSize:          m.dbSize,
-		UsedMemoryHuman: m.usedMemory,
-		Databases:       m.databases,
-	}, nil
+	info := m.sessionInfoLocked()
+	info.DB, info.DBSize = dbIndex, size.Int
+	return info, nil
 }
 
 // Close closes the underlying Redis connection cleanly.
 func (m *Manager) Close() {
+	m.consoles.closeAll()
+	if c := m.live.Load(); c != nil {
+		_ = c.close() // ends a command that is running
+	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	defer m.unlock()
 	if m.conn != nil {
 		_ = m.conn.close()
 		m.conn = nil
@@ -344,7 +348,7 @@ func (m *Manager) ScanKeys(ctx context.Context, pattern, cursor string, count in
 	}
 
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	defer m.unlock()
 
 	scanRes, err := m.doLocked(ctx, true, "SCAN", cursor, "MATCH", pattern, "COUNT", strconv.Itoa(count))
 	if err != nil {
@@ -400,7 +404,7 @@ func (m *Manager) ScanKeys(ctx context.Context, pattern, cursor string, count in
 	return KeysResponse{
 		Cursor:  nextCursor,
 		HasMore: nextCursor != "0",
-		DB:      m.params.DB,
+		DB:      m.dbOf(ctx),
 		DBSize:  dbSize,
 		Keys:    keys,
 	}, nil
@@ -412,7 +416,7 @@ func (m *Manager) GetKey(ctx context.Context, key string) (KeyDetailResponse, er
 		return KeyDetailResponse{}, &BadRequestError{Message: "key must not be empty"}
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	defer m.unlock()
 	return m.getKeyLocked(ctx, key)
 }
 
@@ -452,7 +456,16 @@ func (m *Manager) getKeyLocked(ctx context.Context, key string) (KeyDetailRespon
 
 	switch keyType {
 	case "string":
-		v, err := m.doLocked(ctx, true, "GET", key)
+		size, err := m.doLocked(ctx, true, "STRLEN", key)
+		if err != nil {
+			return KeyDetailResponse{}, err
+		}
+		get := []string{"GET", key}
+		if size.Int > maxStringBytes {
+			get = []string{"GETRANGE", key, "0", strconv.Itoa(maxStringBytes - 1)}
+			detail.Truncated = true
+		}
+		v, err := m.doLocked(ctx, true, get...)
 		if err != nil {
 			return KeyDetailResponse{}, err
 		}
@@ -460,7 +473,10 @@ func (m *Manager) getKeyLocked(ctx context.Context, key string) (KeyDetailRespon
 			return KeyDetailResponse{}, ErrKeyNotFound
 		}
 		raw := v.Str
-		detail.Size = int64(len(raw))
+		if detail.Truncated {
+			raw = wholeRunes(raw)
+		}
+		detail.Size = max(size.Int, int64(len(raw)))
 		if utf8.ValidString(raw) {
 			detail.StringValue = &raw
 		} else {
@@ -608,7 +624,7 @@ func (m *Manager) MutateKey(ctx context.Context, req MutateKeyRequest) (KeyDetai
 	}
 
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	defer m.unlock()
 
 	targetKey := req.Key
 	switch op {
@@ -846,7 +862,7 @@ func (m *Manager) DeleteKeys(ctx context.Context, keys []string) (int64, error) 
 		return 0, &BadRequestError{Message: "at least one key is required"}
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	defer m.unlock()
 	args := append([]string{"DEL"}, clean...)
 	res, err := m.doLocked(ctx, false, args...)
 	if err != nil {
@@ -891,7 +907,7 @@ func (m *Manager) DeleteByRegex(ctx context.Context, req DeleteByRegexRequest) (
 
 	start := time.Now()
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	defer m.unlock()
 
 	cursor := "0"
 	visited := make(map[string]struct{})
@@ -1036,49 +1052,70 @@ func (m *Manager) ExecuteCommand(ctx context.Context, rawCommand string, explici
 		return CommandResponse{}, &BadRequestError{Message: "command must not be empty"}
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	name := strings.ToUpper(args[0])
+	if name == "KEYS" {
+		m.mu.Lock()
+		size, err := m.doLocked(ctx, true, "DBSIZE")
+		m.unlock()
+		if err != nil {
+			return CommandResponse{}, err
+		}
+		if size.Int > maxKeysCommand {
+			return errorResult(args, m.dbOf(ctx), 0, fmt.Sprintf("KEYS was not run: Redis serves nobody else while it walks all %d keys. Use SCAN 0 MATCH %s COUNT 1000", size.Int, args[len(args)-1])), nil
+		}
+	}
+
+	c, done := m.consoleOf(ctx)
+	defer done()
 
 	start := time.Now()
-	val, err := m.doLocked(ctx, false, args...)
+	val, err := c.doLocked(ctx, false, args...)
 	dur := float64(time.Since(start).Microseconds()) / 1000.0
 	if err != nil {
 		var cmdErr *RedisCommandError
-		if err != nil && fmt.Sprintf("%T", err) == "*redis.RedisCommandError" {
-			_ = cmdErr
-			return CommandResponse{
-				Args:       args,
-				ResultType: "error",
-				Result:     err.Error(),
-				Formatted:  "(error) " + err.Error(),
-				DurationMs: dur,
-			}, nil
+		var tooLarge *ReplyTooLargeError
+		if errors.As(err, &cmdErr) || errors.As(err, &tooLarge) {
+			return errorResult(args, m.dbOf(ctx), dur, err.Error()), nil
 		}
 		return CommandResponse{}, err
 	}
-
-	if strings.EqualFold(args[0], "SELECT") && len(args) >= 2 {
-		if n, convErr := strconv.Atoi(args[1]); convErr == nil && n >= 0 {
-			m.params.DB = n
-			if v, derr := m.doLocked(ctx, true, "DBSIZE"); derr == nil && v.Kind == RESPInteger {
-				m.dbSize = v.Int
-			}
+	switch name {
+	case "SELECT":
+		if n, convErr := strconv.Atoi(args[len(args)-1]); convErr == nil && val.Str == "OK" {
+			c.conn.db = n
 		}
+	case "SUBSCRIBE", "PSUBSCRIBE", "SSUBSCRIBE", "MONITOR", "HELLO", "RESET", "QUIT":
+		// They leave the connection in a state that the next command does not expect.
+		db := c.conn.db
+		_ = c.conn.close()
+		c.conn, c.connected = nil, false
+		return commandResult(args, db, dur, val), nil
 	}
+	return commandResult(args, c.conn.db, dur, val), nil
+}
 
+// maxKeysCommand is the number of keys up to which KEYS is allowed.
+const maxKeysCommand = 100000
+
+func errorResult(args []string, db int, dur float64, msg string) CommandResponse {
+	return CommandResponse{Args: args, ResultType: "error", Result: msg, Formatted: "(error) " + msg, DurationMs: dur, DB: db}
+}
+
+func commandResult(args []string, db int, dur float64, val RESPValue) CommandResponse {
 	return CommandResponse{
 		Args:       args,
 		ResultType: respKindName(val.Kind),
 		Result:     respToJSONValue(val),
 		Formatted:  FormatRESP(val),
 		DurationMs: dur,
-	}, nil
+		DB:         db,
+	}
 }
 
 // GetInfo executes INFO and returns parsed sections alongside the raw text.
 func (m *Manager) GetInfo(ctx context.Context) (InfoResponse, error) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	defer m.unlock()
 	res, err := m.doLocked(ctx, true, "INFO")
 	if err != nil {
 		return InfoResponse{}, err

@@ -332,6 +332,22 @@ export function quoteIdent(ident: string): string {
   return `"${ident.replace(/"/g, '""')}"`;
 }
 
+const redisWindowId = generateQueryId();
+let redisDb: number | null = null;
+
+/** This window's Redis requests are for the session's logical database from now on. Other windows keep theirs. */
+function keepDbOf(session: RedisSessionResponse): RedisSessionResponse {
+  redisDb = session.db;
+  return session;
+}
+
+function redisFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  headers.set('X-Window-Id', redisWindowId);
+  if (redisDb !== null) headers.set('X-Redis-DB', String(redisDb));
+  return apiFetch<T>(path, { ...init, headers });
+}
+
 /* Faz 3: Redis API helpers (strictly relative ./api/... paths, cookie-less X-Auth-Token) */
 export function fetchRedisSession(): Promise<RedisSessionResponse> {
   return apiFetch<RedisSessionResponse>('./api/redis/session');
@@ -341,7 +357,7 @@ export function connectRedisSession(payload: RedisConnectPayload): Promise<Redis
   return apiFetch<RedisSessionResponse>('./api/redis/session/connect', {
     method: 'POST',
     body: JSON.stringify(payload),
-  });
+  }).then(keepDbOf);
 }
 
 export function testRedisConnection(payload: RedisConnectPayload): Promise<TestConnectionResponse> {
@@ -354,7 +370,7 @@ export function testRedisConnection(payload: RedisConnectPayload): Promise<TestC
 export function deleteRedisKeysByRegex(
   payload: RedisDeleteByRegexPayload,
 ): Promise<RedisDeleteByRegexResponse> {
-  return apiFetch<RedisDeleteByRegexResponse>('./api/redis/keys/delete-regex', {
+  return redisFetch<RedisDeleteByRegexResponse>('./api/redis/keys/delete-regex', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
@@ -407,7 +423,7 @@ export function selectRedisDB(db: number): Promise<RedisSessionResponse> {
   return apiFetch<RedisSessionResponse>('./api/redis/db', {
     method: 'POST',
     body: JSON.stringify({ db }),
-  });
+  }).then(keepDbOf);
 }
 
 export function scanRedisKeys(
@@ -416,16 +432,16 @@ export function scanRedisKeys(
   count = 200,
 ): Promise<RedisKeysResponse> {
   const qs = new URLSearchParams({ pattern: pattern || '*', cursor: cursor || '0', count: String(count) });
-  return apiFetch<RedisKeysResponse>(`./api/redis/keys?${qs.toString()}`);
+  return redisFetch<RedisKeysResponse>(`./api/redis/keys?${qs.toString()}`);
 }
 
 export function fetchRedisKey(key: string): Promise<RedisKeyDetail> {
   const qs = new URLSearchParams({ key });
-  return apiFetch<RedisKeyDetail>(`./api/redis/key?${qs.toString()}`);
+  return redisFetch<RedisKeyDetail>(`./api/redis/key?${qs.toString()}`);
 }
 
 export function mutateRedisKey(payload: RedisMutateKeyPayload): Promise<RedisKeyDetail> {
-  return apiFetch<RedisKeyDetail>('./api/redis/key', {
+  return redisFetch<RedisKeyDetail>('./api/redis/key', {
     method: 'PUT',
     body: JSON.stringify(payload),
   });
@@ -433,18 +449,18 @@ export function mutateRedisKey(payload: RedisMutateKeyPayload): Promise<RedisKey
 
 export function deleteRedisKey(key: string): Promise<{ deleted: number }> {
   const qs = new URLSearchParams({ key });
-  return apiFetch<{ deleted: number }>(`./api/redis/key?${qs.toString()}`, {
+  return redisFetch<{ deleted: number }>(`./api/redis/key?${qs.toString()}`, {
     method: 'DELETE',
   });
 }
 
 export function executeRedisCommand(command: string): Promise<RedisCommandResponse> {
-  return apiFetch<RedisCommandResponse>('./api/redis/command', {
+  return redisFetch<RedisCommandResponse>('./api/redis/command', {
     method: 'POST',
     body: JSON.stringify({ command }),
   });
 }
 
 export function fetchRedisInfo(): Promise<RedisInfoResponse> {
-  return apiFetch<RedisInfoResponse>('./api/redis/info');
+  return redisFetch<RedisInfoResponse>('./api/redis/info');
 }

@@ -90,7 +90,7 @@ func TestWriteCommandAndReadValue(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			v, err := readValue(bufio.NewReader(strings.NewReader(tc.raw)))
+			v, err := readReply(bufio.NewReader(strings.NewReader(tc.raw)))
 			if err != nil {
 				t.Fatalf("readValue error: %v", err)
 			}

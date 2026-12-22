@@ -57,8 +57,36 @@ func readCRLFLine(r *bufio.Reader) (string, error) {
 	return line, nil
 }
 
-// readValue decodes a single RESP2 frame from r.
-func readValue(r *bufio.Reader) (RESPValue, error) {
+// maxReplyBytes caps the memory that a reply takes, about: a large value would otherwise take all
+// there is. valueOverhead is what each value takes beside its text.
+const (
+	maxReplyBytes = 32 << 20
+	valueOverhead = 80
+)
+
+// ReplyTooLargeError means that a reply was not read. The rest of it is still on the connection,
+// which must be closed.
+type ReplyTooLargeError struct{}
+
+func (*ReplyTooLargeError) Error() string {
+	return fmt.Sprintf("the reply is larger than %d MB and was not read. Ask for less, for example with SCAN, GETRANGE, LRANGE or HSCAN", maxReplyBytes>>20)
+}
+
+// readReply decodes a single RESP2 frame of limited size from r.
+func readReply(r *bufio.Reader) (RESPValue, error) {
+	left := maxReplyBytes
+	return readFrame(r, &left)
+}
+
+func spend(left *int, n int) error {
+	if n > *left {
+		return &ReplyTooLargeError{}
+	}
+	*left -= n
+	return nil
+}
+
+func readFrame(r *bufio.Reader, left *int) (RESPValue, error) {
 	prefix, err := r.ReadByte()
 	if err != nil {
 		return RESPValue{}, err
@@ -87,6 +115,9 @@ func readValue(r *bufio.Reader) (RESPValue, error) {
 		if length < 0 {
 			return RESPValue{Kind: RESPNull, IsNull: true}, nil
 		}
+		if err := spend(left, length); err != nil {
+			return RESPValue{}, err
+		}
 		buf := make([]byte, length+2)
 		if _, err := io.ReadFull(r, buf); err != nil {
 			return RESPValue{}, err
@@ -103,9 +134,15 @@ func readValue(r *bufio.Reader) (RESPValue, error) {
 		if count < 0 {
 			return RESPValue{Kind: RESPNull, IsNull: true}, nil
 		}
+		if count > maxReplyBytes/valueOverhead {
+			return RESPValue{}, &ReplyTooLargeError{}
+		}
+		if err := spend(left, count*valueOverhead); err != nil {
+			return RESPValue{}, err
+		}
 		arr := make([]RESPValue, count)
 		for i := 0; i < count; i++ {
-			v, err := readValue(r)
+			v, err := readFrame(r, left)
 			if err != nil {
 				return RESPValue{}, err
 			}
