@@ -162,6 +162,10 @@ func (m *Manager) ExportQuery(
 	m.registry.attach(entry, l.conn.PgConn(), l.console != nil)
 	defer m.registry.detach(entry)
 
+	pace, stopPace := m.newPace(ctx, pool)
+	defer stopPace()
+	w = pacedWriter{w, pace}
+
 	restore, err := m.getGuard().limits.raiseTimeout(ctx, l.conn.PgConn(), transferTimeout)
 	if err != nil {
 		return err

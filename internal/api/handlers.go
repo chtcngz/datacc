@@ -367,6 +367,14 @@ func dbErrorDetail(err error) (int, ErrorDetail) {
 			Message: "not connected to PostgreSQL",
 		}
 	}
+	var busy *db.BusyError
+	if errors.As(err, &busy) {
+		return http.StatusServiceUnavailable, ErrorDetail{
+			Code:    "SERVER_BUSY",
+			Message: busy.Error(),
+			Hint:    "Make the query lighter, or run it when the server has less to do. Giving way is a setting of the data source (Options).",
+		}
+	}
 	if errors.Is(err, db.ErrConnectionLimit) {
 		return http.StatusServiceUnavailable, ErrorDetail{
 			Code:    "CONNECTION_LIMIT",

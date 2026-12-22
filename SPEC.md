@@ -71,6 +71,7 @@ datacc/
 | `PG_MAX_CONNECTIONS` | `10` | Sunucuya açılan toplam bağlantı: tüm veritabanları ve konsollar (`3–100`). |
 | `PG_MAX_QUERIES` | `3` | Aynı anda çalışan sorgu; fazlası sırada bekler. |
 | `PG_READ_ONLY` | `false` | `true` ise bağlantı salt okunurdur. |
+| `PG_GIVE_WAY` | `true` | Başkalarının işini yığan sorgu durdurulur, aktarım yavaşlatılır (bkz. 5.2 Sınırlar). |
 | `PG_LIVE` | `false` | `true` ise canlı veritabanı modu (bkz. 5.2 Sınırlar). |
 | `PORT` | `8080` | HTTP dinleme portu. `LISTEN_ADDR` tanımlıysa önceliklidir (varsayılan `:8080`). |
 | `AUTH_TOKEN` | `""` | Boşsa kimlik doğrulama kapalıdır. Tanımlıysa `/api/health` ve statik UI dosyaları (`/`, `/assets/*`) hariç tüm `/api/*` uç noktaları doğrulama zorunlu tutar. |
@@ -170,7 +171,7 @@ Tüm API yanıtları `Content-Type: application/json; charset=utf-8` döner.
   "user": "postgres",
   "sslMode": "disable",
   "serverVersion": "16.4",
-  "limits": { "statementTimeoutSec": 30, "lockTimeoutSec": 5, "idleTxTimeoutSec": 300, "maxConnections": 10, "maxQueries": 3, "readOnly": false, "live": false }
+  "limits": { "statementTimeoutSec": 30, "lockTimeoutSec": 5, "idleTxTimeoutSec": 300, "maxConnections": 10, "maxQueries": 3, "readOnly": false, "giveWay": true, "live": false }
 }
 ```
   `PG_HOST` verilmişse `autoConnected: true` döner ve frontend login ekranını atlar.
@@ -198,6 +199,7 @@ datacc, bağlandığı sunucuya yük olmamalıdır:
 - Aynı anda en çok 2 dışa ya da içe aktarma çalışır.
 - Konsolda çalışan ifade yokken açık duran bir transaction, başkalarını `lockTimeoutSec` kadar bekletirse geri alınır; konsolun sonraki isteği nedenini söyleyen `TRANSACTION_LOST` alır.
 - Sorgular paralel işçi kullanmaz (`max_parallel_workers_per_gather = 0`); kullanıcı konsolunda açabilir.
+- `giveWay` (**yol verme**): bir sorgu çalışırken başkalarının açık transaction sayısı (`pg_locks`, 0,4 saniyede bir) art arda iki kez başlangıçtakinin en az iki katına ve 6 fazlasına çıkarsa sorgu durdurulur: `503`, `SERVER_BUSY`. Zaten dolu bir sunucuda (en az 8 açık transaction) bağlantılar daha fazla yığılamaz; orada başkalarının transaction hızı art arda iki kez en az %15 düşerse sorgu durdurulur. Başlangıç değeri, datacc çalışmaya başlamadan önceki durumdur (en çok 30 saniye). Aynı SQL 30 saniye boyunca yeniden çalıştırılmaz. Dışa ve içe aktarma durdurulmaz, sunucu yoğunken her 64 KB'ta 0,5 saniye bekler.
 - `readOnly`: her bağlantıda `default_transaction_read_only = on`; sonuçlar düzenlenemez, yazan ifade `25006` hatası alır. Kazaya karşıdır, yetki sınırı değildir: kullanıcı konsolunda açıkça kapatabilir.
 - `live` (**canlı veritabanı modu**): verilmeyen alanların varsayılanı sıkılaşır (10 sn, 2 sn, 60 sn, 5 bağlantı, 1 sorgu, salt okunur). Arayüz üst çubukta `LIVE` gösterir; satır saymadan, tüm tabloyu okuyan ya da tabloyu kilitleyen ifadeden önce onay ister.
 
@@ -280,7 +282,7 @@ datacc, bağlandığı sunucuya yük olmamalıdır:
   - `queryId`: İstemci tarafından üretilen benzersiz kimlik; boşsa sunucu UUIDv4 üretir.
   - `limit`: Belirtilmezse veya `<= 0` ise varsayılan **`500`**; üst sınır **`10000`**.
   - **Satır limiti kuralı:** Kullanıcı SQL metnine string birleştirme ile `LIMIT` **eklenmez** (noktalı virgül, mevcut `LIMIT`, `CTE`, `EXPLAIN`, DDL/DML ifadelerini bozmamak için). Satır sınırı `pgx.Rows` okunurken uygulanır: en fazla `limit` satır toplanır, ardından `limit + 1`. satırın var olup olmadığı kontrol edilerek `truncated: true|false` belirlenir.
-  - **Sınırda durma:** Sınıra ulaşınca kalan satırlar okunmaz: 30 ms içinde bitmeyen ifadeye iptal isteği gönderilir. Bu yalnızca tek bir okuma ifadesi için ve transaction henüz bir şey yazmamışsa yapılır (`backend_xid IS NULL`); açık transaction bir `SAVEPOINT` ile korunur. Diğer durumlarda kalan satırlar okunup atılır.
+  - **Sınırda durma:** Sınıra ulaşınca kalan satırlar okunmaz: 5 ms içinde bitmeyen ifadeye iptal isteği gönderilir. Bu yalnızca tek bir okuma ifadesi için ve transaction henüz bir şey yazmamışsa yapılır (`backend_xid IS NULL`); açık transaction bir `SAVEPOINT` ile korunur. Diğer durumlarda kalan satırlar okunup atılır.
   - **Boyut sınırı:** Bir çalıştırmanın satırları bellekte en çok yaklaşık 32 MB tutar. Aşılınca satırlar kesilir: `truncated: true`, `sizeCapped: true` ve `notices` içinde bir açıklama.
   - **Sorgu yürütme modu:** Basit/esnek çoklu ifade ve tip güvenliği için `pgx.QueryExecModeSimpleProtocol` (veya metin formatında `RawValues()` güvenle alınabilen mod) tercih edilebilir; ancak `pgx.FieldDescription` üzerinden `DataTypeOID` ve `RawValues()` ile Bölüm 6'daki tip dönüşüm kurallarının %100 kayıpsız uygulanması zorunludur.
 - **Yanıt (`200 OK`):**

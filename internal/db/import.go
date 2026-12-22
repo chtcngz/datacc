@@ -43,6 +43,9 @@ func (m *Manager) ImportRows(ctx context.Context, req ImportRequest, rows io.Rea
 	}
 	defer transfers.release(false)
 	start := time.Now()
+	pace, stopPace := m.newPace(ctx, pool)
+	defer stopPace()
+	rows = pacedReader{rows, pace}
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
 		return ImportResponse{}, err

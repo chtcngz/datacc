@@ -184,6 +184,7 @@ func loadConfig() appConfig {
 				MaxConnections:      envInt("PG_MAX_CONNECTIONS"),
 				MaxQueries:          envInt("PG_MAX_QUERIES"),
 				ReadOnly:            envBool("PG_READ_ONLY"),
+				GiveWay:             envBool("PG_GIVE_WAY"),
 				Live:                envBool("PG_LIVE"),
 			},
 		},

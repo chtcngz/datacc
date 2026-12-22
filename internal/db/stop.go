@@ -14,7 +14,7 @@ import (
 
 // stopAfter is how long the server may take to send the rows beyond the limit before it is told to
 // stop: a result that is only a little longer is read to its end.
-const stopAfter = 30 * time.Millisecond
+const stopAfter = 5 * time.Millisecond
 
 const sqlStateCancelled = "57014"
 
