@@ -36,6 +36,8 @@ type ConsoleRef struct {
 	ConsoleID string `json:"consoleId,omitempty"`
 	// InTransaction says that the caller believes a transaction is open; see ErrTransactionLost.
 	InTransaction bool `json:"inTransaction,omitempty"`
+	// ManualTx opens a transaction before the request if none is open, for the user to end.
+	ManualTx bool `json:"manualTx,omitempty"`
 }
 
 // ConsoleError is an error of a request made in a console, with the transaction state it left.
@@ -133,6 +135,46 @@ func txStatusOf(conn *pgx.Conn) string {
 		return TxFailed
 	}
 	return TxIdle
+}
+
+// controlsTransaction tells whether the SQL starts by opening or ending a transaction itself.
+func controlsTransaction(sqlText string) bool {
+	first, _, _ := strings.Cut(skipComments(sqlText), ";")
+	fields := strings.Fields(strings.ToLower(first))
+	if len(fields) == 0 {
+		return true
+	}
+	switch fields[0] {
+	case "begin", "start", "commit", "end", "rollback", "abort":
+		return true
+	}
+	return false
+}
+
+// skipComments drops the blanks and comments that SQL starts with.
+func skipComments(s string) string {
+	for {
+		s = strings.TrimSpace(s)
+		switch {
+		case strings.HasPrefix(s, "--"):
+			_, s, _ = strings.Cut(s, "\n")
+		case strings.HasPrefix(s, "/*"):
+			depth, i := 1, 2
+			for i < len(s) && depth > 0 {
+				switch {
+				case strings.HasPrefix(s[i:], "/*"):
+					depth, i = depth+1, i+2
+				case strings.HasPrefix(s[i:], "*/"):
+					depth, i = depth-1, i+2
+				default:
+					i++
+				}
+			}
+			s = s[i:]
+		default:
+			return s
+		}
+	}
 }
 
 // lease is a connection in use by one request.
@@ -270,7 +312,12 @@ func (c *console) park(id string) {
 
 // begin starts the transaction of a data edit. Inside the user's own transaction it is a savepoint,
 // so that only the user commits it.
-func (l *lease) begin(ctx context.Context) (editTx, error) {
+func (l *lease) begin(ctx context.Context, manual bool) (editTx, error) {
+	if manual && l.console != nil && txStatusOf(l.conn) == TxIdle {
+		if _, err := l.conn.Exec(ctx, "BEGIN"); err != nil {
+			return nil, err
+		}
+	}
 	if txStatusOf(l.conn) == TxIdle {
 		return l.conn.Begin(ctx)
 	}

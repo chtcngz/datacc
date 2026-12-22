@@ -49,7 +49,7 @@ func (m *Manager) MutateData(ctx context.Context, req MutateRequest) (resp Mutat
 	}
 	defer l.release()
 	defer func() { err = l.fail(err) }()
-	tx, err := l.begin(ctx)
+	tx, err := l.begin(ctx, req.ManualTx)
 	if err != nil {
 		return MutateResponse{}, err
 	}

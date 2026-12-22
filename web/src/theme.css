@@ -2149,6 +2149,30 @@ textarea {
   font-size: 13px;
   line-height: 1.5;
 }
+.unsaved-body pre {
+  margin: 4px 0 0;
+  max-height: 160px;
+  overflow: auto;
+  padding: 8px 10px;
+  background: var(--bg-editor);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+.result-tabs .tab-item {
+  border: none;
+}
+.result-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 4px 6px;
+  overflow-x: auto;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-header);
+}
 .dg-tx-open {
   color: var(--warning);
 }
@@ -4408,4 +4432,54 @@ textarea {
 .context-submenu-wrap:hover .context-submenu,
 .context-submenu-wrap:focus-within .context-submenu {
   display: flex;
+}
+
+/* Editor: server error mark and the find / replace panel */
+.cm-sql-error {
+  text-decoration: underline wavy var(--danger);
+  text-decoration-skip-ink: none;
+  text-underline-offset: 3px;
+}
+.editor-host .cm-panels {
+  background: var(--bg-header);
+  color: var(--text-primary);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.editor-host .cm-panel.cm-search {
+  padding: 6px 28px 6px 8px;
+  font-family: inherit;
+  font-size: 12px;
+}
+.editor-host .cm-search .cm-textfield {
+  height: 24px;
+  padding: 0 8px;
+  background: var(--bg-editor);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-size: 12px;
+}
+.editor-host .cm-search .cm-button {
+  height: 24px;
+  padding: 0 8px;
+  background: var(--bg-panel);
+  background-image: none;
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-size: 12px;
+}
+.editor-host .cm-search [name='close'] {
+  color: var(--text-secondary);
+  font-size: 16px;
+  top: 6px;
+  right: 8px;
+}
+.editor-host .cm-searchMatch {
+  background: var(--warning-soft);
+  outline: 1px solid var(--warning);
+}
+.editor-host .cm-searchMatch-selected {
+  background: var(--accent-soft);
+  outline-color: var(--accent);
 }

@@ -1,3 +1,5 @@
+import type { ResultTab } from './resultTabs';
+
 export type ThemeMode = 'dark' | 'light';
 export type EngineMode = 'postgres' | 'redis';
 
@@ -8,6 +10,7 @@ export type TxStatus = 'idle' | 'active' | 'failed';
 export interface ConsoleRef {
   consoleId?: string;
   inTransaction?: boolean;
+  manualTx?: boolean;
 }
 
 export interface ApiErrorInfo {
@@ -171,16 +174,22 @@ export interface ResultTableMeta {
   columns: TableColumnMeta[];
 }
 
-export interface QueryResponse {
-  queryId: string;
+/** What one statement returned. */
+export interface ResultSet {
   columns: QueryColumn[];
   table: ResultTableMeta | null;
   rows: unknown[][];
   rowCount: number;
   truncated: boolean;
-  limit: number;
   commandTag: string;
   affectedRows: number | null;
+}
+
+/** The first statement's result, with those of the statements after it. */
+export interface QueryResponse extends ResultSet {
+  queryId: string;
+  moreResults?: ResultSet[];
+  limit: number;
   durationMs: number;
   notices: string[];
   txStatus?: TxStatus;
@@ -257,12 +266,19 @@ export interface ConsoleTab {
   activeQueryId: string | null;
   startedAt: number | null;
   elapsedMs: number;
+  /** The result shown: one of `results`. */
   result: QueryResponse | null;
+  results: ResultTab[];
+  activeResult: number;
   error: ApiErrorInfo | null;
+  /** The SQL that failed and where it stood in the editor, for marking the error there. */
+  failedRun: { sql: string; from: number } | null;
   limit: number;
   page?: number;
   pendingChanges: PendingChanges;
   txStatus: TxStatus;
+  /** Transactions are ended by the user, not after each run. */
+  manualTx: boolean;
   applying: boolean;
   mutateError: ApiErrorInfo | null;
   applyNotice: string | null;

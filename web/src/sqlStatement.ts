@@ -5,120 +5,100 @@ export interface StatementSpan {
 }
 
 /**
- * Splits PostgreSQL SQL text into semicolon-delimited statements while ignoring
- * semicolons inside single-quoted strings, double-quoted identifiers, line comments (--),
- * nested block comments (/* ... *\/), and dollar-quoted strings ($$...$$ / $tag$...$tag$).
+ * Blanks out what is not SQL code, keeping every offset: comments (line, and block, which
+ * PostgreSQL nests), string literals ('…', E'…', $tag$…$tag$) and quoted identifiers.
  */
-export function splitStatements(text: string): StatementSpan[] {
-  const spans: StatementSpan[] = [];
+export function maskSql(text: string): string {
   const len = text.length;
-  let stmtStart = 0;
+  let out = '';
   let i = 0;
-
-  const pushSpan = (end: number) => {
-    const raw = text.slice(stmtStart, end);
-    if (raw.trim().length > 0) {
-      const leadTrim = raw.length - raw.trimStart().length;
-      const trailTrim = raw.length - raw.trimEnd().length;
-      spans.push({
-        sql: raw.trim(),
-        from: stmtStart + leadTrim,
-        to: end - trailTrim,
-      });
-    }
+  const blankTo = (end: number) => {
+    const stop = Math.min(end, len);
+    out += text.slice(i, stop).replace(/[^\n]/g, ' ');
+    i = stop;
   };
 
   while (i < len) {
     const ch = text[i];
-    const next = i + 1 < len ? text[i + 1] : '';
+    const next = text[i + 1];
 
-    // Line comment: -- ...\n
     if (ch === '-' && next === '-') {
-      i += 2;
-      while (i < len && text[i] !== '\n') i++;
+      const eol = text.indexOf('\n', i);
+      blankTo(eol === -1 ? len : eol);
       continue;
     }
 
-    // Block comment (PostgreSQL supports nesting): /* ... */
     if (ch === '/' && next === '*') {
       let depth = 1;
-      i += 2;
-      while (i < len && depth > 0) {
-        if (text[i] === '/' && text[i + 1] === '*') {
+      let j = i + 2;
+      while (j < len && depth > 0) {
+        if (text[j] === '/' && text[j + 1] === '*') {
           depth++;
-          i += 2;
-        } else if (text[i] === '*' && text[i + 1] === '/') {
+          j += 2;
+        } else if (text[j] === '*' && text[j + 1] === '/') {
           depth--;
-          i += 2;
+          j += 2;
         } else {
-          i++;
+          j++;
         }
       }
+      blankTo(j);
       continue;
     }
 
-    // Single-quoted string literal: '...' ('' escape)
-    if (ch === "'") {
-      i++;
-      while (i < len) {
-        if (text[i] === "'") {
-          if (text[i + 1] === "'") {
-            i += 2;
-            continue;
-          }
-          i++;
-          break;
-        }
-        i++;
+    if (ch === "'" || ch === '"') {
+      const backslashes = ch === "'" && /(^|[^A-Za-z0-9_$])[eE]$/.test(text.slice(Math.max(0, i - 2), i));
+      let j = i + 1;
+      while (j < len) {
+        if (backslashes && text[j] === '\\') j += 2;
+        else if (text[j] !== ch) j++;
+        else if (text[j + 1] === ch) j += 2;
+        else break;
       }
+      blankTo(j + 1);
       continue;
     }
 
-    // Double-quoted identifier: "..." ("" escape)
-    if (ch === '"') {
-      i++;
-      while (i < len) {
-        if (text[i] === '"') {
-          if (text[i + 1] === '"') {
-            i += 2;
-            continue;
-          }
-          i++;
-          break;
-        }
-        i++;
-      }
-      continue;
-    }
-
-    // Dollar-quoted string: $tag$...$tag$
-    if (ch === '$') {
-      const m = /^\$[A-Za-z_][A-Za-z0-9_]*\$|^\$\$/.exec(text.slice(i));
-      if (m) {
-        const tag = m[0];
-        i += tag.length;
-        const closeIdx = text.indexOf(tag, i);
-        if (closeIdx === -1) {
-          i = len;
-        } else {
-          i = closeIdx + tag.length;
-        }
+    if (ch === '$' && !/[A-Za-z0-9_$]/.test(text[i - 1] ?? '')) {
+      const tag = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(text.slice(i, i + 80))?.[0];
+      if (tag) {
+        const close = text.indexOf(tag, i + tag.length);
+        blankTo(close === -1 ? len : close + tag.length);
         continue;
       }
     }
 
-    if (ch === ';') {
-      pushSpan(i);
-      i++;
-      stmtStart = i;
-      continue;
-    }
-
+    out += ch;
     i++;
   }
+  return out;
+}
 
-  pushSpan(len);
+/**
+ * Splits SQL into its semicolon-delimited statements. The comments before a statement belong to
+ * it; comments with no statement after them are dropped.
+ */
+export function splitStatements(text: string): StatementSpan[] {
+  const code = maskSql(text);
+  const spans: StatementSpan[] = [];
+  let start = 0;
+  while (start < text.length) {
+    const semicolon = code.indexOf(';', start);
+    const end = semicolon === -1 ? text.length : semicolon;
+    const raw = text.slice(start, end);
+    // A lone string literal or quoted name is masked too, so look for anything but comments.
+    if (raw.trim() && !isOnlyComments(raw, code.slice(start, end))) {
+      const from = start + raw.length - raw.trimStart().length;
+      const sql = raw.trim();
+      spans.push({ sql, from, to: from + sql.length });
+    }
+    start = end + 1;
+  }
   return spans;
+}
+
+function isOnlyComments(raw: string, code: string): boolean {
+  return !code.trim() && /^\s*(--|\/\*)/.test(raw);
 }
 
 /**
@@ -147,17 +127,73 @@ export function findActiveStatementSpan(docText: string, pos: number): Statement
 }
 
 /**
- * Returns the SQL to execute for Ctrl+Enter / Cmd+Enter:
- * - If selection is non-empty, returns the selected text.
- * - Otherwise, returns the single statement containing (or immediately preceding) the cursor.
+ * Returns the SQL to execute for Ctrl+Enter / Cmd+Enter, and where it stands in the document:
+ * - If selection is non-empty, the selected text.
+ * - Otherwise, the single statement containing (or immediately preceding) the cursor.
  */
 export function extractActiveStatement(
   docText: string,
   selFrom: number,
   selTo: number,
-): string {
-  if (selTo > selFrom) {
-    return docText.slice(selFrom, selTo).trim();
+): StatementSpan | null {
+  if (selTo <= selFrom) return findActiveStatementSpan(docText, selFrom);
+  const raw = docText.slice(selFrom, selTo);
+  const sql = raw.trim();
+  if (!sql) return null;
+  const from = selFrom + raw.length - raw.trimStart().length;
+  return { sql, from, to: from + sql.length };
+}
+
+/** The code outside parentheses, in lower case: a statement's own clauses, not its subqueries'. */
+function topLevelCode(statement: string): string {
+  let depth = 0;
+  let out = '';
+  for (const ch of maskSql(statement).toLowerCase()) {
+    if (ch === '(') depth++;
+    out += depth === 0 ? ch : ' ';
+    if (ch === ')') depth = Math.max(0, depth - 1);
   }
-  return findActiveStatementSpan(docText, selFrom)?.sql ?? '';
+  return out;
+}
+
+/** The UPDATE and DELETE statements with no WHERE of their own, which change every row. */
+export function unboundedStatements(text: string): { verb: 'UPDATE' | 'DELETE'; sql: string }[] {
+  const found: { verb: 'UPDATE' | 'DELETE'; sql: string }[] = [];
+  for (const { sql } of splitStatements(text)) {
+    const code = topLevelCode(sql).trim();
+    const verb = /^(?:with\b.*?\b)?(update|delete)\b/s.exec(code)?.[1];
+    if (!verb || (code.startsWith('with') && /\b(select|insert|merge)\b/.test(code))) continue;
+    if (!/\bwhere\b/.test(code)) found.push({ verb: verb === 'update' ? 'UPDATE' : 'DELETE', sql });
+  }
+  return found;
+}
+
+/** Whether running the SQL again only reads (as far as its text tells). */
+export function isReadOnlySql(text: string): boolean {
+  const statements = splitStatements(text);
+  return (
+    statements.length > 0 &&
+    statements.every(({ sql }) => {
+      const code = maskSql(sql).toLowerCase().trim();
+      return (
+        /^\(*\s*(select|table|values|show|with)\b/.test(code) &&
+        !/\b(insert|update|delete|merge)\s+(into|only|from|\S+\s+(as\s+\S+\s+)?set)\b|\binto\b/.test(
+          code.replace(/\bfor\s+(no\s+key\s+)?update\b/g, ''),
+        )
+      );
+    })
+  );
+}
+
+/** Where in `sql` the server's error position (1-based, counted in characters) points. */
+export function errorRange(sql: string, position: number): { from: number; to: number } | null {
+  if (!sql || position < 1) return null;
+  let from = Array.from(sql).slice(0, position - 1).join('').length;
+  if (from >= sql.length) {
+    // An unexpected end: mark the last word.
+    const last = /\S+\s*$/.exec(sql);
+    from = last ? last.index : 0;
+  }
+  const token = /^(?:"(?:[^"]|"")*"|'(?:[^']|'')*'|[\p{L}\p{N}_$]+)/u.exec(sql.slice(from))?.[0];
+  return { from, to: from + (token?.length ?? 1) };
 }

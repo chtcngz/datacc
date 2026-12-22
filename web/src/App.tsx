@@ -13,8 +13,10 @@ import {
   fetchSchema,
   fetchSession,
   fetchTableDDL,
+  fetchWorkspace,
   generateQueryId,
   mutateData,
+  putWorkspace,
   quoteIdent,
   setAuthToken,
 } from './api';
@@ -44,6 +46,9 @@ import {
   valuesEqual,
 } from './sqlPreview';
 import { setCellsNull, setRowsDeleted, type NullEdits } from './pendingEdits';
+import { firstShown, resultTabsOf, withAppliedChanges } from './resultTabs';
+import { lastConsoleNumber, readWorkspace, saveWorkspace, type SavedTab } from './savedWorkspace';
+import { isReadOnlySql, unboundedStatements } from './sqlStatement';
 import { describeLoss, lossOf } from './tabLoss';
 import type {
   ApiErrorInfo,
@@ -108,10 +113,27 @@ function buildTableSelectSQL(
   return `${parts.join(' ')};`;
 }
 
+/** The statement whose result is in view. */
+function shownSql(tab: ConsoleTab): string {
+  return tab.results[tab.activeResult]?.sql ?? tab.executedSql;
+}
+
+function restoreTab(saved: SavedTab): ConsoleTab {
+  const tab = createTab(saved.title, saved.database, saved.sql, saved.source ?? null, saved.kind);
+  return {
+    ...tab,
+    limit: saved.limit,
+    activeSchema: saved.activeSchema ?? tab.activeSchema,
+    whereClause: saved.whereClause ?? '',
+    orderByClause: saved.orderByClause ?? '',
+    manualTx: saved.manualTx ?? false,
+  };
+}
+
 /** A console's requests run on its own connection; a table's on a pooled one. */
 function consoleRefOf(tab: ConsoleTab | undefined): ConsoleRef {
   if (tab?.kind !== 'console') return {};
-  return { consoleId: tab.id, inTransaction: tab.txStatus !== 'idle' };
+  return { consoleId: tab.id, inTransaction: tab.txStatus !== 'idle', manualTx: tab.manualTx };
 }
 
 function createTab(
@@ -145,11 +167,15 @@ function createTab(
     startedAt: null,
     elapsedMs: 0,
     result: null,
+    results: [],
+    activeResult: 0,
     error: null,
+    failedRun: null,
     limit: 500,
     page: 0,
     pendingChanges: emptyPendingChanges(),
     txStatus: 'idle',
+    manualTx: false,
     applying: false,
     mutateError: null,
     applyNotice: null,
@@ -206,6 +232,23 @@ export default function App() {
   sessionDbRef.current = session?.database ?? '';
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
+
+  /** Set once the tabs of before the page load are back; until then nothing is saved over them. */
+  const workspaceReadRef = useRef(false);
+  const savedJSONRef = useRef('');
+  const flushWorkspaceRef = useRef(() => {});
+  flushWorkspaceRef.current = () => {
+    if (!workspaceReadRef.current) return;
+    const workspace = saveWorkspace(tabs, activeTabId);
+    const json = JSON.stringify(workspace);
+    if (json === savedJSONRef.current) return;
+    savedJSONRef.current = json;
+    putWorkspace(workspace);
+  };
+  useEffect(() => {
+    const id = window.setTimeout(() => flushWorkspaceRef.current(), 600);
+    return () => window.clearTimeout(id);
+  }, [tabs, activeTabId]);
 
   const applyDefaultTheme = useCallback((mode: ThemeMode) => {
     if (!hasURLThemeRef.current) {
@@ -334,6 +377,16 @@ export default function App() {
         setRedisSession(rSess);
       }
       const pgReady = Boolean(pgSess && (pgSess.autoConnected || pgSess.connected));
+      if (!workspaceReadRef.current) {
+        const saved = readWorkspace(await fetchWorkspace().catch(() => null));
+        workspaceReadRef.current = true;
+        if (saved) {
+          const restored = saved.tabs.map(restoreTab);
+          consoleSeqRef.current = Math.max(consoleSeqRef.current, lastConsoleNumber(restored));
+          setTabs(restored);
+          setActiveTabId(restored[saved.active].id);
+        }
+      }
       const redisReady = Boolean(rSess && (rSess.autoConnected || rSess.connected));
       if (pgReady) {
         setActiveEngine('postgres');
@@ -493,6 +546,12 @@ export default function App() {
         database?: string;
         /** Likewise, its console. */
         consoleRef?: ConsoleRef;
+        /** Where the SQL stands in the editor, if it came from there. */
+        docFrom?: number;
+        /** The one result this run reads again; the others stay. */
+        replaceResult?: number;
+        /** For COMMIT and ROLLBACK: the results and staged edits stay. */
+        keepResults?: boolean;
       },
     ): Promise<boolean> => {
       const trimmed = sqlText.trim();
@@ -522,8 +581,9 @@ export default function App() {
             page: effectivePage,
             error: null,
             mutateError: null,
+            failedRun: null,
             applyNotice: options?.keepNotice ?? null,
-            pendingChanges: emptyPendingChanges(),
+            pendingChanges: options?.keepResults ? tab.pendingChanges : emptyPendingChanges(),
           };
         }),
       );
@@ -539,15 +599,33 @@ export default function App() {
         setTabs((prev) =>
           prev.map((tab) => {
             if (tab.id !== tabId || tab.activeQueryId !== queryId) return tab;
-            return {
+            const done = {
               ...tab,
               running: false,
               cancelling: false,
               activeQueryId: null,
               startedAt: null,
               elapsedMs: res.durationMs,
-              result: res,
-              txStatus: res.txStatus ?? 'idle',
+              txStatus: res.txStatus ?? ('idle' as const),
+            };
+            if (options?.keepResults) {
+              return {
+                ...done,
+                applyNotice: res.commandTag === 'COMMIT' ? 'Transaction committed' : 'Transaction rolled back',
+              };
+            }
+            let results = resultTabsOf(trimmed, res);
+            let activeResult = firstShown(results);
+            const replaced = options?.replaceResult;
+            if (replaced !== undefined && results.length === 1 && tab.results[replaced]) {
+              results = tab.results.map((r, i) => (i === replaced ? { ...r, result: results[0].result } : r));
+              activeResult = replaced;
+            }
+            return {
+              ...done,
+              results,
+              activeResult,
+              result: results[activeResult].result,
               executedSql: trimmed,
               sourceTablePreview: keepSourcePreview,
               error: null,
@@ -593,6 +671,7 @@ export default function App() {
               elapsedMs: dur,
               error: info,
               txStatus: info.txStatus ?? tab.txStatus,
+              failedRun: options?.docFrom === undefined ? null : { sql: trimmed, from: options.docFrom },
             };
           }),
         );
@@ -618,7 +697,8 @@ export default function App() {
     (tabId: string, sqlText: string) => {
       const cleaned = sqlText.trim().replace(/;+\s*$/, '');
       if (!cleaned) return;
-      void handleRunSQL(tabId, `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${cleaned}`, {
+      // ANALYZE runs the statement, so one that writes is only planned.
+      void handleRunSQL(tabId, `EXPLAIN (${isReadOnlySql(cleaned) ? 'ANALYZE, BUFFERS, ' : ''}FORMAT JSON) ${cleaned}`, {
         limitOverride: 50,
         sourcePreview: null,
       });
@@ -853,6 +933,9 @@ export default function App() {
               database,
               activeSchema: 'public',
               result: null,
+              results: [],
+              activeResult: 0,
+              failedRun: null,
               executedSql: '',
               error: null,
               mutateError: null,
@@ -1140,13 +1223,28 @@ export default function App() {
               : t,
           ),
         );
-        const refreshSQL = tab.executedSql || tab.sql;
-        if (refreshSQL.trim()) {
+        const refreshSQL = shownSql(tab);
+        if (isReadOnlySql(refreshSQL)) {
           void handleRunSQL(tabId, refreshSQL, {
             limitOverride: tab.limit,
             keepNotice: notice,
             sourcePreview: tab.sourceTablePreview,
+            replaceResult: tab.activeResult,
           });
+        } else {
+          // Running an INSERT … RETURNING again would insert again.
+          const result = withAppliedChanges(tab.result, tab.pendingChanges);
+          setTabs((prev) =>
+            prev.map((t) =>
+              t.id === tabId
+                ? {
+                    ...t,
+                    result,
+                    results: t.results.map((r, i) => (i === t.activeResult ? { ...r, result } : r)),
+                  }
+                : t,
+            ),
+          );
         }
         return true;
       } catch (err) {
@@ -1195,7 +1293,7 @@ export default function App() {
       const save = async () => {
         setUnsavedPrompt(null);
         if (loss.pending > 0 && !(await handleApplyChanges(tabId))) return;
-        if (loss.tx && !(await handleRunSQL(tabId, 'COMMIT'))) return;
+        if (loss.tx && !(await handleRunSQL(tabId, 'COMMIT', { keepResults: true }))) return;
         proceed();
       };
       setUnsavedPrompt({
@@ -1213,6 +1311,70 @@ export default function App() {
     },
     [handleApplyChanges, handleRunSQL],
   );
+
+  /** Runs the user's SQL, after asking about what it would lose or change unasked. */
+  const handleRunUserSQL = useCallback(
+    (tabId: string, sql: string, options: { docFrom?: number; replaceResult?: number } = {}) => {
+      guardTab(tabId, 'reload', () => {
+        const run = () => void handleRunSQL(tabId, sql, options);
+        const unbounded = unboundedStatements(sql);
+        if (unbounded.length === 0) {
+          run();
+          return;
+        }
+        const verbs = [...new Set(unbounded.map((s) => s.verb))].join(' and ');
+        setUnsavedPrompt({
+          title: `${verbs} without WHERE`,
+          lines: ['This changes every row of the table:'],
+          sql: unbounded.map((s) => s.sql).join(';\n'),
+          discardLabel: 'Execute anyway',
+          onDiscard: () => {
+            setUnsavedPrompt(null);
+            run();
+          },
+        });
+      });
+    },
+    [guardTab, handleRunSQL],
+  );
+
+  const handleReloadResult = useCallback(
+    (tabId: string) => {
+      const tab = tabsRef.current.find((t) => t.id === tabId);
+      if (!tab || !shownSql(tab).trim()) return;
+      handleRunUserSQL(tabId, shownSql(tab), { replaceResult: tab.activeResult });
+    },
+    [handleRunUserSQL],
+  );
+
+  const handleSelectResult = useCallback(
+    (tabId: string, index: number) => {
+      const tab = tabsRef.current.find((t) => t.id === tabId);
+      if (!tab || (index === tab.activeResult && !tab.error)) return;
+      guardTab(tabId, 'reload', () =>
+        setTabs((prev) =>
+          prev.map((t) =>
+            t.id === tabId && t.results[index]
+              ? {
+                  ...t,
+                  activeResult: index,
+                  result: t.results[index].result,
+                  error: null,
+                  mutateError: null,
+                  applyNotice: null,
+                  pendingChanges: emptyPendingChanges(),
+                }
+              : t,
+          ),
+        ),
+      );
+    },
+    [guardTab],
+  );
+
+  const handleSetManualTx = useCallback((tabId: string, manualTx: boolean) => {
+    setTabs((prev) => prev.map((t) => (t.id === tabId ? { ...t, manualTx } : t)));
+  }, []);
 
   /** Asks before the server connection, and with it every console's transaction, ends. */
   const confirmDisconnect = useCallback((): Promise<boolean> => {
@@ -1240,6 +1402,7 @@ export default function App() {
       if (tabsRef.current.some((t) => lossOf(t, 'close'))) e.preventDefault();
     };
     const onPageHide = () => {
+      flushWorkspaceRef.current();
       for (const t of tabsRef.current) if (t.kind === 'console' && t.executedSql) closeConsole(t.id);
     };
     window.addEventListener('beforeunload', onBeforeUnload);
@@ -1276,7 +1439,7 @@ export default function App() {
     if (!tab) return;
     const exportSQL = tab.sourceTablePreview
       ? `SELECT * FROM ${quoteIdent(tab.sourceTablePreview.schema)}.${quoteIdent(tab.sourceTablePreview.table)}`
-      : tab.executedSql;
+      : shownSql(tab);
     if (!exportSQL.trim()) return;
 
     const filename = tab.sourceTablePreview?.table || tab.result?.table?.name || 'query_export';
@@ -1450,6 +1613,16 @@ export default function App() {
     },
     [confirmDisconnect, enterConnection, includeSystem, loadSchema, session],
   );
+
+  // A table tab brought back by a page reload reads its rows when it is first looked at.
+  const tabToLoad = tabs.find(
+    (t) =>
+      t.id === activeTabId && t.kind === 'table' && t.viewMode !== 'ddl' && !t.result && !t.running && !t.error,
+  )?.id;
+  const canLoadTab = stage === 'ide' && Boolean(session?.connected);
+  useEffect(() => {
+    if (tabToLoad && canLoadTab) handleRefreshTable(tabToLoad);
+  }, [tabToLoad, canLoadTab, handleRefreshTable]);
 
   // The tab in view decides the database shown in the bars, the console and its completion.
   const tabInView = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
@@ -1695,8 +1868,12 @@ export default function App() {
                     guardTab(tabId, 'close', () => handleUpdateDatabase(tabId, database))
                   }
                   onUpdateActiveSchema={handleUpdateActiveSchema}
-                  onRunSQL={(tabId, sql) =>
-                    guardTab(tabId, 'reload', () => void handleRunSQL(tabId, sql))
+                  onRunSQL={(tabId, sql, docFrom) => handleRunUserSQL(tabId, sql, { docFrom })}
+                  onReloadResult={handleReloadResult}
+                  onSelectResult={handleSelectResult}
+                  onSetManualTx={handleSetManualTx}
+                  onEndTransaction={(tabId, how) =>
+                    void handleRunSQL(tabId, how, { keepResults: true })
                   }
                   onCancelTab={(tabId) => void handleCancelTab(tabId)}
                   onCursorChange={setCursorPos}
