@@ -72,6 +72,22 @@ export function KeyIcon({ size = 12, ...props }: IconProps) {
   );
 }
 
+export function FunctionIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M10.5 3.5c-1.4 0-2 .8-2.2 2L7.2 12c-.2 1-.7 1.5-1.7 1.5M5.2 7.5h4.8" />
+    </svg>
+  );
+}
+
+export function TriggerIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M9 2 4 9h4l-1 5 5-7H8l1-5Z" />
+    </svg>
+  );
+}
+
 export function PinIcon({ size = 12, ...props }: IconProps) {
   return (
     <svg {...baseProps(size, props)}>

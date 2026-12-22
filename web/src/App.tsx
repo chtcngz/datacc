@@ -28,6 +28,7 @@ import {
   ConsoleIcon,
   DataccLogoIcon,
   DatabaseIcon,
+  FunctionIcon,
   MoonIcon,
   PlusIcon,
   PostgresLogoIcon,
@@ -38,11 +39,13 @@ import {
   TypeTextIcon,
   ViewIcon,
 } from './components/Icons';
+import { ParametersModal } from './components/ParametersModal';
 import { QuickDoc } from './components/QuickDoc';
 import { RedisWorkspace } from './components/RedisWorkspace';
 import { SchemaExplorer } from './components/SchemaExplorer';
 import { SearchEverywhere, type SearchItem } from './components/SearchEverywhere';
 import type { CursorPosition } from './components/SqlEditor';
+import { StructureDialog, type StructureChange } from './components/StructureDialog';
 import { TokenScreen } from './components/TokenScreen';
 import { UnsavedChangesModal, type UnsavedChangesPrompt } from './components/UnsavedChangesModal';
 import {
@@ -54,9 +57,11 @@ import {
 } from './sqlPreview';
 import type { RelatedRows } from './cellCondition';
 import { setCellsTo, setRowsDeleted, type CellEdits } from './pendingEdits';
+import { fillParams, findParams, type ParamValue, type QueryParam } from './queryParams';
 import { DoubleShift } from './searchRank';
 import type { SqlObject } from './sqlObjects';
 import { pinTab, tabAfterClosing } from './tabList';
+import { ident, qualified } from './tableSql';
 import { afterRun, resultTabsOf, withAppliedChanges } from './resultTabs';
 import { lastConsoleNumber, readWorkspace, saveWorkspace, type SavedTab } from './savedWorkspace';
 import { isReadOnlySql, unboundedStatements } from './sqlStatement';
@@ -72,6 +77,7 @@ import type {
   QueryHistoryEntry,
   RedisConnectPayload,
   RedisSessionResponse,
+  RoutineInfo,
   SchemaResponse,
   SessionResponse,
   ThemeMode,
@@ -329,6 +335,8 @@ export default function App() {
     },
     [loadSchema, loadDatabase],
   );
+  const reloadSchemasRef = useRef(() => {});
+  reloadSchemasRef.current = () => reloadSchemas(includeSystem);
 
   /**
    * After a connect. A tab stays in its database on the same server (one with a table's rows is
@@ -658,6 +666,9 @@ export default function App() {
           ...prev.slice(0, 99),
         ]);
         setSession((prev) => (prev ? { ...prev, connected: true } : prev));
+        // The tree follows what the SQL made, changed or dropped.
+        const tags = [res, ...(res.moreResults ?? [])].map((r) => r.commandTag);
+        if (tags.some((tag) => /^(CREATE|ALTER|DROP)\b/.test(tag))) reloadSchemasRef.current();
         return true;
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
@@ -706,6 +717,30 @@ export default function App() {
     },
     [],
   );
+
+  const [paramPrompt, setParamPrompt] = useState<{
+    params: QueryParam[];
+    run: (values: Record<string, ParamValue>) => void;
+  } | null>(null);
+  const paramValuesRef = useRef<Record<string, ParamValue>>({});
+  const closeParamPrompt = useCallback(() => setParamPrompt(null), []);
+
+  /** Runs `proceed` with the SQL's parameters filled in, asking for their values if it has any. */
+  const withParams = useCallback((sql: string, proceed: (filled: string) => void) => {
+    const params = findParams(sql);
+    if (params.length === 0) {
+      proceed(sql);
+      return;
+    }
+    setParamPrompt({
+      params,
+      run: (values) => {
+        paramValuesRef.current = { ...paramValuesRef.current, ...values };
+        setParamPrompt(null);
+        proceed(fillParams(sql, values));
+      },
+    });
+  }, []);
 
   const handleExplainSQL = useCallback(
     (tabId: string, sqlText: string) => {
@@ -1361,10 +1396,10 @@ export default function App() {
     );
   }, []);
 
-  /** Runs the user's SQL, after asking about what it would lose or change unasked. */
+  /** Runs the user's SQL, after asking about its parameters and what it would lose or change unasked. */
   const handleRunUserSQL = useCallback(
-    (tabId: string, sql: string, options: { docFrom?: number; replaceResult?: number } = {}) => {
-      guardTab(tabId, 'reload', () => {
+    (tabId: string, written: string, options: { docFrom?: number; replaceResult?: number } = {}) => {
+      guardTab(tabId, 'reload', () => withParams(written, (sql) => {
         const run = () => void handleRunSQL(tabId, sql, options);
         const unbounded = unboundedStatements(sql);
         if (unbounded.length === 0) {
@@ -1382,9 +1417,9 @@ export default function App() {
             run();
           },
         });
-      });
+      }));
     },
-    [guardTab, handleRunSQL],
+    [guardTab, handleRunSQL, withParams],
   );
 
   const handleReloadResult = useCallback(
@@ -1663,6 +1698,67 @@ export default function App() {
     [confirmDisconnect, enterConnection, includeSystem, loadSchema, session],
   );
 
+  const [structure, setStructure] = useState<{ change: StructureChange; database: string } | null>(null);
+  const closeStructure = useCallback(() => setStructure(null), []);
+
+  const handleRunStructure = async (sql: string, newName?: string) => {
+    if (!structure) return;
+    const { change, database } = structure;
+    await executeQuery(sql, generateQueryId(), 1, database);
+    reloadSchemas(includeSystem);
+
+    const relation =
+      change.kind === 'table'
+        ? change.table && { schema: change.schema, name: change.table.name }
+        : change.ref.table
+          ? { schema: change.ref.schema, name: change.ref.table }
+          : ['table', 'view', 'materialized view', 'foreign table'].includes(change.ref.kind)
+            ? change.ref
+            : null;
+    if (!relation) {
+      if (change.kind === 'table' && newName) handleOpenTable(change.schema, newName, database);
+      return;
+    }
+    // The relation's open tabs follow: they close with it, or show it as it is now.
+    const open = tabsRef.current.filter(
+      (t) =>
+        t.kind === 'table' &&
+        (t.database || sessionDbRef.current) === database &&
+        t.sourceTablePreview?.schema === relation.schema &&
+        t.sourceTablePreview.table === relation.name,
+    );
+    if (change.kind === 'drop' && !change.ref.table) {
+      closeTabsNow(open.map((t) => t.id));
+      return;
+    }
+    const table = change.kind === 'rename' && change.ref.table ? relation.name : newName ?? relation.name;
+    const ids = new Set(open.map((t) => t.id));
+    setTabs((prev) =>
+      prev.map((t) => {
+        if (!ids.has(t.id)) return t;
+        const moved = {
+          ...t,
+          title: t.title === relation.name ? table : t.title,
+          sourceTablePreview: { schema: relation.schema, table },
+          ddlData: null,
+        };
+        if (countPendingChanges(t.pendingChanges).total > 0) return moved;
+        // Read again when the tab is looked at; its columns may be others now.
+        return { ...moved, result: null, results: [], error: null };
+      }),
+    );
+    for (const t of open) if (t.viewMode === 'ddl') void loadDDLIntoTab(t.id, relation.schema, table, database);
+  };
+
+  const handleOpenRoutine = async (routine: RoutineInfo, database: string) => {
+    try {
+      const res = await executeQuery(`select pg_get_functiondef(${routine.oid})`, generateQueryId(), 1, database);
+      handleOpenCustomSQL(routine.name, `${String(res.rows[0][0]).trimEnd()};`, false, database);
+    } catch (err) {
+      setSchemaError(err instanceof Error ? err.message : 'The source could not be read.');
+    }
+  };
+
   const [showHistory, setShowHistory] = useState(false);
   const [quickDoc, setQuickDoc] = useState<{ object: SqlObject; database: string } | null>(null);
   const closeQuickDoc = useCallback(() => setQuickDoc(null), []);
@@ -1714,6 +1810,16 @@ export default function App() {
     const loaded = [schema, ...Object.values(otherSchemas).map((o) => o.schema)];
     for (const meta of loaded) {
       for (const sc of meta?.schemas ?? []) {
+        for (const r of sc.routines ?? []) {
+          if (r.kind === 'aggregate') continue;
+          items.push({
+            id: `routine:${meta!.database}.${r.oid}`,
+            label: r.name,
+            detail: `${r.kind} in ${meta!.database}.${sc.name}`,
+            icon: <FunctionIcon size={13} />,
+            run: () => void handleOpenRoutine(r, meta!.database),
+          });
+        }
         for (const tbl of sc.tables) {
           const place = `${meta!.database}.${sc.name}`;
           const run = () => handleOpenTable(sc.name, tbl.name, meta!.database);
@@ -1849,6 +1955,8 @@ export default function App() {
       onOpenCustomSQL={handleOpenCustomSQL}
       onViewDDL={handleViewDDL}
       onQuickDoc={(object, database) => setQuickDoc({ object, database })}
+      onChangeStructure={(change, database) => setStructure({ change, database })}
+      onOpenRoutine={(routine, database) => void handleOpenRoutine(routine, database)}
       onNewConsole={handleAddTab}
       onOpenProperties={handleOpenProperties}
       onAddDataSource={handleAddDataSource}
@@ -2101,7 +2209,9 @@ export default function App() {
                   onFullExport={(tabId, format) => void handleFullExport(tabId, format)}
                   onOpenCustomSQL={handleOpenCustomSQL}
                   onExplainSQL={(tabId, sql) =>
-                    guardTab(tabId, 'reload', () => handleExplainSQL(tabId, sql))
+                    guardTab(tabId, 'reload', () =>
+                      withParams(sql, (filled) => handleExplainSQL(tabId, filled)),
+                    )
                   }
                   onChangePage={(tabId, page) =>
                     guardTab(tabId, 'reload', () => handleChangePage(tabId, page))
@@ -2223,6 +2333,26 @@ export default function App() {
           placeholder={palette.recent ? 'Recent tabs and tables' : 'Search tabs, tables, columns and actions'}
           items={palette.items}
           onClose={() => setPalette(null)}
+        />
+      )}
+
+      {structure && (
+        <StructureDialog
+          change={structure.change}
+          typeNames={(structure.database === schema?.database ? schema : otherSchemas[structure.database]?.schema)?.schemas
+            .filter((s) => !s.isSystem)
+            .flatMap((s) => (s.types ?? []).map((ty) => (s.name === 'public' ? ident(ty.name) : qualified(s.name, ty.name)))) ?? []}
+          onRun={handleRunStructure}
+          onClose={closeStructure}
+        />
+      )}
+
+      {paramPrompt && (
+        <ParametersModal
+          params={paramPrompt.params}
+          initial={paramValuesRef.current}
+          onRun={paramPrompt.run}
+          onClose={closeParamPrompt}
         />
       )}
 
