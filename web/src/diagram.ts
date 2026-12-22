@@ -274,3 +274,48 @@ function columnY(t: DiagramTable, column: string | undefined): number {
   const i = t.columns.findIndex((c) => c.name === column);
   return i < 0 ? HEAD_HEIGHT / 2 : HEAD_HEIGHT + i * ROW_HEIGHT + ROW_HEIGHT / 2;
 }
+
+export interface Area {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** A key's line may leave the area between its two tables by this much. */
+const LINE_MARGIN = 40;
+
+const touches = (a: Area, b: Area): boolean => a.left <= b.right && b.left <= a.right && a.top <= b.bottom && b.top <= a.bottom;
+
+const areaOf = (t: DiagramTable): Area => ({ left: t.x, top: t.y, right: t.x + t.width, bottom: t.y + t.height });
+
+/** The tables and keys that show in a part of the diagram: thousands at once would freeze the page. */
+export function inArea(
+  tables: ReadonlyMap<string, DiagramTable>,
+  links: DiagramLink[],
+  area: Area,
+): { tables: DiagramTable[]; links: DiagramLink[] } {
+  return {
+    tables: [...tables.values()].filter((t) => touches(areaOf(t), area)),
+    links: links.filter((l) => {
+      const from = tables.get(l.from);
+      const to = tables.get(l.to);
+      if (!from || !to) return false;
+      const a = areaOf(from);
+      const b = areaOf(to);
+      return touches(
+        {
+          left: Math.min(a.left, b.left) - LINE_MARGIN,
+          top: Math.min(a.top, b.top) - LINE_MARGIN,
+          right: Math.max(a.right, b.right) + LINE_MARGIN,
+          bottom: Math.max(a.bottom, b.bottom) + LINE_MARGIN,
+        },
+        area,
+      );
+    }),
+  };
+}
+
+/** Whether column names are worth drawing: not when they are too small to read and too many to draw. */
+export const showsColumns = (tables: DiagramTable[], zoom: number): boolean =>
+  zoom >= 0.5 || tables.reduce((sum, t) => sum + t.columns.length, 0) <= 2500;

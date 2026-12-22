@@ -81,18 +81,22 @@ func groupSuspicions() {
 	wg.Wait()
 	record(g, "4 cancel of a queued query", fields{"cancelled": c.Cancelled, "ranAnyway": r.ok(), "waitedMs": r.ms})
 
-	within(5*time.Second, "POST", "/redis/db", obj{"db": 1}) // user A
-	within(5*time.Second, "POST", "/redis/db", obj{"db": 2}) // user B
-	within(5*time.Second, "PUT", "/redis/key", obj{"key": "of-user-a", "type": "string", "op": "set", "value": "x"})
+	userA, userB := window{"a", 1}, window{"b", 2}
+	userA.within(5*time.Second, "POST", "/redis/db", obj{"db": 1})
+	userB.within(5*time.Second, "POST", "/redis/db", obj{"db": 2})
+	userA.within(5*time.Second, "PUT", "/redis/key", obj{"key": "of-user-a", "type": "string", "op": "set", "value": "x"})
 	rc := dialRedis()
 	_, _ = rc.do("SELECT", "2")
 	in2, _ := rc.do("DEL", "of-user-a")
 	record(g, "5 write after another user's switch", fields{"wentToOtherDatabase": in2 == ":1"})
 
-	within(5*time.Second, "PUT", "/workspace", obj{"tabs": "window A"})
-	within(5*time.Second, "PUT", "/workspace", obj{"tabs": "window B"})
-	got := within(5*time.Second, "GET", "/workspace", nil)
-	record(g, "6 two windows' open tabs", fields{"kept": strings.TrimSpace(string(got.body))})
+	var a, b struct{ Window string }
+	within(5*time.Second, "POST", "/workspace", nil).into(&a)
+	within(5*time.Second, "POST", "/workspace", nil).into(&b)
+	within(5*time.Second, "PUT", "/workspace?window="+a.Window, obj{"tabs": "window A"})
+	within(5*time.Second, "PUT", "/workspace?window="+b.Window, obj{"tabs": "window B"})
+	got := within(5*time.Second, "POST", "/workspace?window="+a.Window, nil)
+	record(g, "6 two windows' open tabs", fields{"windowAKept": strings.Contains(string(got.body), "window A")})
 	s.stop()
 }
 

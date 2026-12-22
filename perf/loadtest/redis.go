@@ -149,6 +149,7 @@ func groupRedis() {
 			health = loadFor(8*time.Second, 1, 50*time.Millisecond, func(ctx context.Context, w, i int) reply { return call(ctx, "GET", "/health", nil) })
 		}()
 		f := loadFor(8*time.Second, users, 0, func(ctx context.Context, w, i int) reply {
+			ctx = inWindow(ctx, window{fmt.Sprint("user", w), 0})
 			switch i % 3 {
 			case 0:
 				r, _, _ := scan(ctx, "*", strconv.Itoa((w*977+i)*64), 200)
@@ -231,9 +232,10 @@ func groupRedis() {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			user := window{fmt.Sprint("user", u), u}
 			for i := range 200 {
-				within(5*time.Second, "POST", "/redis/db", obj{"db": u})
-				within(5*time.Second, "PUT", "/redis/key", obj{"key": fmt.Sprintf("two:%d:%d", u, i), "type": "string", "op": "set", "value": "x"})
+				user.within(5*time.Second, "POST", "/redis/db", obj{"db": u})
+				user.within(5*time.Second, "PUT", "/redis/key", obj{"key": fmt.Sprintf("two:%d:%d", u, i), "type": "string", "op": "set", "value": "x"})
 			}
 		}()
 	}

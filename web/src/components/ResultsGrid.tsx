@@ -45,7 +45,7 @@ import { aggregate } from '../aggregates';
 import { columnMetaOf, columnsIn, editableCells, sourceTables, tableOf } from '../resultSource';
 import { defaultSpec, type ChartSpec } from '../chart';
 import { ChartView } from './ChartView';
-import { arrangeColumns, moveColumn } from '../gridColumns';
+import { arrangeColumns, columnParts, moveColumn } from '../gridColumns';
 import { nextOrderBy, nextSort, parseOrderBy, type SortKey } from '../sortClause';
 import { isDateTimeType, readableDate, typedCharacter } from '../cellText';
 import { queueLabel } from '../queueStatus';
@@ -455,6 +455,8 @@ const targetRowKey = (t: SelectedCellTarget): string =>
 
 /** The row header or cell that a DOM element is in. */
 function hitFromElement(el: Element | null, order: GridOrder): GridHit | null {
+  // A column that is not drawn yet: nothing to hit until it is.
+  if (el?.closest('.grid-gap')) return null;
   const row = el?.closest<HTMLElement>('[data-row]')?.dataset.row;
   if (row === undefined) return null;
   const col = el?.closest<HTMLElement>('[data-col]')?.dataset.col;
@@ -465,6 +467,8 @@ function hitFromElement(el: Element | null, order: GridOrder): GridHit | null {
 
 const GRID_ROW_HEIGHT = 26;
 const ROWNUM_WIDTH = 50;
+/** A result with more columns than this draws only those in sight. */
+const ALL_COLUMNS_DRAWN = 40;
 /** The transposed view: the column of names, and each record. */
 const NAME_WIDTH = 200;
 const RECORD_WIDTH = 180;
@@ -936,6 +940,33 @@ export function ResultsGrid({
     [pendingChanges.inserts, tableRows, visibleColumnsMeta],
   );
   const boxWidth = scrollRef.current?.clientWidth ?? 800;
+
+  const colWidths = flatHeaders.map((h) => h.getSize());
+  const gridWidth = colWidths.reduce((sum, w) => sum + w, ROWNUM_WIDTH);
+  // A table narrower than its box is stretched, so its columns are not at their own widths.
+  const windowed = !transposed && colWidths.length > ALL_COLUMNS_DRAWN && gridWidth > boxWidth;
+  const colVirtualizer = useVirtualizer({
+    horizontal: true,
+    count: windowed ? colWidths.length : 0,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: (i) => colWidths[i],
+    scrollMargin: ROWNUM_WIDTH,
+    overscan: 4,
+  });
+  const widthsKey = colWidths.join();
+  useLayoutEffect(() => colVirtualizer.measure(), [colVirtualizer, widthsKey]);
+  const colParts = columnParts(
+    colWidths,
+    windowed
+      ? [
+          ...colVirtualizer.getVirtualItems().map((v) => v.index),
+          // Pinned columns are always in sight; one being edited or dragged must not go away meanwhile.
+          ...visibleColumnsMeta.flatMap(({ colIndex }, i) =>
+            pinnedCols.has(colIndex) || colIndex === dragCol || colIndex === editing?.colIndex ? [i] : [],
+          ),
+        ]
+      : colWidths.keys(),
+  );
   const recordWidth = view === 'record' ? Math.max(RECORD_WIDTH, boxWidth - NAME_WIDTH - 2) : RECORD_WIDTH;
   const recordVirtualizer = useVirtualizer({
     horizontal: true,
@@ -1001,12 +1032,23 @@ export function ResultsGrid({
     if (top < box.scrollTop) box.scrollTop = top;
     else if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = bottom - box.clientHeight;
 
-    const th = box.querySelector<HTMLElement>(`th[data-head-col="${sel.lead.col}"]`);
-    if (!th || pinnedLeft.has(sel.lead.col)) return;
-    if (th.offsetLeft - pinnedEnd < box.scrollLeft) box.scrollLeft = th.offsetLeft - pinnedEnd;
-    else if (th.offsetLeft + th.offsetWidth > box.scrollLeft + box.clientWidth) {
-      box.scrollLeft = th.offsetLeft + th.offsetWidth - box.clientWidth;
+    if (pinnedLeft.has(sel.lead.col)) return;
+    let start: number;
+    let width: number;
+    if (windowed) {
+      // The column may be out of sight, and then it has no element.
+      const at = order.cols.indexOf(sel.lead.col);
+      if (at < 0) return;
+      start = colWidths.slice(0, at).reduce((sum, w) => sum + w, ROWNUM_WIDTH);
+      width = colWidths[at];
+    } else {
+      const th = box.querySelector<HTMLElement>(`th[data-head-col="${sel.lead.col}"]`);
+      if (!th) return;
+      start = th.offsetLeft;
+      width = th.offsetWidth;
     }
+    if (start - pinnedEnd < box.scrollLeft) box.scrollLeft = start - pinnedEnd;
+    else if (start + width > box.scrollLeft + box.clientWidth) box.scrollLeft = start + width - box.clientWidth;
   };
 
   useEffect(() => () => stopDragRef.current?.(), []);
@@ -2019,6 +2061,15 @@ export function ResultsGrid({
     );
   };
 
+  const gridCells = (rowKey: string) =>
+    colParts.map((part) =>
+      part.kind === 'gap' ? (
+        <td key={`gap_${part.before}`} className="grid-gap" style={{ width: part.width, minWidth: part.width }} />
+      ) : (
+        gridCell(rowKey, visibleColumnsMeta[part.at].colIndex, colWidths[part.at])
+      ),
+    );
+
   const rowLabel = (rowKey: string) => {
     const ref = parseRowKey(rowKey);
     return ref.kind === 'insert' ? <span className="new-row-badge">NEW</span> : ref.rowIndex + 1;
@@ -2801,8 +2852,14 @@ export function ResultsGrid({
                         rootRef.current?.focus();
                       }}
                     />
-                    {hg.headers.map((header, hIdx) => {
-                      const colMeta = visibleColumnsMeta[hIdx];
+                    {colParts.map((part) => {
+                      if (part.kind === 'gap') {
+                        return (
+                          <th key={`gap_${part.before}`} className="grid-gap" style={{ width: part.width, minWidth: part.width }} />
+                        );
+                      }
+                      const header = hg.headers[part.at];
+                      const colMeta = visibleColumnsMeta[part.at];
                       const sortKey = colMeta && sortKeyOf(colMeta.colIndex);
                       const left = colMeta && pinnedLeft.get(colMeta.colIndex);
                       const drop = dropAt && dropAt.colIndex === colMeta?.colIndex ? (dropAt.after ? ' drop-after' : ' drop-before') : '';
@@ -2913,7 +2970,7 @@ export function ResultsGrid({
                       className={`grid-row row-inserted${selection.lead?.row === rowKey ? ' row-active' : ''}`}
                     >
                       {rowNumberCell(rowKey)}
-                      {visibleColumnsMeta.map(({ colIndex }, i) => gridCell(rowKey, colIndex, flatHeaders[i]?.getSize() ?? 0))}
+                      {gridCells(rowKey)}
                     </tr>
                   );
                 })}
@@ -2922,7 +2979,7 @@ export function ResultsGrid({
                   <tr>
                     <td
                       style={{ height: paddingTop, padding: 0, border: 'none' }}
-                      colSpan={columns.length + 1}
+                      colSpan={colParts.length + 1}
                     />
                   </tr>
                 )}
@@ -2938,7 +2995,7 @@ export function ResultsGrid({
                       style={{ height: vRow.size }}
                     >
                       {rowNumberCell(rowKey)}
-                      {visibleColumnsMeta.map(({ colIndex }, i) => gridCell(rowKey, colIndex, flatHeaders[i]?.getSize() ?? 0))}
+                      {gridCells(rowKey)}
                     </tr>
                   );
                 })}
@@ -2947,7 +3004,7 @@ export function ResultsGrid({
                   <tr>
                     <td
                       style={{ height: paddingBottom, padding: 0, border: 'none' }}
-                      colSpan={columns.length + 1}
+                      colSpan={colParts.length + 1}
                     />
                   </tr>
                 )}
@@ -2955,7 +3012,7 @@ export function ResultsGrid({
                 {tableRows.length === 0 && pendingChanges.inserts.length === 0 && (
                   <tr>
                     <td
-                      colSpan={columns.length + 1}
+                      colSpan={colParts.length + 1}
                       style={{
                         padding: '18px 12px',
                         color: 'var(--text-muted)',

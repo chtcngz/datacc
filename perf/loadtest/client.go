@@ -52,6 +52,18 @@ func (r reply) code() string {
 
 func (r reply) into(v any) { _ = json.Unmarshal(r.body, v) }
 
+// window is a browser window: each has its own Redis database and Redis console connection.
+type window struct {
+	id      string
+	redisDB int
+}
+
+type windowKey struct{}
+
+func inWindow(ctx context.Context, w window) context.Context {
+	return context.WithValue(ctx, windowKey{}, w)
+}
+
 // call makes a request and reads the whole answer, keeping at most 32 MiB of it.
 func call(ctx context.Context, method, path string, body any) reply {
 	var rd io.Reader
@@ -67,6 +79,10 @@ func call(ctx context.Context, method, path string, body any) reply {
 	start := time.Now()
 	req, err := http.NewRequestWithContext(ctx, method, fmt.Sprintf("http://127.0.0.1:%d/api%s", cfg.port, path), rd)
 	must(err)
+	if w, ok := ctx.Value(windowKey{}).(window); ok {
+		req.Header.Set("X-Window-Id", w.id)
+		req.Header.Set("X-Redis-DB", strconv.Itoa(w.redisDB))
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return reply{err: err, ms: since(start)}
@@ -83,8 +99,15 @@ func call(ctx context.Context, method, path string, body any) reply {
 func since(t time.Time) float64 { return float64(time.Since(t).Microseconds()) / 1000 }
 
 func within(d time.Duration, method, path string, body any) reply {
+	return window{}.within(d, method, path, body)
+}
+
+func (w window) within(d time.Duration, method, path string, body any) reply {
 	ctx, cancel := context.WithTimeout(context.Background(), d)
 	defer cancel()
+	if w.id != "" {
+		ctx = inWindow(ctx, w)
+	}
 	return call(ctx, method, path, body)
 }
 
