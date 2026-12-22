@@ -43,6 +43,8 @@ import {
 import { addCondition, conditionsFor, relatedRows, type RelatedRows } from '../cellCondition';
 import { aggregate } from '../aggregates';
 import { columnMetaOf, columnsIn, editableCells, sourceTables, tableOf } from '../resultSource';
+import { defaultSpec, type ChartSpec } from '../chart';
+import { ChartView } from './ChartView';
 import { arrangeColumns, moveColumn } from '../gridColumns';
 import { nextOrderBy, nextSort, parseOrderBy, type SortKey } from '../sortClause';
 import { isDateTimeType, readableDate, typedCharacter } from '../cellText';
@@ -59,6 +61,7 @@ import type {
   TableRelation,
 } from '../types';
 import {
+  ChartIcon,
   CheckIcon,
   ChevronDownIcon,
   CloseIcon,
@@ -559,8 +562,9 @@ export function ResultsGrid({
   const [headMenu, setHeadMenu] = useState<{ x: number; y: number; colIndex: number } | null>(null);
   const [showColMenu, setShowColMenu] = useState(false);
   /** 'record' is the transposed view of the active row alone. */
-  const [view, setView] = useState<'grid' | 'transpose' | 'record'>('grid');
-  const transposed = view !== 'grid';
+  const [view, setView] = useState<'grid' | 'transpose' | 'record' | 'chart'>('grid');
+  const transposed = view === 'transpose' || view === 'record';
+  const [chartSpec, setChartSpec] = useState<ChartSpec | null>(null);
   const [exportFormat, setExportFormat] = useState<'csv' | 'json' | 'sql' | 'tsv' | 'md'>('csv');
   const [whereDraft, setWhereDraft] = useState(whereClause);
   const [orderDraft, setOrderDraft] = useState(orderByClause);
@@ -770,6 +774,7 @@ export function ResultsGrid({
 
   const columnNames = JSON.stringify(result?.columns.map((c) => c.name) ?? []);
   useEffect(() => {
+    setChartSpec(result ? defaultSpec(result.columns) : null);
     setColOrder(null);
     setPinnedCols(new Set());
   }, [columnNames]);
@@ -874,6 +879,7 @@ export function ResultsGrid({
   });
 
   const tableRows = table.getRowModel().rows;
+  const chartRows = useMemo(() => tableRows.map((r) => r.original), [tableRows]);
   const flatHeaders = table.getHeaderGroups()[0]?.headers ?? [];
 
   /** The left edge of each pinned column. */
@@ -2354,6 +2360,16 @@ export function ResultsGrid({
 
             <button
               type="button"
+              className={`btn btn-icon btn-ghost dg-tb-btn${view === 'chart' ? ' active-tb' : ''}`}
+              disabled={!chartSpec}
+              onClick={() => setView((v) => (v === 'chart' ? 'grid' : 'chart'))}
+              title={chartSpec ? 'Chart of the rows shown' : 'A chart needs a column of numbers'}
+            >
+              <ChartIcon size={13} />
+            </button>
+
+            <button
+              type="button"
               className={`btn btn-icon btn-ghost dg-tb-btn${showValuePanel ? ' active-tb' : ''}`}
               onClick={() => setShowValuePanel((v) => !v)}
               title="Toggle right Value Editor panel"
@@ -2700,7 +2716,16 @@ export function ResultsGrid({
         </div>
       ) : (
         <div className="results-split">
-          <div className="grid-container" ref={scrollRef}>
+          {view === 'chart' && chartSpec && (
+            <ChartView
+              columns={result.columns}
+              rows={chartRows}
+              spec={chartSpec}
+              onChange={setChartSpec}
+              name={result.table?.name ?? 'result'}
+            />
+          )}
+          <div className="grid-container" ref={scrollRef} hidden={view === 'chart' && chartSpec !== null}>
             {transposed ? (
               <table
                 className={`grid-table grid-transposed${view === 'record' ? ' grid-record' : ''}`}
