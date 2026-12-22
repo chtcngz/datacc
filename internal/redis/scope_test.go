@@ -142,3 +142,30 @@ func TestLargeValues(t *testing.T) {
 		t.Errorf("the console does not recover: %+v", r)
 	}
 }
+
+func TestManyWindowsDoNotCloseEachOthersCommands(t *testing.T) {
+	m := realRedis(t)
+	errs := make(chan error)
+	for w := range 3 * maxConsoles {
+		go func() {
+			ctx := at(fmt.Sprint("window", w), 14)
+			for range 50 {
+				if _, err := m.ExecuteCommand(ctx, "PING", nil); err != nil {
+					errs <- err
+					return
+				}
+			}
+			errs <- nil
+		}()
+	}
+	for range 3 * maxConsoles {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+	}
+	m.consoles.mu.Lock()
+	defer m.consoles.mu.Unlock()
+	if n := len(m.consoles.byWindow); n > maxConsoles {
+		t.Errorf("%d consoles stayed open", n)
+	}
+}

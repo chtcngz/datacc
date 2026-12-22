@@ -8,11 +8,12 @@ import (
 )
 
 // fastLaneTimeout is how long a query may run in the fast lane before it has to queue.
-const fastLaneTimeout = 2 * time.Second
+const fastLaneTimeout = time.Second
 
 // slots let a fixed number of queries run at once, first come, first served. Next to them there is
 // one fast lane, so that opening a table does not wait for the long queries of others: a read runs
-// there with a short time limit, and queues for a slot if that was not enough.
+// there with a short time limit, and queues for a slot if that was not enough. The newest goes first:
+// those that came before it are often long, and each would hold the lane for the whole limit.
 type slots struct {
 	mu       sync.Mutex
 	free     int
@@ -75,10 +76,13 @@ func (s *slots) grant() {
 	if !s.fastFree {
 		return
 	}
-	if i := slices.IndexFunc(s.waiting, func(w *waiter) bool { return w.fastOK }); i >= 0 {
-		s.fastFree = false
-		s.waiting[i].granted <- true
-		s.waiting = slices.Delete(s.waiting, i, i+1)
+	for i, w := range slices.Backward(s.waiting) {
+		if w.fastOK {
+			s.fastFree = false
+			w.granted <- true
+			s.waiting = slices.Delete(s.waiting, i, i+1)
+			return
+		}
 	}
 }
 

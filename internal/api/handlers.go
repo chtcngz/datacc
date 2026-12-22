@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"strings"
@@ -255,6 +256,8 @@ func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := sess.ImportRows(r.Context(), req, body)
 	if err != nil {
+		// A browser that is still sending would see a broken connection instead of the reason.
+		_, _ = io.Copy(io.Discard, body)
 		s.writeDBError(w, err)
 		return
 	}

@@ -44,7 +44,7 @@ export function LimitFields({ limits = DEFAULT_LIMITS, onChange }: LimitFieldsPr
           checked={limits.giveWay}
           onChange={(e) => onChange({ ...limits, giveWay: e.target.checked })}
         />
-        <span className="ds-field-hint">Stop a query that makes the work of others pile up</span>
+        <span className="ds-field-hint">Stop what makes the work of others pile up, and pause between short queries</span>
       </label>
       {LIMIT_FIELDS.map((field) => (
         <div key={field.key} style={{ display: 'contents' }}>

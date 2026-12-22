@@ -34,7 +34,8 @@ type consoles struct {
 }
 
 type console struct {
-	*Manager // only its connection is used
+	*Manager     // only its connection is used
+	users    int // requests that have it or wait for it
 	used     time.Time
 	idle     *time.Timer
 }
@@ -61,28 +62,41 @@ func (m *Manager) consoleOf(ctx context.Context) (*Manager, func()) {
 		c.idle.Stop()
 	}
 	c.used = time.Now()
+	c.users++
 	c.idle = time.AfterFunc(consoleIdleTime, func() { cs.close(scope.Window, c) })
 	cs.mu.Unlock()
 
 	c.Manager.mu.Lock()
-	return c.Manager, c.unlock
+	return c.Manager, func() {
+		c.unlock()
+		cs.mu.Lock()
+		defer cs.mu.Unlock()
+		c.users--
+		if len(cs.byWindow) > maxConsoles {
+			cs.makeRoom()
+		}
+	}
 }
 
-// makeRoom closes the console that was not used for longest if there are too many. The caller holds mu.
+// makeRoom closes the console that was not used for longest if there are too many. One that runs a
+// command stays, so for a moment there can be more of them. The caller holds mu.
 func (cs *consoles) makeRoom() {
 	if len(cs.byWindow) < maxConsoles {
 		return
 	}
-	var oldest string
-	for window, c := range cs.byWindow {
-		if oldest == "" || c.used.Before(cs.byWindow[oldest].used) {
-			oldest = window
+	var window string
+	var oldest *console
+	for w, c := range cs.byWindow {
+		if c.users == 0 && (oldest == nil || c.used.Before(oldest.used)) {
+			window, oldest = w, c
 		}
 	}
-	c := cs.byWindow[oldest]
-	delete(cs.byWindow, oldest)
-	c.idle.Stop()
-	go c.Close()
+	if oldest == nil {
+		return
+	}
+	delete(cs.byWindow, window)
+	oldest.idle.Stop()
+	go oldest.Close()
 }
 
 func (cs *consoles) close(window string, c *console) {

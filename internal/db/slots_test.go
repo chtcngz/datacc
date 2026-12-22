@@ -53,3 +53,27 @@ func TestSlots(t *testing.T) {
 		t.Errorf("after all: %v %v", fast, err)
 	}
 }
+
+func TestFastLaneTakesTheNewestFirst(t *testing.T) {
+	s := newSlots(0, true)
+	ctx := context.Background()
+	if fast, err := s.acquire(ctx, true, nil); !fast || err != nil {
+		t.Fatal(fast, err)
+	}
+	served := make(chan int, 3)
+	for i := range 3 {
+		queued := make(chan struct{})
+		go func() {
+			if fast, err := s.acquire(ctx, true, func(*waiter) { close(queued) }); fast && err == nil {
+				served <- i
+			}
+		}()
+		<-queued
+	}
+	for want := 2; want >= 0; want-- {
+		s.release(true)
+		if got := <-served; got != want {
+			t.Errorf("number %d came first, want %d", got, want)
+		}
+	}
+}
