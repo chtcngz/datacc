@@ -41,8 +41,11 @@ import {
   type GridSelection,
 } from '../gridSelection';
 import { addCondition, conditionsFor, relatedRows, type RelatedRows } from '../cellCondition';
+import { aggregate } from '../aggregates';
+import { arrangeColumns, moveColumn } from '../gridColumns';
+import { nextOrderBy, nextSort, parseOrderBy, type SortKey } from '../sortClause';
 import { isDateTimeType, readableDate, typedCharacter } from '../cellText';
-import type { NullEdits } from '../pendingEdits';
+import type { CellEdits } from '../pendingEdits';
 import { buildRowsText, ROW_FORMATS, type ExportRow, type RowFormat } from '../rowExport';
 import { detectExplainPlan, ExplainPlanView } from './ExplainPlan';
 import type {
@@ -115,7 +118,7 @@ interface ResultsGridProps {
   onAddRow: () => void;
   onDuplicateRows?: (rows: Record<string, unknown>[]) => void;
   onSetRowsDeleted: (rowIndexes: number[], deleted: boolean) => void;
-  onSetCellsNull: (edits: NullEdits) => void;
+  onSetCellsTo: (edits: CellEdits, value: null | undefined) => void;
   onRemoveInsertRows: (tempIds: string[]) => void;
   onUpdateCell: (rowIndex: number, colName: string, colIndex: number, value: unknown) => void;
   onUpdateInsertCell: (tempId: string, colName: string, value: unknown | undefined) => void;
@@ -207,7 +210,14 @@ function isBoolDataType(dataType: string): boolean {
   return t === 'bool' || t === 'boolean';
 }
 
-function renderColumnTypeIcon(dataType: string, isPK: boolean) {
+function renderColumnTypeIcon(dataType: string, isPK: boolean, isFK: boolean) {
+  if (isFK && !isPK) {
+    return (
+      <span className="col-hdr-icon fk">
+        <KeyIcon size={11} />
+      </span>
+    );
+  }
   if (isPK) {
     return (
       <span className="col-hdr-icon pk" title="Primary Key">
@@ -304,6 +314,7 @@ function renderCellContent(value: unknown, dataType: string) {
   if (value === null) {
     return <span className="cell-null">NULL</span>;
   }
+  if (value === undefined) return <span className="cell-default">DEFAULT</span>;
   if (value === '') {
     return '';
   }
@@ -338,11 +349,11 @@ function estimateColWidth(name: string, dataType: string, sampleRows?: unknown[]
     }
   }
   const dt = dataType.toLowerCase();
-  if (dt === 'uuid' || dt === 'timestamptz') return 260;
-  if (dt === 'json' || dt === 'jsonb') return 240;
-  if (dt === 'bool') return 98;
-  // Header chrome (type icon + funnel + sort arrows + padding) ~= 68px; 8.2px per mono char
-  const headerMin = name.length * 8.2 + 68;
+  // Type icon, filter and sort buttons and padding take 82px; a sort rank up to 8 more.
+  const headerMin = Math.min(320, Math.round(name.length * 8.2 + 92));
+  if (dt === 'uuid' || dt === 'timestamptz') return Math.max(260, headerMin);
+  if (dt === 'json' || dt === 'jsonb') return Math.max(240, headerMin);
+  if (dt === 'bool') return headerMin;
   const contentWidth = contentLen * 8.1 + 24;
   return Math.min(320, Math.max(96, Math.round(Math.max(headerMin, contentWidth))));
 }
@@ -466,7 +477,7 @@ export function ResultsGrid({
   onAddRow,
   onDuplicateRows,
   onSetRowsDeleted,
-  onSetCellsNull,
+  onSetCellsTo,
   onRemoveInsertRows,
   onUpdateCell,
   onUpdateInsertCell,
@@ -530,6 +541,12 @@ export function ResultsGrid({
     rect: DOMRect;
   } | null>(null);
   const [hiddenCols, setHiddenCols] = useState<Set<string>>(() => new Set());
+  /** Where the user dragged the columns, as indexes in result.columns. */
+  const [colOrder, setColOrder] = useState<number[] | null>(null);
+  const [pinnedCols, setPinnedCols] = useState<ReadonlySet<number>>(() => new Set());
+  const [dragCol, setDragCol] = useState<number | null>(null);
+  const [dropAt, setDropAt] = useState<{ colIndex: number; after: boolean } | null>(null);
+  const [headMenu, setHeadMenu] = useState<{ x: number; y: number; colIndex: number } | null>(null);
   const [showColMenu, setShowColMenu] = useState(false);
   const [transpose, setTranspose] = useState(false);
   const [exportFormat, setExportFormat] = useState<'csv' | 'json' | 'sql' | 'tsv' | 'md'>('csv');
@@ -606,6 +623,25 @@ export function ResultsGrid({
       scroller?.removeEventListener('scroll', onDismiss);
     };
   }, [gridCtxMenu]);
+
+  useEffect(() => {
+    if (!headMenu) return;
+    const close = () => setHeadMenu(null);
+    const onDown = (e: MouseEvent) => {
+      if (!(e.target as Element).closest('.head-menu')) close();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('resize', close);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', close);
+    };
+  }, [headMenu]);
 
   // Close dropdown menus on outside click / Escape.
   useEffect(() => {
@@ -711,12 +747,22 @@ export function ResultsGrid({
     [columnFilters],
   );
 
+  const columnNames = JSON.stringify(result?.columns.map((c) => c.name) ?? []);
+  useEffect(() => {
+    setColOrder(null);
+    setPinnedCols(new Set());
+  }, [columnNames]);
+
+  const arranged = useMemo(
+    () => arrangeColumns(result?.columns.length ?? 0, colOrder, pinnedCols),
+    [result?.columns.length, colOrder, pinnedCols],
+  );
   const visibleColumnsMeta = useMemo(() => {
     if (!result) return [];
-    return result.columns
-      .map((col, colIndex) => ({ col, colIndex }))
+    return arranged
+      .map((colIndex) => ({ col: result.columns[colIndex], colIndex }))
       .filter(({ col }) => !hiddenCols.has(col.name));
-  }, [result, hiddenCols]);
+  }, [result, arranged, hiddenCols]);
 
   const columns = useMemo<ColumnDef<unknown[]>[]>(() => {
     if (!result) return [];
@@ -734,9 +780,9 @@ export function ResultsGrid({
         header: () => (
           <div
             className="col-hdr-inline"
-            title={`${col.name} (${col.dataType}, oid ${col.typeOid})${meta?.isPrimaryKey ? ' · PK' : ''}${foreignCols.has(col.name) ? ` · FK to ${foreignCols.get(col.name)}` : ''}${col.editable ? ' · editable' : ''}\nClick: sort · Ctrl+click: select column`}
+            title={`${col.name} (${col.dataType}, oid ${col.typeOid})${meta?.isPrimaryKey ? ' · PK' : ''}${foreignCols.has(col.name) ? ` · FK to ${foreignCols.get(col.name)}` : ''}${col.editable ? ' · editable' : ''}\nClick: select · Arrow: sort · Drag: move`}
           >
-            {renderColumnTypeIcon(col.dataType, Boolean(meta?.isPrimaryKey))}
+            {renderColumnTypeIcon(col.dataType, Boolean(meta?.isPrimaryKey), foreignCols.has(col.name))}
             <span className="col-name">{col.name || '?column?'}</span>
             <button
               type="button"
@@ -809,6 +855,33 @@ export function ResultsGrid({
   const tableRows = table.getRowModel().rows;
   const flatHeaders = table.getHeaderGroups()[0]?.headers ?? [];
 
+  /** The left edge of each pinned column. */
+  const pinnedLeft = new Map<number, number>();
+  let pinnedEnd = ROWNUM_WIDTH;
+  visibleColumnsMeta.forEach(({ colIndex }, i) => {
+    if (!pinnedCols.has(colIndex)) return;
+    pinnedLeft.set(colIndex, pinnedEnd);
+    pinnedEnd += flatHeaders[i]?.getSize() ?? 0;
+  });
+
+  /** What the rows are sorted by: the server's ORDER BY for a table, else the grid's own sorting. */
+  const serverSort = isTableTab && onApplyWhereOrder !== undefined;
+  const sortKeys: SortKey[] = serverSort
+    ? (parseOrderBy(orderByClause) ?? [])
+    : sorting.map((s) => ({ column: s.id, desc: s.desc }));
+  const sortKeyOf = (colIndex: number): SortKey | undefined => {
+    const name = serverSort ? result?.columns[colIndex]?.name : `c_${colIndex}`;
+    return sortKeys.find((k) => k.column === name);
+  };
+  const sortColumn = (colIndex: number, add: boolean) => {
+    if (!result) return;
+    if (serverSort) {
+      onApplyWhereOrder?.(whereDraft, nextOrderBy(orderByClause, result.columns[colIndex].name, add));
+    } else {
+      setSorting(nextSort(sortKeys, `c_${colIndex}`, add).map((k) => ({ id: k.column, desc: k.desc })));
+    }
+  };
+
   const rowVirtualizer = useVirtualizer({
     count: tableRows.length,
     getScrollElement: () => scrollRef.current,
@@ -837,6 +910,26 @@ export function ResultsGrid({
   const summary = useMemo(() => summarizeSelection(selection, order), [selection, order]);
   const selectedCols = useMemo(() => new Set(summary.cols), [summary]);
 
+  const totals = useMemo(() => {
+    if (!result || summary.cellCount < 2) return null;
+    const names = result.columns.map((c) => c.name);
+    const values: unknown[] = [];
+    for (const key of summary.rows) {
+      const ref = parseRowKey(key);
+      const picked = selection.cells.get(key);
+      const row = ref.kind === 'existing' ? result.rows[ref.rowIndex] : undefined;
+      const changed =
+        ref.kind === 'existing'
+          ? pendingChanges.updates[ref.rowIndex]
+          : pendingChanges.inserts.find((r) => r.tempId === ref.tempId)?.values;
+      for (const c of summary.cols) {
+        if (!picked?.has(c)) continue;
+        values.push(changed && names[c] in changed ? changed[names[c]] : row?.[c]);
+      }
+    }
+    return aggregate(values, summary.cols.every((c) => isNumericDataType(result.columns[c].dataType)));
+  }, [result, selection, summary, pendingChanges]);
+
   const scrollLeadIntoView = (sel: GridSelection) => {
     const box = scrollRef.current;
     if (!box || !sel.lead) return;
@@ -848,8 +941,8 @@ export function ResultsGrid({
     else if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = bottom - box.clientHeight;
 
     const th = box.querySelector<HTMLElement>(`th[data-head-col="${sel.lead.col}"]`);
-    if (!th) return;
-    if (th.offsetLeft - ROWNUM_WIDTH < box.scrollLeft) box.scrollLeft = th.offsetLeft - ROWNUM_WIDTH;
+    if (!th || pinnedLeft.has(sel.lead.col)) return;
+    if (th.offsetLeft - pinnedEnd < box.scrollLeft) box.scrollLeft = th.offsetLeft - pinnedEnd;
     else if (th.offsetLeft + th.offsetWidth > box.scrollLeft + box.clientWidth) {
       box.scrollLeft = th.offsetLeft + th.offsetWidth - box.clientWidth;
     }
@@ -1099,8 +1192,9 @@ export function ResultsGrid({
 
   const moveToAdjacentEditableCol = (ed: InCellEditState, dir: 1 | -1) => {
     if (!result) return;
-    let nextCol = ed.colIndex + dir;
-    while (nextCol >= 0 && nextCol < result.columns.length) {
+    let at = order.cols.indexOf(ed.colIndex) + dir;
+    while (at >= 0 && at < order.cols.length) {
+      const nextCol = order.cols[at];
       if (result.columns[nextCol].editable) {
         const nextTarget: SelectedCellTarget =
           ed.kind === 'existing' && ed.rowIndex !== undefined
@@ -1121,7 +1215,7 @@ export function ResultsGrid({
         window.requestAnimationFrame(() => openEditorForCell(nextTarget));
         return;
       }
-      nextCol += dir;
+      at += dir;
     }
   };
 
@@ -1212,6 +1306,34 @@ export function ResultsGrid({
     },
     [result, pendingChanges],
   );
+
+  const headMenuItems = (colIndex: number): { label: string; run: () => void }[] => {
+    const name = result?.columns[colIndex].name ?? '';
+    const pinned = pinnedCols.has(colIndex);
+    const items = [
+      { label: 'Sort', run: () => sortColumn(colIndex, false) },
+      { label: 'Add to Sorting (Alt+click)', run: () => sortColumn(colIndex, true) },
+      {
+        label: pinned ? 'Unpin Column' : 'Pin Column',
+        run: () =>
+          setPinnedCols((prev) => new Set(pinned ? [...prev].filter((c) => c !== colIndex) : [...prev, colIndex])),
+      },
+      { label: 'Copy Name', run: () => void handleCopyText(name, false, 'Copied name') },
+    ];
+    if (visibleColumnsMeta.length > 1) {
+      items.push({ label: 'Hide Column', run: () => setHiddenCols((prev) => new Set([...prev, name])) });
+    }
+    if (colOrder || pinnedCols.size > 0) {
+      items.push({
+        label: 'Reset Order and Pins',
+        run: () => {
+          setColOrder(null);
+          setPinnedCols(new Set());
+        },
+      });
+    }
+    return items;
+  };
 
   /** The rows that the foreign keys on a cell's column point to. */
   const foreignRowsOf = (target: SelectedCellTarget): RelatedRows[] => {
@@ -1346,12 +1468,14 @@ export function ResultsGrid({
     }
   };
 
-  const nullableSelection = (): NullEdits => {
-    const edits: NullEdits = { existing: [], inserts: [] };
+  /** The selected cells that can be NULL, or with 'default' set to DEFAULT. */
+  const settableSelection = (to: 'null' | 'default'): CellEdits => {
+    const edits: CellEdits = { existing: [], inserts: [] };
     if (!result || !isEditableTable) return edits;
     const cols = summary.cols.filter((c) => {
       const col = result.columns[c];
-      return col.editable && (colMetaMap.get(col.name)?.nullable ?? true);
+      const meta = colMetaMap.get(col.name);
+      return col.editable && ((meta?.nullable ?? true) || (to === 'default' && meta?.hasDefault === true));
     });
     for (const key of summary.rows) {
       const ref = parseRowKey(key);
@@ -1425,6 +1549,22 @@ export function ResultsGrid({
 
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
+
+    // Shortcuts with Ctrl+Alt go by the key's place: with AltGr held it types something else.
+    if (mod && e.altKey && (e.code === 'KeyN' || e.code === 'KeyD')) {
+      e.preventDefault();
+      const toNull = e.code === 'KeyN';
+      const edits = settableSelection(toNull ? 'null' : 'default');
+      if (edits.existing.length + edits.inserts.length > 0) onSetCellsTo(edits, toNull ? null : undefined);
+      return;
+    }
+    if (mod && e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      if (!canPaginate || !onChangePage || running) return;
+      if (e.key === 'ArrowUp' && page > 0) onChangePage(page - 1);
+      if (e.key === 'ArrowDown' && hasNextPage) onChangePage(page + 1);
+      return;
+    }
 
     if (mod && key === 'f') {
       e.preventDefault();
@@ -2223,63 +2363,90 @@ export function ResultsGrid({
                       }}
                     />
                     {hg.headers.map((header, hIdx) => {
-                      const sortDir = header.column.getIsSorted();
                       const colMeta = visibleColumnsMeta[hIdx];
+                      const sortKey = colMeta && sortKeyOf(colMeta.colIndex);
+                      const left = colMeta && pinnedLeft.get(colMeta.colIndex);
+                      const drop = dropAt && dropAt.colIndex === colMeta?.colIndex ? (dropAt.after ? ' drop-after' : ' drop-before') : '';
                       const isActiveCol = colMeta ? selectedCols.has(colMeta.colIndex) : false;
                       return (
                         <th
                           key={header.id}
                           data-head-col={colMeta?.colIndex}
-                          className={`grid-th sortable${isActiveCol ? ' active-col' : ''}`}
+                          className={`grid-th sortable${isActiveCol ? ' active-col' : ''}${left !== undefined ? ' pinned' : ''}${drop}`}
                           style={{
+                            left,
                             width: header.getSize(),
                             minWidth: header.getSize(),
                             maxWidth: header.getSize(),
                           }}
                           onClick={(e) => {
-                            if (colMeta && (e.ctrlKey || e.metaKey || e.shiftKey)) {
-                              const hit: GridHit = {
-                                kind: 'column',
-                                row: order.rows[0] ?? '',
-                                col: colMeta.colIndex,
-                              };
-                              setSelection(
-                                e.shiftKey
-                                  ? extendSelection(selection, order, hit)
-                                  : startSelection(selection, order, hit, true),
-                              );
-                              rootRef.current?.focus();
-                              return;
-                            }
-                            if (isTableTab && onApplyWhereOrder && colMeta) {
-                              const quotedCol = `"${colMeta.col.name.replace(/"/g, '""')}"`;
-                              const curTrim = orderByClause.trim();
-                              const nextDir =
-                                curTrim.toLowerCase() === `${quotedCol.toLowerCase()} asc`
-                                  ? 'desc'
-                                  : curTrim.toLowerCase() === `${quotedCol.toLowerCase()} desc`
-                                    ? ''
-                                    : 'asc';
-                              const nextOrder = nextDir ? `${quotedCol} ${nextDir}` : '';
-                              onApplyWhereOrder(whereDraft, nextOrder);
-                            } else {
-                              header.column.getToggleSortingHandler()?.(e);
+                            if (!colMeta) return;
+                            const hit: GridHit = {
+                              kind: 'column',
+                              row: order.rows[0] ?? '',
+                              col: colMeta.colIndex,
+                            };
+                            setSelection(
+                              e.shiftKey
+                                ? extendSelection(selection, order, hit)
+                                : startSelection(selection, order, hit, e.ctrlKey || e.metaKey),
+                            );
+                            rootRef.current?.focus();
+                          }}
+                          onContextMenu={(e) => {
+                            if (!colMeta) return;
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setHeadMenu({ x: e.clientX, y: e.clientY, colIndex: colMeta.colIndex });
+                          }}
+                          onDragOver={(e) => {
+                            if (dragCol === null || !colMeta) return;
+                            e.preventDefault();
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            const after = e.clientX > rect.left + rect.width / 2;
+                            if (dropAt?.colIndex !== colMeta.colIndex || dropAt.after !== after) {
+                              setDropAt({ colIndex: colMeta.colIndex, after });
                             }
                           }}
+                          onDrop={(e) => {
+                            if (dragCol === null || !dropAt) return;
+                            e.preventDefault();
+                            setColOrder(moveColumn(arranged, dragCol, dropAt.colIndex, dropAt.after));
+                          }}
                         >
-                          <div className="col-hdr-row">
+                          <div
+                            className="col-hdr-row"
+                            draggable={Boolean(colMeta)}
+                            onDragStart={(e) => {
+                              if (!colMeta) return;
+                              e.dataTransfer.effectAllowed = 'move';
+                              e.dataTransfer.setData('text/plain', colMeta.col.name);
+                              setDragCol(colMeta.colIndex);
+                            }}
+                            onDragEnd={() => {
+                              setDragCol(null);
+                              setDropAt(null);
+                            }}
+                          >
                             {header.isPlaceholder
                               ? null
                               : flexRender(header.column.columnDef.header, header.getContext())}
-                            <span className={`col-sort-icon${sortDir ? ' active' : ' muted'}`}>
-                              {sortDir === 'asc' ? (
-                                <SortAscIcon />
-                              ) : sortDir === 'desc' ? (
-                                <SortDescIcon />
-                              ) : (
-                                <SortBothIcon />
+                            <button
+                              type="button"
+                              className={`col-sort-icon${sortKey ? ' active' : ' muted'}`}
+                              tabIndex={-1}
+                              aria-label={`Sort by ${colMeta?.col.name}`}
+                              title="Sort (Alt+click: keep the other columns)"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (colMeta) sortColumn(colMeta.colIndex, e.altKey);
+                              }}
+                            >
+                              {sortKey ? sortKey.desc ? <SortDescIcon /> : <SortAscIcon /> : <SortBothIcon />}
+                              {sortKey && sortKeys.length > 1 && (
+                                <span className="col-sort-rank">{sortKeys.indexOf(sortKey) + 1}</span>
                               )}
-                            </span>
+                            </button>
                           </div>
                           <div
                             className={`col-resizer${header.column.getIsResizing() ? ' isResizing' : ''}`}
@@ -2342,8 +2509,8 @@ export function ResultsGrid({
                           <td
                             key={`${insRow.tempId}_${cIdx}`}
                             data-col={cIdx}
-                            className={`grid-td${isSelected ? ' selected' : ''}${isLead ? ' lead' : ''}${isEditingHere ? ' editing' : ''}${col.editable ? ' editable-cell' : ''}${numericAlign ? ' cell-align-right' : ''}`}
-                            style={{ width, minWidth: width, maxWidth: width }}
+                            className={`grid-td${isSelected ? ' selected' : ''}${isLead ? ' lead' : ''}${isEditingHere ? ' editing' : ''}${col.editable ? ' editable-cell' : ''}${numericAlign ? ' cell-align-right' : ''}${pinnedLeft.has(cIdx) ? ' pinned' : ''}`}
+                            style={{ width, minWidth: width, maxWidth: width, left: pinnedLeft.get(cIdx) }}
                             title={
                               !hasVal
                                 ? meta?.hasDefault
@@ -2589,8 +2756,8 @@ export function ResultsGrid({
                           <td
                             key={cell.id}
                             data-col={cIdx}
-                            className={`grid-td${isSelected ? ' selected' : ''}${isLead ? ' lead' : ''}${isDirty ? ' cell-dirty' : ''}${isEditingHere ? ' editing' : ''}${colMeta.editable && isEditableTable && !isDeleted ? ' editable-cell' : ''}${numericAlign ? ' cell-align-right' : ''}`}
-                            style={{ width, minWidth: width, maxWidth: width }}
+                            className={`grid-td${isSelected ? ' selected' : ''}${isLead ? ' lead' : ''}${isDirty ? ' cell-dirty' : ''}${isEditingHere ? ' editing' : ''}${colMeta.editable && isEditableTable && !isDeleted ? ' editable-cell' : ''}${numericAlign ? ' cell-align-right' : ''}${pinnedLeft.has(cIdx) ? ' pinned' : ''}`}
+                            style={{ width, minWidth: width, maxWidth: width, left: pinnedLeft.get(cIdx) }}
                             title={
                               val === null
                                 ? 'SQL NULL'
@@ -2827,7 +2994,7 @@ export function ResultsGrid({
                   className="pg-pill-btn"
                   disabled={running || page <= 0}
                   onClick={() => onChangePage(Math.max(0, page - 1))}
-                  title="Previous page"
+                  title="Previous page (Ctrl+Alt+Up)"
                 >
                   <PrevPageIcon size={12} />
                 </button>
@@ -2878,7 +3045,7 @@ export function ResultsGrid({
                   className="pg-pill-btn"
                   disabled={running || !hasNextPage}
                   onClick={() => onChangePage(page + 1)}
-                  title="Next page"
+                  title="Next page (Ctrl+Alt+Down)"
                 >
                   <NextPageIcon size={12} />
                 </button>
@@ -3151,6 +3318,17 @@ export function ResultsGrid({
               {summary.cellCount} cells
             </span>
           )}
+          {totals && !transpose && (
+            <span className="status-mono dg-aggregates" title="Of the selected values that are not NULL">
+              {totals.numbers && (
+                <>
+                  Sum: <b>{totals.numbers.sum}</b> · Avg: <b>{totals.numbers.avg}</b> · Min: <b>{totals.numbers.min}</b> ·
+                  Max: <b>{totals.numbers.max}</b> ·{' '}
+                </>
+              )}
+              Count: <b>{totals.count}</b> · Distinct: <b>{totals.distinct}</b>
+            </span>
+          )}
           {copyToast && <span className="copy-toast">{copyToast}</span>}
         </div>
         <div className="status-group">
@@ -3175,6 +3353,29 @@ export function ResultsGrid({
           }}
           onClose={() => setOpenFilterCol(null)}
         />
+      )}
+
+      {headMenu && result.columns[headMenu.colIndex] && (
+        <div
+          className="context-menu head-menu"
+          role="menu"
+          style={{ left: Math.min(headMenu.x, window.innerWidth - 230), top: headMenu.y }}
+        >
+          <div className="context-menu-header">{result.columns[headMenu.colIndex].name}</div>
+          {headMenuItems(headMenu.colIndex).map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              className="context-menu-item"
+              onClick={() => {
+                item.run();
+                setHeadMenu(null);
+              }}
+            >
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </div>
       )}
 
       {/* Grid Row / Cell Right-Click Context Menu */}
@@ -3208,7 +3409,9 @@ export function ResultsGrid({
               .map((r) => relatedRows(r, result.columns, rowNow))
               .filter((r): r is RelatedRows => r !== null)
           : [];
-        const nulls = info?.editable || multi ? nullableSelection() : { existing: [], inserts: [] };
+        const nulls = info?.editable || multi ? settableSelection('null') : { existing: [], inserts: [] };
+        const defaults = info?.editable || multi ? settableSelection('default') : { existing: [], inserts: [] };
+        const defaultCount = defaults.existing.length + defaults.inserts.length;
         const nullCount = nulls.existing.length + nulls.inserts.length;
         const rowsText = nRows > 1 ? `${nRows} Rows` : 'Row';
         const formatSubmenu = (label: string, icon: JSX.Element, run: (format: RowFormat) => void) => (
@@ -3379,12 +3582,25 @@ export function ResultsGrid({
                     type="button"
                     className="context-menu-item"
                     onClick={() => {
-                      onSetCellsNull(nulls);
+                      onSetCellsTo(nulls, null);
                       setGridCtxMenu(null);
                     }}
                   >
                     <CloseIcon size={11} />
-                    <span>Set NULL{nullCount > 1 ? ` (${nullCount} cells)` : ''}</span>
+                    <span>Set NULL{nullCount > 1 ? ` (${nullCount} cells)` : ' (Ctrl+Alt+N)'}</span>
+                  </button>
+                )}
+                {defaultCount > 0 && (
+                  <button
+                    type="button"
+                    className="context-menu-item"
+                    onClick={() => {
+                      onSetCellsTo(defaults, undefined);
+                      setGridCtxMenu(null);
+                    }}
+                  >
+                    <UndoIcon size={11} />
+                    <span>Set DEFAULT{defaultCount > 1 ? ` (${defaultCount} cells)` : ' (Ctrl+Alt+D)'}</span>
                   </button>
                 )}
                 {onDuplicateRows && (

@@ -20,7 +20,7 @@ import {
 import { ResultsGrid } from './ResultsGrid';
 import { SqlEditor, type CursorPosition } from './SqlEditor';
 import { countPendingChanges } from '../sqlPreview';
-import type { NullEdits } from '../pendingEdits';
+import type { CellEdits } from '../pendingEdits';
 import { formatSQL } from '../sqlFormat';
 import type { RelatedRows } from '../cellCondition';
 
@@ -47,7 +47,7 @@ interface ConsolePaneProps {
   onAddRow: (tabId: string) => void;
   onDuplicateRows: (tabId: string, rows: Record<string, unknown>[]) => void;
   onSetRowsDeleted: (tabId: string, rowIndexes: number[], deleted: boolean) => void;
-  onSetCellsNull: (tabId: string, edits: NullEdits) => void;
+  onSetCellsTo: (tabId: string, edits: CellEdits, value: null | undefined) => void;
   onRemoveInsertRows: (tabId: string, tempIds: string[]) => void;
   onUpdateCell: (tabId: string, rowIndex: number, colName: string, colIndex: number, value: unknown) => void;
   onUpdateInsertCell: (tabId: string, tempId: string, colName: string, value: unknown | undefined) => void;
@@ -111,7 +111,7 @@ export function ConsolePane({
   onAddRow,
   onDuplicateRows,
   onSetRowsDeleted,
-  onSetCellsNull,
+  onSetCellsTo,
   onRemoveInsertRows,
   onUpdateCell,
   onUpdateInsertCell,
@@ -253,7 +253,7 @@ export function ConsolePane({
       onAddRow={() => onAddRow(activeTab.id)}
       onDuplicateRows={(rows) => onDuplicateRows(activeTab.id, rows)}
       onSetRowsDeleted={(rowIndexes, deleted) => onSetRowsDeleted(activeTab.id, rowIndexes, deleted)}
-      onSetCellsNull={(edits) => onSetCellsNull(activeTab.id, edits)}
+      onSetCellsTo={(edits, value) => onSetCellsTo(activeTab.id, edits, value)}
       onRemoveInsertRows={(tempIds) => onRemoveInsertRows(activeTab.id, tempIds)}
       onUpdateCell={(rowIndex, colName, colIndex, value) =>
         onUpdateCell(activeTab.id, rowIndex, colName, colIndex, value)

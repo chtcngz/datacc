@@ -251,3 +251,24 @@ func TestControlsTransaction(t *testing.T) {
 		}
 	}
 }
+
+func TestCellIsSetToItsDefault(t *testing.T) {
+	f := newConsoleFixture(t)
+	f.run("", "ALTER TABLE {t} ALTER name SET DEFAULT 'none'")
+	edit := func(column string) error {
+		_, err := f.m.MutateData(context.Background(), MutateRequest{
+			Schema: "public", Table: f.table,
+			Updates: []UpdateRow{{PK: map[string]any{"id": 1}, Defaults: []string{column}}},
+		})
+		return err
+	}
+	if err := edit("name"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.name("", 1); got != "none" {
+		t.Errorf("name = %q, want its default", got)
+	}
+	if err := edit("nope"); err == nil {
+		t.Error("an unknown column was accepted")
+	}
+}

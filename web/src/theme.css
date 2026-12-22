@@ -1348,6 +1348,9 @@ textarea {
 .col-hdr-icon.pk {
   color: var(--warning);
 }
+.col-hdr-icon.fk {
+  color: var(--accent);
+}
 .col-hdr-icon.t-num {
   color: var(--type-num);
 }
@@ -4508,4 +4511,43 @@ textarea {
 .grid-td:hover > .cell-fk-btn,
 .grid-td.lead > .cell-fk-btn {
   display: inline-flex;
+}
+
+/* Grid headers: sorting, pinning and dragging */
+button.col-sort-icon {
+  gap: 1px;
+  height: 18px;
+  padding: 0 2px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+button.col-sort-icon:hover {
+  background: var(--bg-selected);
+}
+.col-sort-rank {
+  font-size: 9.5px;
+  font-weight: 600;
+}
+.grid-th.pinned {
+  position: sticky;
+  z-index: 10;
+}
+.grid-td.pinned:not(.editing) {
+  position: sticky;
+  z-index: 1;
+}
+.grid-row .grid-td.pinned.lead:not(.editing) {
+  z-index: 2;
+}
+.grid-th.drop-before {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.grid-th.drop-after {
+  box-shadow: inset -2px 0 0 var(--accent);
+}
+.dg-aggregates b {
+  color: var(--text-primary);
+  font-weight: 600;
 }

@@ -218,6 +218,8 @@ export interface InsertRow {
 export interface UpdateRow {
   pk: Record<string, unknown>;
   changes: Record<string, unknown>;
+  /** Columns to set to their DEFAULT. */
+  defaults?: string[];
 }
 
 export interface DeleteRow {
@@ -246,6 +248,7 @@ export interface PendingInsertRow {
   values: Record<string, unknown>;
 }
 
+/** In `updates`, a column whose value is undefined is set to its DEFAULT. */
 export interface PendingChanges {
   inserts: PendingInsertRow[];
   /** original rowIndex -> colName -> new value */

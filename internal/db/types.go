@@ -207,6 +207,8 @@ type InsertRow struct {
 type UpdateRow struct {
 	PK      map[string]any `json:"pk"`
 	Changes map[string]any `json:"changes"`
+	// Defaults are the columns to set to their DEFAULT.
+	Defaults []string `json:"defaults,omitempty"`
 }
 
 // DeleteRow represents a single row deletion keyed by original primary key values.
