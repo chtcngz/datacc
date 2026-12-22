@@ -195,7 +195,7 @@ func (m *Manager) MutateData(ctx context.Context, req MutateRequest) (resp Mutat
 
 	// 5. UPDATEs second (WHERE strictly uses original PK; PK columns themselves may appear in changes).
 	for _, upd := range req.Updates {
-		if len(upd.Changes) == 0 {
+		if len(upd.Changes)+len(upd.Defaults) == 0 {
 			return MutateResponse{}, newBadRequest("update changes must not be empty")
 		}
 		changeCols := sortedKeys(upd.Changes)
@@ -216,6 +216,12 @@ func (m *Manager) MutateData(ctx context.Context, req MutateRequest) (resp Mutat
 			setParts = append(setParts, fmt.Sprintf("%s = $%d", QuoteIdent(colName), argIdx))
 			args = append(args, encoded)
 			argIdx++
+		}
+		for _, colName := range upd.Defaults {
+			if _, ok := colMap[colName]; !ok {
+				return MutateResponse{}, newBadRequest("unknown column %q", colName)
+			}
+			setParts = append(setParts, QuoteIdent(colName)+" = DEFAULT")
 		}
 
 		whereClause, pkArgs, err := buildPKWhere(upd.PK, pkCols, colMap, argIdx)

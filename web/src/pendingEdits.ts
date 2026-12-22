@@ -15,16 +15,17 @@ export function setRowsDeleted(
   return { ...pending, deletes };
 }
 
-export interface NullEdits {
+export interface CellEdits {
   existing: { rowIndex: number; colIndex: number }[];
   inserts: { tempId: string; colName: string }[];
 }
 
-/** Stages SQL NULL in many cells at once. */
-export function setCellsNull(
+/** Stages SQL NULL, or DEFAULT if `value` is undefined, in many cells at once. */
+export function setCellsTo(
   pending: PendingChanges,
   result: Pick<QueryResponse, 'rows' | 'columns'>,
-  edits: NullEdits,
+  edits: CellEdits,
+  value: null | undefined,
 ): PendingChanges {
   const updates = { ...pending.updates };
   const copied = new Set<number>();
@@ -34,20 +35,27 @@ export function setCellsNull(
       updates[rowIndex] = { ...(updates[rowIndex] ?? {}) };
       copied.add(rowIndex);
     }
-    if (valuesEqual(result.rows[rowIndex]?.[colIndex], null)) delete updates[rowIndex][name];
-    else updates[rowIndex][name] = null;
+    if (value === null && valuesEqual(result.rows[rowIndex]?.[colIndex], null)) delete updates[rowIndex][name];
+    else updates[rowIndex][name] = value;
   }
   for (const idx of copied) {
     if (Object.keys(updates[idx]).length === 0) delete updates[idx];
   }
 
-  const byRow = new Map<string, Record<string, unknown>>();
+  const byRow = new Map<string, string[]>();
   for (const { tempId, colName } of edits.inserts) {
-    byRow.set(tempId, { ...(byRow.get(tempId) ?? {}), [colName]: null });
+    byRow.set(tempId, [...(byRow.get(tempId) ?? []), colName]);
   }
   const inserts = pending.inserts.map((r) => {
-    const nulls = byRow.get(r.tempId);
-    return nulls ? { ...r, values: { ...r.values, ...nulls } } : r;
+    const names = byRow.get(r.tempId);
+    if (!names) return r;
+    const values = { ...r.values };
+    for (const name of names) {
+      // A new row's column without a value gets its DEFAULT.
+      if (value === undefined) delete values[name];
+      else values[name] = value;
+    }
+    return { ...r, values };
   });
   return { ...pending, updates, inserts };
 }

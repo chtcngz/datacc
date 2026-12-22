@@ -46,7 +46,7 @@ import {
   valuesEqual,
 } from './sqlPreview';
 import type { RelatedRows } from './cellCondition';
-import { setCellsNull, setRowsDeleted, type NullEdits } from './pendingEdits';
+import { setCellsTo, setRowsDeleted, type CellEdits } from './pendingEdits';
 import { firstShown, resultTabsOf, withAppliedChanges } from './resultTabs';
 import { lastConsoleNumber, readWorkspace, saveWorkspace, type SavedTab } from './savedWorkspace';
 import { isReadOnlySql, unboundedStatements } from './sqlStatement';
@@ -1101,7 +1101,7 @@ export default function App() {
     );
   }, []);
 
-  const handleSetCellsNull = useCallback((tabId: string, edits: NullEdits) => {
+  const handleSetCellsTo = useCallback((tabId: string, edits: CellEdits, value: null | undefined) => {
     setTabs((prev) =>
       prev.map((t) =>
         t.id === tabId && t.result
@@ -1109,7 +1109,7 @@ export default function App() {
               ...t,
               mutateError: null,
               applyNotice: null,
-              pendingChanges: setCellsNull(t.pendingChanges, t.result, edits),
+              pendingChanges: setCellsTo(t.pendingChanges, t.result, edits, value),
             }
           : t,
       ),
@@ -1893,7 +1893,7 @@ export default function App() {
                   onAddRow={handleAddRow}
                   onDuplicateRows={handleDuplicateRows}
                   onSetRowsDeleted={handleSetRowsDeleted}
-                  onSetCellsNull={handleSetCellsNull}
+                  onSetCellsTo={handleSetCellsTo}
                   onRemoveInsertRows={handleRemoveInsertRows}
                   onUpdateCell={handleUpdateCell}
                   onUpdateInsertCell={handleUpdateInsertCell}

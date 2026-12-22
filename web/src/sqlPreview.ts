@@ -94,10 +94,15 @@ export function buildMutatePayload(
     .sort((a, b) => a - b)
     .map((idx) => ({ idx, changes: pending.updates[idx] }))
     .filter((entry) => entry.changes && Object.keys(entry.changes).length > 0)
-    .map((entry) => ({
-      pk: extractOriginalPK(table, columns, rows[entry.idx]),
-      changes: { ...entry.changes },
-    }));
+    .map((entry) => {
+      const names = Object.keys(entry.changes);
+      const defaults = names.filter((n) => entry.changes[n] === undefined);
+      return {
+        pk: extractOriginalPK(table, columns, rows[entry.idx]),
+        changes: Object.fromEntries(names.filter((n) => entry.changes[n] !== undefined).map((n) => [n, entry.changes[n]])),
+        ...(defaults.length > 0 ? { defaults } : {}),
+      };
+    });
 
   const inserts = pending.inserts.map((row) => ({
     values: { ...row.values },
@@ -290,7 +295,7 @@ export function buildPreviewSQL(
   }
 
   for (const upd of payload.updates) {
-    const sets = Object.entries(upd.changes)
+    const sets = [...Object.entries(upd.changes), ...(upd.defaults ?? []).map((n): [string, unknown] => [n, undefined])]
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([k, v]) => `${quoteIdent(k)} = ${formatSQLLiteral(v, colTypeMap.get(k))}`)
       .join(', ');

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { setCellsNull, setRowsDeleted } from '../src/pendingEdits.ts';
+import { setCellsTo, setRowsDeleted } from '../src/pendingEdits.ts';
+import { buildMutatePayload, buildPreviewSQL } from '../src/sqlPreview.ts';
 import { buildRowsText, type ExportRow } from '../src/rowExport.ts';
 import { emptyPendingChanges } from '../src/sqlPreview.ts';
 import type { QueryResponse } from '../src/types.ts';
@@ -72,15 +73,31 @@ test('NULL is staged only where the value differs', () => {
     updates: { 1: { name: 'edited' } },
     inserts: [{ tempId: 't', values: { name: 'n' } }],
   };
-  const next = setCellsNull(pending, result, {
+  const next = setCellsTo(pending, result, {
     existing: [
       { rowIndex: 0, colIndex: 1 },
       { rowIndex: 0, colIndex: 2 },
       { rowIndex: 1, colIndex: 1 },
     ],
     inserts: [{ tempId: 't', colName: 'name' }],
-  });
+  }, null);
   assert.deepEqual(next.updates, { 0: { name: null, meta: null } });
   assert.deepEqual(next.inserts[0].values, { name: null });
   assert.deepEqual(pending.updates, { 1: { name: 'edited' } });
+});
+
+test('DEFAULT is sent as a column name and written as DEFAULT', () => {
+  const pending = { ...emptyPendingChanges(), inserts: [{ tempId: 't', values: { name: 'n' } }] };
+  const next = setCellsTo(
+    pending,
+    result,
+    { existing: [{ rowIndex: 0, colIndex: 1 }], inserts: [{ tempId: 't', colName: 'name' }] },
+    undefined,
+  );
+  assert.deepEqual(next.inserts[0].values, {});
+  const table = result.table!;
+  assert.deepEqual(buildMutatePayload(table, result.rows, result.columns, next).updates, [
+    { pk: { id: 1 }, changes: {}, defaults: ['name'] },
+  ]);
+  assert.match(buildPreviewSQL(table, result.rows, result.columns, next), /SET "name" = DEFAULT WHERE "id" = 1;/);
 });
