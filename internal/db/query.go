@@ -70,12 +70,40 @@ type queryRegistry struct {
 	mu    sync.Mutex
 	byID  map[string]*activeQuery
 	byPID map[uint32]*activeQuery
+
+	outcomes   map[string]ExportOutcome // of the latest exports
+	outcomeIDs []string
+}
+
+// maxOutcomes is how many exports are remembered after their end.
+const maxOutcomes = 100
+
+func (r *queryRegistry) keepOutcome(id string, o ExportOutcome) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.outcomes[id] = o
+	r.outcomeIDs = append(r.outcomeIDs, id)
+	if len(r.outcomeIDs) > maxOutcomes {
+		delete(r.outcomes, r.outcomeIDs[0])
+		r.outcomeIDs = r.outcomeIDs[1:]
+	}
+}
+
+func (r *queryRegistry) outcome(id string) *ExportOutcome {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if o, ok := r.outcomes[id]; ok {
+		return &o
+	}
+	return nil
 }
 
 func newQueryRegistry() *queryRegistry {
 	return &queryRegistry{
 		byID:  make(map[string]*activeQuery),
 		byPID: make(map[uint32]*activeQuery),
+
+		outcomes: make(map[string]ExportOutcome),
 	}
 }
 
@@ -784,6 +812,9 @@ func isStatementTimeout(err error) bool {
 func (m *Manager) QueryStatus(queryID string) QueryStatus {
 	entry, ok := m.registry.get(queryID)
 	if !ok {
+		if o := m.registry.outcome(queryID); o != nil {
+			return QueryStatus{State: "done", Export: o}
+		}
 		return QueryStatus{State: "unknown"}
 	}
 	entry.mu.Lock()

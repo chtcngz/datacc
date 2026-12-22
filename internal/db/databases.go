@@ -77,12 +77,6 @@ func (m *Manager) InDatabase(ctx context.Context, name string) (Session, error) 
 	return sibling, nil
 }
 
-func closeSiblings(siblings map[string]*Manager) {
-	for _, s := range siblings {
-		s.pool.Close()
-	}
-}
-
 // listDatabases returns the server's non-template databases, sorted by name.
 func listDatabases(ctx context.Context, pool *pgxpool.Pool) ([]DatabaseInfo, error) {
 	rows, err := pool.Query(ctx, `

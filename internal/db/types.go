@@ -245,6 +245,15 @@ type QueryResponse struct {
 type QueryStatus struct {
 	State    string `json:"state"`              // "queued", "running" or "unknown"
 	Position int    `json:"position,omitempty"` // in the queue, from 1
+	// Export is how an export ended; State is "done".
+	Export *ExportOutcome `json:"export,omitempty"`
+}
+
+// ExportOutcome is what an export cannot say in its response, whose status goes out before the rows.
+type ExportOutcome struct {
+	Rows      int    `json:"rows"`
+	Truncated bool   `json:"truncated"` // there were more rows than the limit
+	Error     string `json:"error,omitempty"`
 }
 
 // QueryRequest matches the POST /api/query request body.
@@ -304,6 +313,8 @@ type ExportRequest struct {
 	Format   string `json:"format"`
 	Limit    int    `json:"limit"`
 	Filename string `json:"filename"`
+	// QueryID names the export for Cancel and QueryStatus.
+	QueryID string `json:"queryId"`
 }
 
 // TypeInfo captures minimal pg_type metadata needed for lossless conversion.

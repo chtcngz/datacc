@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 
@@ -294,7 +295,8 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	headersSent := false
-	err = sess.ExportQuery(r.Context(), w, req, func(filename, contentType string) {
+	out := newExportWriter(w)
+	err = sess.ExportQuery(r.Context(), out, req, func(filename, contentType string) {
 		headersSent = true
 		w.Header().Set("Content-Type", contentType)
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
@@ -303,6 +305,12 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil && !headersSent {
 		s.writeDBError(w, err)
+		return
+	}
+	if err != nil {
+		// The status is out. Breaking the connection is what tells the client that the file is not whole.
+		log.Printf("api: export ended early: %v", err)
+		panic(http.ErrAbortHandler)
 	}
 }
 
