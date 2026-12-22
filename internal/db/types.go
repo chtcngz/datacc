@@ -162,19 +162,26 @@ type ResultTableMeta struct {
 	Columns        []TableColumnMeta `json:"columns"`
 }
 
-// QueryResponse matches POST /api/query.
-type QueryResponse struct {
-	QueryID      string           `json:"queryId"`
+// ResultSet is what one statement returned.
+type ResultSet struct {
 	Columns      []QueryColumn    `json:"columns"`
 	Table        *ResultTableMeta `json:"table"`
 	Rows         [][]any          `json:"rows"`
 	RowCount     int              `json:"rowCount"`
 	Truncated    bool             `json:"truncated"`
-	Limit        int              `json:"limit"`
 	CommandTag   string           `json:"commandTag"`
 	AffectedRows *int64           `json:"affectedRows"`
-	DurationMs   float64          `json:"durationMs"`
-	Notices      []string         `json:"notices"`
+}
+
+// QueryResponse matches the POST /api/query response body. The ResultSet is the first statement's.
+type QueryResponse struct {
+	QueryID string `json:"queryId"`
+	ResultSet
+	// MoreResults are those of the statements after the first, in order.
+	MoreResults []ResultSet `json:"moreResults,omitempty"`
+	Limit       int         `json:"limit"`
+	DurationMs  float64     `json:"durationMs"`
+	Notices     []string    `json:"notices"`
 	// TxStatus is the state the run left its console in: "idle", "active" or "failed"; empty
 	// without a console.
 	TxStatus string `json:"txStatus,omitempty"`

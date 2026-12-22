@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type activeQuery struct {
@@ -118,7 +119,7 @@ func (r *queryRegistry) addNotice(pid uint32, msg string) {
 	}
 }
 
-// ExecuteQuery runs SQL using pgx.QueryExecModeSimpleProtocol without modifying the user's SQL.
+// ExecuteQuery runs SQL with the simple protocol, without modifying the user's SQL.
 // Rows are capped during iteration; checking for the (limit+1)th row determines Truncated.
 func (m *Manager) ExecuteQuery(ctx context.Context, req QueryRequest) (resp QueryResponse, err error) {
 	sqlText := req.SQL
@@ -165,122 +166,155 @@ func (m *Manager) ExecuteQuery(ctx context.Context, req QueryRequest) (resp Quer
 	m.registry.register(entry)
 	defer m.registry.unregister(entry)
 
-	rows, err := conn.Query(qCtx, sqlText, pgx.QueryExecModeSimpleProtocol)
+	if req.ManualTx && l.console != nil && txStatusOf(conn) == TxIdle && !controlsTransaction(sqlText) {
+		if _, err := conn.Exec(qCtx, "BEGIN"); err != nil {
+			return QueryResponse{}, err
+		}
+	}
+
+	raw, omitted, err := readResults(qCtx, pgConn, sqlText, limit, func(fds []pgconn.FieldDescription) []TypeInfo {
+		return m.columnTypes(ctx, pool, fds)
+	}, m.typeCache.Lookup)
 	if err != nil {
 		if isCancelledError(err, entry) {
 			return QueryResponse{}, ErrQueryCancelled
 		}
 		return QueryResponse{}, err
 	}
-
-	fds := rows.FieldDescriptions()
-	columns := make([]QueryColumn, len(fds))
-	colTypes := make([]TypeInfo, len(fds))
-	fieldOrigins := make([]fieldOrigin, len(fds))
-	distinctTableOIDs := make(map[uint32]struct{})
-
-	// Check if any column OID is missing from our pg_type cache (e.g. newly created enum/domain/composite).
-	missingType := false
-	for _, fd := range fds {
-		if _, ok := m.typeCache.Lookup(fd.DataTypeOID); !ok {
-			missingType = true
-			break
-		}
-	}
-	if missingType {
-		m.refreshTypeCache(ctx, pool)
+	if omitted > 0 {
+		entry.addNotice(fmt.Sprintf("%d more results are not shown", omitted))
 	}
 
-	for i, fd := range fds {
-		ti, ok := m.typeCache.Lookup(fd.DataTypeOID)
-		if !ok {
-			ti = TypeInfo{OID: fd.DataTypeOID, Name: fmt.Sprintf("oid:%d", fd.DataTypeOID), Delim: ','}
-		}
-		colTypes[i] = ti
-		columns[i] = QueryColumn{
-			Name:     fd.Name,
-			DataType: ti.Name,
-			TypeOID:  fd.DataTypeOID,
-		}
-		fieldOrigins[i] = fieldOrigin{
-			TableOID:             fd.TableOID,
-			TableAttributeNumber: fd.TableAttributeNumber,
-		}
-		if fd.TableOID != 0 {
-			distinctTableOIDs[fd.TableOID] = struct{}{}
-		}
-	}
-
-	dataRows := make([][]any, 0)
-	truncated := false
-	for rows.Next() {
-		if len(dataRows) >= limit {
-			truncated = true
-			break
-		}
-		raws := rows.RawValues()
-		row := make([]any, len(fds))
-		for i := range fds {
-			if i < len(raws) {
-				row[i] = ConvertValue(raws[i], colTypes[i], m.typeCache.Lookup)
-			} else {
-				row[i] = nil
-			}
-		}
-		dataRows = append(dataRows, row)
-	}
-
-	// Close first: it reads the statements that follow the first one, whose error counts too.
-	rows.Close()
-	rowErr := rows.Err()
-	cmdTag := rows.CommandTag()
-
-	if rowErr != nil {
-		if isCancelledError(rowErr, entry) {
-			return QueryResponse{}, ErrQueryCancelled
-		}
-		return QueryResponse{}, rowErr
-	}
-
-	var tableMeta *ResultTableMeta
-	if len(distinctTableOIDs) == 1 && len(columns) > 0 {
-		var targetOID uint32
-		for oid := range distinctTableOIDs {
-			targetOID = oid
-		}
-		if cat, catErr := loadTableCatalogByOID(qCtx, conn, targetOID); catErr == nil && cat != nil {
-			var colEditable []bool
-			tableMeta, colEditable = evaluateResultTableMeta(fieldOrigins, cat)
-			for i := range columns {
-				if i < len(colEditable) {
-					columns[i].Editable = colEditable[i]
+	results := make([]ResultSet, len(raw))
+	for i, r := range raw {
+		if tableOID, one := singleTable(r.origins); one && txStatusOf(conn) != TxFailed {
+			if cat, catErr := loadTableCatalogByOID(qCtx, conn, tableOID); catErr == nil && cat != nil {
+				var editable []bool
+				r.Table, editable = evaluateResultTableMeta(r.origins, cat)
+				for c := range r.Columns {
+					r.Columns[c].Editable = editable[c]
 				}
 			}
 		}
-	}
-
-	var affectedRows *int64
-	if len(columns) == 0 {
-		n := cmdTag.RowsAffected()
-		affectedRows = &n
+		results[i] = r.ResultSet
 	}
 
 	durationMs := math.Round(float64(time.Since(start).Microseconds())/10.0) / 100.0
 
 	return QueryResponse{
-		QueryID:      queryID,
-		Columns:      columns,
-		Table:        tableMeta,
-		Rows:         dataRows,
-		RowCount:     len(dataRows),
-		Truncated:    truncated,
-		Limit:        limit,
-		CommandTag:   cmdTag.String(),
-		AffectedRows: affectedRows,
-		DurationMs:   durationMs,
-		Notices:      entry.drainNotices(),
-		TxStatus:     l.txStatus(),
+		QueryID:     queryID,
+		ResultSet:   results[0],
+		MoreResults: results[1:],
+		Limit:       limit,
+		DurationMs:  durationMs,
+		Notices:     entry.drainNotices(),
+		TxStatus:    l.txStatus(),
 	}, nil
+}
+
+// maxResults caps the results kept of one run, for long scripts.
+const maxResults = 100
+
+type rawResult struct {
+	ResultSet
+	origins []fieldOrigin
+}
+
+// readResults runs all statements of sqlText with the simple protocol. An error of any of them is
+// the run's. At least one result is returned; omitted counts those beyond maxResults.
+func readResults(
+	ctx context.Context,
+	conn *pgconn.PgConn,
+	sqlText string,
+	limit int,
+	typesOf func([]pgconn.FieldDescription) []TypeInfo,
+	lookup TypeLookup,
+) (results []rawResult, omitted int, err error) {
+	mrr := conn.Exec(ctx, sqlText)
+	defer func() {
+		if closeErr := mrr.Close(); closeErr != nil {
+			err = closeErr
+		}
+		if len(results) == 0 { // nothing but comments
+			results = append(results, rawResult{ResultSet: emptyResultSet()})
+		}
+	}()
+	for mrr.NextResult() {
+		rr := mrr.ResultReader()
+		if len(results) == maxResults {
+			omitted++
+			_, _ = rr.Close()
+			continue
+		}
+		fds := rr.FieldDescriptions()
+		res := rawResult{ResultSet: emptyResultSet()}
+		types := typesOf(fds)
+		for i, fd := range fds {
+			res.Columns = append(res.Columns, QueryColumn{Name: fd.Name, DataType: types[i].Name, TypeOID: fd.DataTypeOID})
+			res.origins = append(res.origins, fieldOrigin{TableOID: fd.TableOID, TableAttributeNumber: fd.TableAttributeNumber})
+		}
+		for rr.NextRow() {
+			if len(res.Rows) >= limit {
+				res.Truncated = true
+				break
+			}
+			values := rr.Values()
+			row := make([]any, len(fds))
+			for i := range fds {
+				row[i] = ConvertValue(values[i], types[i], lookup)
+			}
+			res.Rows = append(res.Rows, row)
+		}
+		tag, closeErr := rr.Close()
+		if closeErr != nil {
+			return results, omitted, closeErr
+		}
+		res.RowCount = len(res.Rows)
+		res.CommandTag = tag.String()
+		if len(fds) == 0 {
+			n := tag.RowsAffected()
+			res.AffectedRows = &n
+		}
+		results = append(results, res)
+	}
+	return results, omitted, nil
+}
+
+func emptyResultSet() ResultSet {
+	return ResultSet{Columns: make([]QueryColumn, 0), Rows: make([][]any, 0)}
+}
+
+// columnTypes looks up the columns' types, reading pg_type again for one created since.
+func (m *Manager) columnTypes(ctx context.Context, pool *pgxpool.Pool, fds []pgconn.FieldDescription) []TypeInfo {
+	for _, fd := range fds {
+		if _, ok := m.typeCache.Lookup(fd.DataTypeOID); !ok {
+			m.refreshTypeCache(ctx, pool)
+			break
+		}
+	}
+	types := make([]TypeInfo, len(fds))
+	for i, fd := range fds {
+		ti, ok := m.typeCache.Lookup(fd.DataTypeOID)
+		if !ok {
+			ti = TypeInfo{OID: fd.DataTypeOID, Name: fmt.Sprintf("oid:%d", fd.DataTypeOID), Delim: ','}
+		}
+		types[i] = ti
+	}
+	return types
+}
+
+// singleTable returns the one table that a result's columns come from, if it is only one.
+func singleTable(origins []fieldOrigin) (oid uint32, one bool) {
+	for _, o := range origins {
+		if o.TableOID == 0 || o.TableOID == oid {
+			continue
+		}
+		if oid != 0 {
+			return 0, false
+		}
+		oid = o.TableOID
+	}
+	return oid, oid != 0
 }
 
 type fieldOrigin struct {

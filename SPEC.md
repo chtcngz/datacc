@@ -325,6 +325,14 @@ Tüm API yanıtları `Content-Type: application/json; charset=utf-8` döner.
 - Kullanılmayan konsol bağlantısı `10` dakika, transaction açıksa `30` dakika sonra kapatılır (`ROLLBACK`).
 - `POST /api/console/{consoleId}/close` bağlantıyı kapatır (`204`); sekme kapanırken çağrılır.
 - Birden çok ifade gönderildiğinde herhangi birinin hatası isteğin hatasıdır.
+- `manualTx: true` (sorgu ve `mutate`), açık transaction yoksa önce `BEGIN` çalıştırır; ifade zaten `BEGIN`, `COMMIT`, `ROLLBACK` gibi bir komutla başlıyorsa çalıştırmaz.
+
+#### Birden çok sonuç (`moreResults`)
+- Yanıtın üst düzey alanları ilk ifadenin sonucudur. Sonraki ifadelerinki sırayla `moreResults` dizisindedir; her biri `columns`, `table`, `rows`, `rowCount`, `truncated`, `commandTag` ve `affectedRows` alanlarını taşır. `limit` her sonuca ayrı uygulanır.
+- En fazla `100` sonuç döner; fazlası çalıştırılır, sayısı `notices` içinde bildirilir.
+
+#### `GET` / `PUT /api/workspace`
+- Açık sekmelerin (SQL metni, filtreler, bağlı olduğu veritabanı) yalnızca **sunucu belleğinde** tutulan JSON kopyasıdır; sayfa yenilenince sekmeler geri gelir. Diske ya da tarayıcıya yazılmaz, sunucu yeniden başlayınca silinir. Sonuçlar ve bağlantı bilgileri içinde yoktur. Kayıt yoksa `GET` `null` döner; `PUT` `204` döner.
 
 ---
 

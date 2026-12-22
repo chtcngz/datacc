@@ -1725,9 +1725,11 @@ export function ResultsGrid({
 
             <span className="toolbar-sep" />
 
+            {isTableTab && (
             <span className="dg-tx-label" title={isEditableTable ? `Editable table ${result.table?.schema}.${result.table?.name}` : result.table?.readOnlyReason ?? 'Read-only query'}>
               Tx: Auto
             </span>
+            )}
 
             {onViewDDL && (
               <button

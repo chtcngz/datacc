@@ -1,7 +1,10 @@
 import { useEffect, useRef } from 'react';
 
 export interface UnsavedChangesPrompt {
+  title?: string;
   lines: string[];
+  /** SQL the question is about. */
+  sql?: string;
   /** Label and action that keep the work; absent where it cannot be kept. */
   saveLabel?: string;
   onSave?: () => void;
@@ -37,15 +40,16 @@ export function UnsavedChangesModal({
         onClick={(e) => e.stopPropagation()}
         role="alertdialog"
         aria-modal="true"
-        aria-label="Unsaved changes"
+        aria-label={prompt.title ?? 'Unsaved changes'}
       >
         <div className="modal-header">
-          <span>Unsaved changes</span>
+          <span>{prompt.title ?? 'Unsaved changes'}</span>
         </div>
         <div className="unsaved-body">
           {prompt.lines.map((line) => (
             <div key={line}>{line}</div>
           ))}
+          {prompt.sql && <pre>{prompt.sql}</pre>}
         </div>
         <div className="modal-footer">
           <button type="button" className="btn btn-danger" onClick={prompt.onDiscard}>

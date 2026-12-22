@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { Compartment, EditorState, RangeSetBuilder } from '@codemirror/state';
+import { Compartment, EditorState, RangeSetBuilder, StateEffect, StateField } from '@codemirror/state';
+import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from '@codemirror/search';
 import {
   Decoration,
   type DecorationSet,
@@ -28,12 +29,19 @@ import { HighlightStyle, bracketMatching, syntaxHighlighting } from '@codemirror
 import { PostgreSQL, sql } from '@codemirror/lang-sql';
 import { tags as t } from '@lezer/highlight';
 import type { SchemaResponse, TableInfo, ThemeMode } from '../types';
-import { extractActiveStatement, findActiveStatementSpan } from '../sqlStatement';
+import { errorRange, extractActiveStatement, findActiveStatementSpan } from '../sqlStatement';
 
 export interface CursorPosition {
   line: number;
   col: number;
   selectedChars: number;
+}
+
+export interface RunError {
+  sql: string;
+  from: number;
+  position: number;
+  message: string;
 }
 
 interface SqlEditorProps {
@@ -44,7 +52,10 @@ interface SqlEditorProps {
   connectionLabel?: string;
   activeSchema?: string;
   onChange: (value: string) => void;
-  onRunStatement: (sqlText: string) => void;
+  /** `from` is where the SQL stands in the text. */
+  onRunStatement: (sqlText: string, from: number, how: 'run' | 'explain') => void;
+  /** The server's error of the last run, to mark in the text. */
+  runError?: RunError | null;
   onCursorChange?: (pos: CursorPosition) => void;
   onErrorCountChange?: (count: number) => void;
 }
@@ -55,6 +66,41 @@ interface DGCompletion extends Completion {
   dgKind: DGKind;
   dgQualifier?: string;
   dgSource?: string;
+}
+
+const setErrorMark = StateEffect.define<{ from: number; to: number; message: string } | null>();
+
+/** Underlines where the server found the error, until that text is edited or run again. */
+const errorMarkField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(marks, tr) {
+    let next = marks.map(tr.changes);
+    if (tr.docChanged) {
+      marks.between(0, tr.startState.doc.length, (from, to) => {
+        if (tr.changes.touchesRange(from, to)) next = Decoration.none;
+      });
+    }
+    for (const effect of tr.effects) {
+      if (!effect.is(setErrorMark)) continue;
+      next = effect.value
+        ? Decoration.set([
+            Decoration.mark({ class: 'cm-sql-error', attributes: { title: effect.value.message } }).range(
+              effect.value.from,
+              effect.value.to,
+            ),
+          ])
+        : Decoration.none;
+    }
+    return next;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+function markOf(error: RunError | null, doc: string) {
+  // The text may have changed since the run.
+  if (!error || doc.slice(error.from, error.from + error.sql.length) !== error.sql) return null;
+  const range = errorRange(error.sql, error.position);
+  return range && { from: error.from + range.from, to: error.from + range.to, message: error.message };
 }
 
 const PG_KEYWORDS = [
@@ -535,6 +581,7 @@ export function SqlEditor({
   activeSchema = 'public',
   onChange,
   onRunStatement,
+  runError = null,
   onCursorChange,
   onErrorCountChange,
 }: SqlEditorProps) {
@@ -568,12 +615,12 @@ export function SqlEditor({
     const el = hostRef.current;
     if (!el) return;
 
-    const handleExternalRun = () => {
+    const handleExternalRun = (e: Event) => {
       const view = viewRef.current;
       if (!view) return;
       const sel = view.state.selection.main;
       const stmt = extractActiveStatement(view.state.doc.toString(), sel.from, sel.to);
-      if (stmt) onRunRef.current(stmt);
+      if (stmt) onRunRef.current(stmt.sql, stmt.from, (e as CustomEvent).detail === 'explain' ? 'explain' : 'run');
     };
 
     el.addEventListener('datacc-run-active', handleExternalRun);
@@ -594,6 +641,9 @@ export function SqlEditor({
         bracketMatching(),
         closeBrackets(),
         activeStatementPlugin,
+        errorMarkField,
+        search({ top: true }),
+        highlightSelectionMatches(),
         sql({ dialect: PostgreSQL, upperCaseKeywords: false }),
         autocompletion({
           activateOnTyping: true,
@@ -646,7 +696,7 @@ export function SqlEditor({
             run: (view) => {
               const sel = view.state.selection.main;
               const stmt = extractActiveStatement(view.state.doc.toString(), sel.from, sel.to);
-              if (stmt) onRunRef.current(stmt);
+              if (stmt) onRunRef.current(stmt.sql, stmt.from, 'run');
               return true;
             },
           },
@@ -673,6 +723,8 @@ export function SqlEditor({
             key: 'Ctrl-Space',
             run: startCompletion,
           },
+          { key: 'Mod-r', run: openSearchPanel, scope: 'editor search-panel' },
+          ...searchKeymap,
           ...closeBracketsKeymap,
           ...historyKeymap,
           ...defaultKeymap,
@@ -721,6 +773,12 @@ export function SqlEditor({
       effects: themeCompartment.current.reconfigure(buildEditorTheme(theme)),
     });
   }, [theme]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (view) view.dispatch({ effects: setErrorMark.of(markOf(runError, view.state.doc.toString())) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tabId, runError?.sql, runError?.from, runError?.position]);
 
   return <div className="editor-host" data-tab-editor={tabId} ref={hostRef} />;
 }

@@ -68,6 +68,7 @@ type Server struct {
 	version      string
 	distFS       fs.FS
 	indexHTML    []byte
+	workspace    workspaceStore
 }
 
 // ErrorResponse matches the standard API error envelope in SPEC.md Section 5.
@@ -184,6 +185,15 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, apiPath string
 			return
 		}
 		s.handleTestConnection(w, r)
+	case "/api/workspace":
+		switch r.Method {
+		case http.MethodGet:
+			s.handleGetWorkspace(w)
+		case http.MethodPut:
+			s.handlePutWorkspace(w, r)
+		default:
+			writeMethodNotAllowed(w)
+		}
 	case "/api/schema":
 		if r.Method != http.MethodGet {
 			writeMethodNotAllowed(w)

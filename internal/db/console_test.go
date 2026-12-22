@@ -179,3 +179,75 @@ func TestEditInsideAConsoleTransaction(t *testing.T) {
 		t.Errorf("after ROLLBACK: %q", got)
 	}
 }
+
+func TestEveryStatementHasAResult(t *testing.T) {
+	f := newConsoleFixture(t)
+	r := f.run("", "UPDATE {t} SET name = 'z' WHERE id = 1; SELECT * FROM {t} ORDER BY id; SELECT 1 AS one, 2 AS two; -- end")
+	if r.CommandTag != "UPDATE 1" || r.AffectedRows == nil || *r.AffectedRows != 1 || len(r.MoreResults) != 2 {
+		t.Fatalf("unexpected results: %+v", r)
+	}
+	rows, constants := r.MoreResults[0], r.MoreResults[1]
+	if rows.RowCount != 2 || rows.Table == nil || !rows.Table.Editable || !rows.Columns[1].Editable {
+		t.Errorf("table result: %+v", rows)
+	}
+	if constants.Table != nil || fmt.Sprint(constants.Rows) != "[[1 2]]" {
+		t.Errorf("constant result: %+v", constants)
+	}
+	if r := f.run("", "-- nothing"); r.Columns == nil || r.Rows == nil || r.CommandTag != "" {
+		t.Errorf("only a comment: %+v", r)
+	}
+	if r := f.run("", strings.Repeat("SELECT 1;", maxResults+5)); len(r.MoreResults) != maxResults-1 || len(r.Notices) != 1 {
+		t.Errorf("long script: %d results, notices %v", len(r.MoreResults)+1, r.Notices)
+	}
+	big := f.run("", "SELECT * FROM generate_series(1, 11); SELECT 2")
+	if !big.Truncated || big.RowCount != 10 || big.CommandTag != "SELECT 11" || len(big.MoreResults) != 1 {
+		t.Errorf("a truncated first result: %+v", big)
+	}
+}
+
+func TestManualTransactionMode(t *testing.T) {
+	f := newConsoleFixture(t)
+	manual := ConsoleRef{ConsoleID: "c1", ManualTx: true}
+	run := func(sql string) QueryResponse {
+		t.Helper()
+		r, err := f.m.ExecuteQuery(context.Background(), QueryRequest{ConsoleRef: manual, SQL: strings.ReplaceAll(sql, "{t}", f.table)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	if r := run("UPDATE {t} SET name = 'x' WHERE id = 1"); r.TxStatus != TxActive || r.CommandTag != "UPDATE 1" {
+		t.Errorf("first statement: %+v", r)
+	}
+	if r := run("ROLLBACK"); r.TxStatus != TxIdle || len(r.Notices) != 0 {
+		t.Errorf("ROLLBACK: %+v", r)
+	}
+	if got := f.name("", 1); got != "a" {
+		t.Errorf("after ROLLBACK: %q", got)
+	}
+
+	if _, err := f.m.MutateData(context.Background(), MutateRequest{
+		ConsoleRef: manual, Schema: "public", Table: f.table,
+		Updates: []UpdateRow{{PK: map[string]any{"id": 1}, Changes: map[string]any{"name": "edited"}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if in, out := f.name("c1", 1), f.name("", 1); in != "edited" || out != "a" {
+		t.Errorf("edit before COMMIT: the console sees %q, others %q", in, out)
+	}
+	if r := run("/* a /* b */ */ -- c\n COMMIT"); r.TxStatus != TxIdle || f.name("", 1) != "edited" {
+		t.Errorf("COMMIT: %+v", r)
+	}
+}
+
+func TestControlsTransaction(t *testing.T) {
+	cases := map[string]bool{
+		"BEGIN": true, "  start transaction;": true, "commit;": true, "-- x\nROLLBACK TO s": true,
+		"/* a /* b */ c */ end": true, "": true, "SELECT 1; COMMIT": false, "update t set a=1": false, "beginning": false,
+	}
+	for in, want := range cases {
+		if got := controlsTransaction(in); got != want {
+			t.Errorf("controlsTransaction(%q) = %v, want %v", in, got, want)
+		}
+	}
+}

@@ -1,3 +1,4 @@
+import type { SavedWorkspace } from './savedWorkspace';
 import type {
   ConsoleRef,
   ApiErrorInfo,
@@ -216,6 +217,24 @@ export function closeConsole(consoleId: string): void {
     headers,
     credentials: 'omit',
     keepalive: true,
+  }).catch(() => {});
+}
+
+export function fetchWorkspace(): Promise<unknown> {
+  return apiFetch<unknown>('./api/workspace');
+}
+
+/** Also sent while the page goes away. */
+export function putWorkspace(workspace: SavedWorkspace): void {
+  const headers = new Headers({ 'Content-Type': 'application/json' });
+  if (inMemoryAuthToken) headers.set('X-Auth-Token', inMemoryAuthToken);
+  const body = JSON.stringify(workspace);
+  void fetch('./api/workspace', {
+    method: 'PUT',
+    headers,
+    body,
+    credentials: 'omit',
+    keepalive: body.length < 20_000, // browsers refuse more than 64 KB
   }).catch(() => {});
 }
 

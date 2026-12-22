@@ -1,0 +1,58 @@
+import { splitStatements } from './sqlStatement.ts';
+import type { PendingChanges, QueryResponse, ResultSet } from './types';
+
+/** One result of a run, with the statement that gave it. */
+export interface ResultTab {
+  title: string;
+  /** The whole run if its results cannot be told apart by statement. */
+  sql: string;
+  result: QueryResponse;
+}
+
+const MAX_TITLE = 32;
+
+/** As in DataGrip, a comment before the query names its result. */
+function commentTitle(sql: string): string | null {
+  const m = /^\s*(?:--([^\n]*)|\/\*([\s\S]*?)\*\/)/.exec(sql);
+  const text = (m?.[1] ?? m?.[2] ?? '').replace(/\s+/g, ' ').trim();
+  return text ? (text.length > MAX_TITLE ? `${text.slice(0, MAX_TITLE - 1)}…` : text) : null;
+}
+
+function titleOf(set: ResultSet, sql: string | undefined, index: number): string {
+  const fromComment = sql ? commentTitle(sql) : null;
+  if (fromComment) return fromComment;
+  if (set.columns.length === 0) return set.commandTag || `Statement ${index + 1}`;
+  return set.table?.name ?? `Result ${index + 1}`;
+}
+
+export function resultTabsOf(sql: string, response: QueryResponse): ResultTab[] {
+  const { moreResults = [], ...first } = response;
+  const sets: ResultSet[] = [first, ...moreResults];
+  const statements = splitStatements(sql);
+  const matched = statements.length === sets.length;
+  return sets.map((set, i) => ({
+    title: titleOf(set, matched ? statements[i].sql : undefined, i),
+    sql: matched ? statements[i].sql : sql,
+    result: { ...first, ...set },
+  }));
+}
+
+/** The result to show first: the first with rows, else the last statement's. */
+export function firstShown(tabs: ResultTab[]): number {
+  const withRows = tabs.findIndex((t) => t.result.columns.length > 0);
+  return withRows === -1 ? tabs.length - 1 : withRows;
+}
+
+/**
+ * The result as it stands after its staged edits are written, for SQL that must not run again just
+ * to show them. Inserted rows are left out: their defaults are not known.
+ */
+export function withAppliedChanges(result: QueryResponse, pending: PendingChanges): QueryResponse {
+  const rows = result.rows
+    .map((row, i) => {
+      const patch = pending.updates[i];
+      return patch ? row.map((v, c) => (result.columns[c].name in patch ? patch[result.columns[c].name] : v)) : row;
+    })
+    .filter((_, i) => !pending.deletes[i]);
+  return { ...result, rows, rowCount: rows.length };
+}

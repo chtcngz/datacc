@@ -766,3 +766,31 @@ func TestConsoleRequests(t *testing.T) {
 		t.Errorf("close: %d %v", rec.Code, f.closedConsoles)
 	}
 }
+
+func TestWorkspaceIsKept(t *testing.T) {
+	srv := newTestServer(t, &fakeDB{}, "secret")
+	do := func(method, body, token string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(method, "/explorer/x/api/workspace", strings.NewReader(body))
+		req.Header.Set("X-Auth-Token", token)
+		srv.serveHTTP(rec, req)
+		return rec
+	}
+	if got := strings.TrimSpace(do(http.MethodGet, "", "secret").Body.String()); got != "null" {
+		t.Errorf("empty workspace = %s", got)
+	}
+	if rec := do(http.MethodPut, `{"tabs":[{"sql":"select 1"}]}`, "secret"); rec.Code != http.StatusNoContent {
+		t.Errorf("put: %d", rec.Code)
+	}
+	if rec := do(http.MethodPut, `{"tabs":`, "secret"); rec.Code != http.StatusBadRequest {
+		t.Errorf("invalid JSON: %d", rec.Code)
+	}
+	if got := do(http.MethodGet, "", "secret").Body.String(); !strings.Contains(got, "select 1") {
+		t.Errorf("workspace = %s", got)
+	}
+	for _, method := range []string{http.MethodGet, http.MethodPut} {
+		if rec := do(method, "{}", "wrong"); rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s without the token: %d", method, rec.Code)
+		}
+	}
+}

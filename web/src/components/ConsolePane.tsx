@@ -40,7 +40,7 @@ interface ConsolePaneProps {
   onUpdateLimit: (tabId: string, limit: number) => void;
   onUpdateDatabase: (tabId: string, database: string) => void;
   onUpdateActiveSchema: (tabId: string, schemaName: string) => void;
-  onRunSQL: (tabId: string, sql: string) => void;
+  onRunSQL: (tabId: string, sql: string, docFrom?: number) => void;
   onCancelTab: (tabId: string) => void;
   onCursorChange: (pos: CursorPosition) => void;
   onAddRow: (tabId: string) => void;
@@ -58,6 +58,11 @@ interface ConsolePaneProps {
   onFullExport: (tabId: string, format: 'csv' | 'json') => void;
   onOpenCustomSQL: (title: string, sql: string, autoRun: boolean) => void;
   onExplainSQL: (tabId: string, sql: string) => void;
+  /** Runs again the statement whose result is in view. */
+  onReloadResult: (tabId: string) => void;
+  onSelectResult: (tabId: string, index: number) => void;
+  onSetManualTx: (tabId: string, manual: boolean) => void;
+  onEndTransaction: (tabId: string, how: 'COMMIT' | 'ROLLBACK') => void;
   onChangePage: (tabId: string, page: number) => void;
   onChangePageSize: (tabId: string, pageSize: number) => void;
   onApplyWhereOrder: (tabId: string, whereClause: string, orderByClause: string) => void;
@@ -95,6 +100,10 @@ export function ConsolePane({
   onUpdateDatabase,
   onUpdateActiveSchema,
   onRunSQL,
+  onReloadResult,
+  onSelectResult,
+  onSetManualTx,
+  onEndTransaction,
   onCancelTab,
   onCursorChange,
   onAddRow,
@@ -221,7 +230,7 @@ export function ConsolePane({
 
   const renderResultsGrid = () => (
     <ResultsGrid
-      key={activeTab.id}
+      key={`${activeTab.id}:${activeTab.activeResult}`}
       running={activeTab.running}
       elapsedMs={activeTab.elapsedMs}
       result={activeTab.result}
@@ -263,7 +272,7 @@ export function ConsolePane({
       onApplyWhereOrder={(w, o) => onApplyWhereOrder(activeTab.id, w, o)}
       onCountRows={() => onCountRows(activeTab.id)}
       onGoLastPage={() => onGoLastPage(activeTab.id)}
-      onRefresh={isTableTab ? () => onRefreshTable(activeTab.id) : activeTab.executedSql ? () => onRunSQL(activeTab.id, activeTab.executedSql) : undefined}
+      onRefresh={isTableTab ? () => onRefreshTable(activeTab.id) : activeTab.executedSql ? () => onReloadResult(activeTab.id) : undefined}
       onCancel={activeTab.running ? () => onCancelTab(activeTab.id) : undefined}
       onViewDDL={isTableTab ? () => onToggleTabViewMode(activeTab.id, 'ddl') : undefined}
     />
@@ -327,12 +336,14 @@ export function ConsolePane({
                       type="button"
                       className="btn btn-icon btn-ghost dg-tb-btn"
                       onClick={() => {
-                        if (!activeTab.running && activeTab.sql.trim()) {
-                          onExplainSQL(activeTab.id, activeTab.sql);
+                        if (!activeTab.running) {
+                          document
+                            .querySelector(`[data-tab-editor="${activeTab.id}"]`)
+                            ?.dispatchEvent(new CustomEvent('datacc-run-active', { detail: 'explain' }));
                         }
                       }}
                       disabled={activeTab.running || !activeTab.sql.trim()}
-                      title="Run EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)"
+                      title="Explain the selection or statement at cursor (measured with ANALYZE if it only reads)"
                     >
                       <EyeIcon size={13} />
                     </button>
@@ -358,13 +369,46 @@ export function ConsolePane({
                       <FormatSqlIcon size={12} />
                       <span>Format</span>
                     </button>
+                    <span className="toolbar-sep" />
+                    <select
+                      className="limit-select"
+                      title="Transaction mode: Auto commits every run, Manual waits for Commit or Rollback"
+                      aria-label="Transaction mode"
+                      value={activeTab.manualTx ? 'manual' : 'auto'}
+                      onChange={(e) => onSetManualTx(activeTab.id, e.target.value === 'manual')}
+                    >
+                      <option value="auto">Tx: Auto</option>
+                      <option value="manual">Tx: Manual</option>
+                    </select>
+                    {(activeTab.manualTx || activeTab.txStatus !== 'idle') && (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-ghost dg-text-btn"
+                          disabled={activeTab.running || activeTab.txStatus !== 'active'}
+                          title="Commit the open transaction"
+                          onClick={() => onEndTransaction(activeTab.id, 'COMMIT')}
+                        >
+                          Commit
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost dg-text-btn"
+                          disabled={activeTab.running || activeTab.txStatus === 'idle'}
+                          title="Undo everything since the transaction began"
+                          onClick={() => onEndTransaction(activeTab.id, 'ROLLBACK')}
+                        >
+                          Rollback
+                        </button>
+                      </>
+                    )}
                     {activeTab.txStatus !== 'idle' && (
                       <span
                         className={`dg-tx-label dg-tx-open ${activeTab.txStatus}`}
                         title={
                           activeTab.txStatus === 'failed'
-                            ? 'A statement failed: run ROLLBACK to go on'
-                            : 'Run COMMIT to keep the changes, or ROLLBACK to undo them'
+                            ? 'A statement failed: roll back to go on'
+                            : 'Commit keeps the changes, Rollback undoes them'
                         }
                       >
                         {activeTab.txStatus === 'failed' ? 'Transaction failed' : 'Transaction open'}
@@ -450,10 +494,15 @@ export function ConsolePane({
                     onChange={(val) => onUpdateSQL(activeTab.id, val)}
                     onCursorChange={onCursorChange}
                     onErrorCountChange={setSyntaxErrors}
-                    onRunStatement={(stmt) => {
-                      if (!activeTab.running) {
-                        onRunSQL(activeTab.id, stmt);
-                      }
+                    runError={
+                      activeTab.failedRun && activeTab.error?.position
+                        ? { ...activeTab.failedRun, position: activeTab.error.position, message: activeTab.error.message }
+                        : null
+                    }
+                    onRunStatement={(stmt, from, how) => {
+                      if (activeTab.running) return;
+                      if (how === 'explain') onExplainSQL(activeTab.id, stmt);
+                      else onRunSQL(activeTab.id, stmt, from);
                     }}
                   />
                   {syntaxErrors > 0 && (
@@ -473,7 +522,31 @@ export function ConsolePane({
           <PanelResizeHandle className="resize-handle-v" />
 
           <Panel defaultSize={60} minSize={20}>
-            <div className="island-panel">{renderResultsGrid()}</div>
+            <div className="island-panel" style={{ display: 'flex', flexDirection: 'column' }}>
+              {activeTab.results.length > 1 && (
+                <div className="result-tabs" role="tablist" aria-label="Results">
+                  {activeTab.results.map((r, i) => {
+                    const isActive = i === activeTab.activeResult;
+                    return (
+                      <button
+                        key={i}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        className={`tab-item${isActive ? ' active' : ''}`}
+                        title={r.sql.slice(0, 500)}
+                        onClick={() => onSelectResult(activeTab.id, i)}
+                      >
+                        {r.title}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+                {renderResultsGrid()}
+              </div>
+            </div>
           </Panel>
         </PanelGroup>
       )}
