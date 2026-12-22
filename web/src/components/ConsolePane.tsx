@@ -358,6 +358,18 @@ export function ConsolePane({
                       <FormatSqlIcon size={12} />
                       <span>Format</span>
                     </button>
+                    {activeTab.txStatus !== 'idle' && (
+                      <span
+                        className={`dg-tx-label dg-tx-open ${activeTab.txStatus}`}
+                        title={
+                          activeTab.txStatus === 'failed'
+                            ? 'A statement failed: run ROLLBACK to go on'
+                            : 'Run COMMIT to keep the changes, or ROLLBACK to undo them'
+                        }
+                      >
+                        {activeTab.txStatus === 'failed' ? 'Transaction failed' : 'Transaction open'}
+                      </span>
+                    )}
 
                     {activeTab.running && (
                       <span className="running-timer">

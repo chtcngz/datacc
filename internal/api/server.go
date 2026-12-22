@@ -30,6 +30,7 @@ type DB interface {
 	// InDatabase is the session of a database on the connected server ("": the connected one).
 	InDatabase(ctx context.Context, name string) (db.Session, error)
 	Cancel(ctx context.Context, queryID string) (bool, error)
+	CloseConsole(id string)
 }
 
 // RedisDB defines the Redis operations used by the HTTP API handlers.
@@ -82,6 +83,7 @@ type ErrorDetail struct {
 	Detail   string `json:"detail,omitempty"`
 	Hint     string `json:"hint,omitempty"`
 	Position int32  `json:"position,omitempty"`
+	TxStatus string `json:"txStatus,omitempty"` // of the console, see db.QueryResponse
 }
 
 // NewServer constructs a Server. If cfg.DistFS is nil, the embedded dist/ FS is used.
@@ -280,6 +282,14 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, apiPath string
 			s.handleCancelQuery(w, r, queryID)
 			return
 		}
+		if consoleID, ok := matchCloseConsolePath(apiPath); ok {
+			if r.Method != http.MethodPost {
+				writeMethodNotAllowed(w)
+				return
+			}
+			s.handleCloseConsole(w, consoleID)
+			return
+		}
 		writeError(w, http.StatusNotFound, ErrorDetail{
 			Code:    "BAD_REQUEST",
 			Message: "API endpoint not found",
@@ -288,8 +298,14 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, apiPath string
 }
 
 func matchCancelPath(apiPath string) (string, bool) {
-	const prefix = "/api/query/"
-	const suffix = "/cancel"
+	return matchIDPath(apiPath, "/api/query/", "/cancel")
+}
+
+func matchCloseConsolePath(apiPath string) (string, bool) {
+	return matchIDPath(apiPath, "/api/console/", "/close")
+}
+
+func matchIDPath(apiPath, prefix, suffix string) (string, bool) {
 	if !strings.HasPrefix(apiPath, prefix) || !strings.HasSuffix(apiPath, suffix) {
 		return "", false
 	}

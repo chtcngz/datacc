@@ -1,0 +1,309 @@
+package db
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+// ErrTransactionLost means that the caller's open transaction is gone with its connection: running
+// the statement anyway would do it outside of that transaction.
+var ErrTransactionLost = errors.New("the open transaction was rolled back because its connection was closed")
+
+// Transaction states of a console (TxStatus fields of the API).
+const (
+	TxIdle   = "idle"
+	TxActive = "active"
+	TxFailed = "failed"
+)
+
+// How long an unused console connection is kept. An open transaction holds locks, but is work of
+// the user's, so it is kept longer.
+var (
+	consoleIdleTime   = 10 * time.Minute
+	consoleTxIdleTime = 30 * time.Minute
+)
+
+// ConsoleRef names the console a request comes from. A console has a connection of its own, so its
+// transaction, SET values and temporary tables last from one run to the next and reach no other
+// tab. An empty ID runs on a pooled connection that is reset after use.
+type ConsoleRef struct {
+	ConsoleID string `json:"consoleId,omitempty"`
+	// InTransaction says that the caller believes a transaction is open; see ErrTransactionLost.
+	InTransaction bool `json:"inTransaction,omitempty"`
+}
+
+// ConsoleError is an error of a request made in a console, with the transaction state it left.
+type ConsoleError struct {
+	Err      error
+	TxStatus string
+}
+
+func (e *ConsoleError) Error() string { return e.Err.Error() }
+func (e *ConsoleError) Unwrap() error { return e.Err }
+
+type console struct {
+	owner *Manager
+	busy  chan struct{} // holds one token while the console is in use; guards the fields below
+	conn  *pgx.Conn
+	gone  bool // closed: a waiting request must start over
+	timer *time.Timer
+	until time.Time
+}
+
+// consoleRegistry holds the consoles of all databases of the connected server.
+type consoleRegistry struct {
+	mu   sync.Mutex
+	byID map[string]*console
+}
+
+func newConsoleRegistry() *consoleRegistry {
+	return &consoleRegistry{byID: make(map[string]*console)}
+}
+
+// remove takes c out if it is still the console of that id.
+func (r *consoleRegistry) remove(id string, c *console) {
+	r.mu.Lock()
+	if r.byID[id] == c {
+		delete(r.byID, id)
+	}
+	r.mu.Unlock()
+}
+
+// CloseConsole ends the connection of a console, which rolls back its open transaction.
+func (m *Manager) CloseConsole(id string) {
+	r := m.consoles
+	r.mu.Lock()
+	c := r.byID[id]
+	delete(r.byID, id)
+	r.mu.Unlock()
+	if c != nil {
+		go c.close()
+	}
+}
+
+func (m *Manager) closeAllConsoles() {
+	r := m.consoles
+	r.mu.Lock()
+	all := r.byID
+	r.byID = make(map[string]*console)
+	r.mu.Unlock()
+	for _, c := range all {
+		go c.close()
+	}
+}
+
+func (c *console) close() {
+	c.busy <- struct{}{}
+	c.shut()
+	<-c.busy
+}
+
+// shut is close for a caller that holds the console.
+func (c *console) shut() {
+	c.gone = true
+	if c.timer != nil {
+		c.timer.Stop()
+	}
+	if c.conn != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = c.conn.Close(ctx)
+		c.conn = nil
+	}
+}
+
+func (c *console) txStatus() string {
+	if c.conn == nil || c.conn.IsClosed() {
+		return TxIdle
+	}
+	return txStatusOf(c.conn)
+}
+
+func txStatusOf(conn *pgx.Conn) string {
+	switch conn.PgConn().TxStatus() {
+	case 'T':
+		return TxActive
+	case 'E':
+		return TxFailed
+	}
+	return TxIdle
+}
+
+// lease is a connection in use by one request.
+type lease struct {
+	conn    *pgx.Conn
+	console *console // nil: pooled
+	release func()
+}
+
+// fail adds the console's transaction state to err.
+func (l *lease) fail(err error) error {
+	if l.console == nil || err == nil {
+		return err
+	}
+	return &ConsoleError{Err: err, TxStatus: l.console.txStatus()}
+}
+
+func (l *lease) txStatus() string {
+	if l.console == nil {
+		return ""
+	}
+	return l.console.txStatus()
+}
+
+// lease returns the connection a request runs on; the caller must release it.
+func (m *Manager) lease(ctx context.Context, ref ConsoleRef) (*lease, error) {
+	if strings.TrimSpace(ref.ConsoleID) != "" {
+		return m.leaseConsole(ctx, ref)
+	}
+	pool, err := m.getPool()
+	if err != nil {
+		return nil, err
+	}
+	pooled, err := pool.Acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &lease{conn: pooled.Conn(), release: func() {
+		resetSession(pooled.Conn().PgConn())
+		pooled.Release() // drops a connection that is still in a transaction
+	}}, nil
+}
+
+// resetSession undoes SET, SET ROLE and temporary tables, so that a pooled connection does not
+// carry them to the next request. (DISCARD ALL would also drop the statements pgx has prepared.)
+func resetSession(c *pgconn.PgConn) {
+	if c.IsClosed() || c.TxStatus() != 'I' {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_, _ = c.Exec(ctx, "RESET SESSION AUTHORIZATION; RESET ALL; DISCARD TEMP").ReadAll()
+}
+
+func (m *Manager) leaseConsole(ctx context.Context, ref ConsoleRef) (*lease, error) {
+	r := m.consoles
+	for {
+		r.mu.Lock()
+		c := r.byID[ref.ConsoleID]
+		if c != nil && c.owner != m { // the console moved to another database
+			go c.close()
+			c = nil
+		}
+		if c == nil {
+			c = &console{owner: m, busy: make(chan struct{}, 1)}
+			r.byID[ref.ConsoleID] = c
+		}
+		r.mu.Unlock()
+
+		select {
+		case c.busy <- struct{}{}:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		if c.gone {
+			<-c.busy
+			continue
+		}
+		if c.timer != nil {
+			c.timer.Stop()
+		}
+		if err := c.open(ctx, ref); err != nil {
+			c.shut()
+			r.remove(ref.ConsoleID, c)
+			<-c.busy
+			return nil, err
+		}
+		return &lease{conn: c.conn, console: c, release: func() {
+			c.park(ref.ConsoleID)
+			<-c.busy
+		}}, nil
+	}
+}
+
+// open makes sure that the console has a live connection, and the transaction the caller counts on.
+func (c *console) open(ctx context.Context, ref ConsoleRef) error {
+	if ref.InTransaction && c.txStatus() == TxIdle {
+		return &ConsoleError{Err: ErrTransactionLost, TxStatus: TxIdle}
+	}
+	if c.conn != nil && !c.conn.IsClosed() {
+		return nil
+	}
+	pool, err := c.owner.getPool()
+	if err != nil {
+		return err
+	}
+	cfg := pool.Config().ConnConfig
+	// No named prepared statements: the user's own DISCARD ALL or DEALLOCATE ALL would drop them.
+	cfg.DefaultQueryExecMode = pgx.QueryExecModeDescribeExec
+	c.conn, err = pgx.ConnectConfig(ctx, cfg)
+	return err
+}
+
+// park starts the idle time of a console that its holder is about to let go of.
+func (c *console) park(id string) {
+	keep := consoleIdleTime
+	if c.txStatus() != TxIdle {
+		keep = consoleTxIdleTime
+	}
+	c.until = time.Now().Add(keep)
+	c.timer = time.AfterFunc(keep, func() {
+		select {
+		case c.busy <- struct{}{}:
+		default:
+			return // in use again
+		}
+		defer func() { <-c.busy }()
+		if c.gone || time.Now().Before(c.until) {
+			return
+		}
+		c.owner.consoles.remove(id, c)
+		c.shut()
+	})
+}
+
+// begin starts the transaction of a data edit. Inside the user's own transaction it is a savepoint,
+// so that only the user commits it.
+func (l *lease) begin(ctx context.Context) (editTx, error) {
+	if txStatusOf(l.conn) == TxIdle {
+		return l.conn.Begin(ctx)
+	}
+	if _, err := l.conn.Exec(ctx, "SAVEPOINT datacc_edit"); err != nil {
+		return nil, err
+	}
+	return &savepoint{Conn: l.conn}, nil
+}
+
+type editTx interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	Commit(ctx context.Context) error
+	Rollback(ctx context.Context) error
+}
+
+type savepoint struct {
+	*pgx.Conn
+	done bool
+}
+
+func (s *savepoint) Commit(ctx context.Context) error {
+	_, err := s.Exec(ctx, "RELEASE SAVEPOINT datacc_edit")
+	s.done = err == nil
+	return err
+}
+
+func (s *savepoint) Rollback(ctx context.Context) error {
+	if s.done {
+		return nil
+	}
+	s.done = true
+	_, err := s.Exec(ctx, "ROLLBACK TO SAVEPOINT datacc_edit; RELEASE SAVEPOINT datacc_edit", pgx.QueryExecModeSimpleProtocol)
+	return err
+}

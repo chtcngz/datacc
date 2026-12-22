@@ -118,7 +118,7 @@ Tüm API yanıtları `Content-Type: application/json; charset=utf-8` döner.
 ```json
 {
   "error": {
-    "code": "SQL_ERROR | UNAUTHORIZED | NOT_CONNECTED | QUERY_CANCELLED | ROW_CONFLICT | BAD_REQUEST | INTERNAL_ERROR",
+    "code": "SQL_ERROR | UNAUTHORIZED | NOT_CONNECTED | QUERY_CANCELLED | ROW_CONFLICT | TRANSACTION_LOST | BAD_REQUEST | INTERNAL_ERROR",
     "message": "İnsan tarafından okunabilir hata mesajı",
     "sqlState": "42P01",
     "detail": "Opsiyonel PostgreSQL detail",
@@ -313,6 +313,18 @@ Tüm API yanıtları `Content-Type: application/json; charset=utf-8` döner.
   - `SELECT` / `RETURNING` gibi satır üreten sorgularda `affectedRows: null` döner.
   - PostgreSQL SQL hatasında HTTP `400 Bad Request` ve `error.code = "SQL_ERROR"` (`sqlState`, `detail`, `hint`, `position` dolu) döner.
   - İptal edilen sorgularda HTTP `499` ve `error.code = "QUERY_CANCELLED"` döner.
+
+---
+
+#### Konsol bağlantısı (`consoleId`)
+- `POST /api/query`, `/api/data/mutate` ve `/api/export` gövdesinde isteğe bağlı `consoleId` alanı alır. Her konsolun **kendi PostgreSQL bağlantısı** vardır: açık transaction, `SET` değerleri ve geçici tablolar çalıştırmalar arasında korunur, başka sekmelere sızmaz.
+- `consoleId` yoksa istek havuzdaki bir bağlantıda çalışır; bağlantı bırakılırken `RESET ALL`, `RESET SESSION AUTHORIZATION` ve `DISCARD TEMP` ile sıfırlanır.
+- Yanıt ve hata nesnesi (`error.txStatus`) konsolun son durumunu taşır: `txStatus: "idle" | "active" | "failed"`.
+- `inTransaction: true`, istemcinin açık bir transaction olduğunu varsaydığını bildirir. Transaction bağlantısıyla birlikte kapanmışsa ifade çalıştırılmaz, `409` ve `TRANSACTION_LOST` döner.
+- Konsolun açık transaction'ı içindeki `/api/data/mutate` bir `SAVEPOINT` kullanır; `COMMIT` kullanıcıya aittir.
+- Kullanılmayan konsol bağlantısı `10` dakika, transaction açıksa `30` dakika sonra kapatılır (`ROLLBACK`).
+- `POST /api/console/{consoleId}/close` bağlantıyı kapatır (`204`); sekme kapanırken çağrılır.
+- Birden çok ifade gönderildiğinde herhangi birinin hatası isteğin hatasıdır.
 
 ---
 

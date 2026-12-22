@@ -35,13 +35,6 @@ type sessionResponse struct {
 	ServerVersion string `json:"serverVersion"`
 }
 
-type queryRequest struct {
-	SQL      string `json:"sql"`
-	QueryID  string `json:"queryId"`
-	Limit    int    `json:"limit"`
-	Database string `json:"database"`
-}
-
 type cancelResponse struct {
 	QueryID   string `json:"queryId"`
 	Cancelled bool   `json:"cancelled"`
@@ -158,7 +151,7 @@ func (s *Server) handleTableDDL(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
-	var req queryRequest
+	var req db.QueryRequest
 	dec := json.NewDecoder(r.Body)
 	if err := dec.Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, ErrorDetail{
@@ -180,7 +173,7 @@ func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 		s.writeDBError(w, err)
 		return
 	}
-	resp, err := sess.ExecuteQuery(r.Context(), req.QueryID, req.SQL, req.Limit)
+	resp, err := sess.ExecuteQuery(r.Context(), req)
 	if err != nil {
 		s.writeDBError(w, err)
 		return
@@ -198,6 +191,11 @@ func (s *Server) handleCancelQuery(w http.ResponseWriter, r *http.Request, query
 		QueryID:   queryID,
 		Cancelled: cancelled,
 	})
+}
+
+func (s *Server) handleCloseConsole(w http.ResponseWriter, consoleID string) {
+	s.db.CloseConsole(consoleID)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleMutate(w http.ResponseWriter, r *http.Request) {
@@ -287,49 +285,59 @@ func (s *Server) toSessionResponse(info db.SessionInfo) sessionResponse {
 }
 
 func (s *Server) writeDBError(w http.ResponseWriter, err error) {
+	status, detail := dbErrorDetail(err)
+	var consoleErr *db.ConsoleError
+	if errors.As(err, &consoleErr) {
+		detail.TxStatus = consoleErr.TxStatus
+	}
+	writeError(w, status, detail)
+}
+
+func dbErrorDetail(err error) (int, ErrorDetail) {
+	if errors.Is(err, db.ErrTransactionLost) {
+		return http.StatusConflict, ErrorDetail{
+			Code:    "TRANSACTION_LOST",
+			Message: err.Error(),
+		}
+	}
 	if errors.Is(err, db.ErrNotConnected) {
-		writeError(w, http.StatusServiceUnavailable, ErrorDetail{
+		return http.StatusServiceUnavailable, ErrorDetail{
 			Code:    "NOT_CONNECTED",
 			Message: "not connected to PostgreSQL",
-		})
-		return
+		}
 	}
 	if errors.Is(err, db.ErrQueryCancelled) {
-		writeError(w, statusClientClosedRequest, ErrorDetail{
+		return statusClientClosedRequest, ErrorDetail{
 			Code:    "QUERY_CANCELLED",
 			Message: "query was cancelled",
-		})
-		return
+		}
 	}
 	if errors.Is(err, db.ErrRowConflict) {
-		writeError(w, http.StatusConflict, ErrorDetail{
+		return http.StatusConflict, ErrorDetail{
 			Code:    "ROW_CONFLICT",
 			Message: err.Error(),
-		})
-		return
+		}
 	}
 	var badReq *db.BadRequestError
 	if errors.As(err, &badReq) {
-		writeError(w, http.StatusBadRequest, ErrorDetail{
+		return http.StatusBadRequest, ErrorDetail{
 			Code:    "BAD_REQUEST",
 			Message: badReq.Message,
-		})
-		return
+		}
 	}
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
-		writeError(w, http.StatusBadRequest, ErrorDetail{
+		return http.StatusBadRequest, ErrorDetail{
 			Code:     "SQL_ERROR",
 			Message:  pgErr.Message,
 			SQLState: pgErr.Code,
 			Detail:   pgErr.Detail,
 			Hint:     pgErr.Hint,
 			Position: pgErr.Position,
-		})
-		return
+		}
 	}
-	writeError(w, http.StatusInternalServerError, ErrorDetail{
+	return http.StatusInternalServerError, ErrorDetail{
 		Code:    "INTERNAL_ERROR",
 		Message: err.Error(),
-	})
+	}
 }

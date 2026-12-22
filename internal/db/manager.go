@@ -40,6 +40,7 @@ type Manager struct {
 	connected atomic.Bool
 	typeCache *TypeCache
 	registry  *queryRegistry
+	consoles  *consoleRegistry
 }
 
 // NewManager creates a Manager. If autoCfg.Host is non-empty, it configures auto-connection
@@ -48,6 +49,7 @@ func NewManager(ctx context.Context, autoCfg ConnectParams) *Manager {
 	m := &Manager{
 		typeCache: NewTypeCache(),
 		registry:  newQueryRegistry(),
+		consoles:  newConsoleRegistry(),
 	}
 
 	if strings.TrimSpace(autoCfg.Host) == "" {
@@ -154,6 +156,7 @@ func (m *Manager) Connect(ctx context.Context, params ConnectParams) (SessionInf
 
 	// Cancel running queries on previous pool before closing it.
 	m.CancelAll()
+	m.closeAllConsoles()
 
 	m.mu.Lock()
 	oldPool, oldSiblings := m.pool, m.siblings
@@ -208,6 +211,7 @@ func (m *Manager) SessionInfo() SessionInfo {
 // Close cancels all active queries and closes the underlying pool.
 func (m *Manager) Close() {
 	m.CancelAll()
+	m.closeAllConsoles()
 
 	m.mu.Lock()
 	pool, siblings := m.pool, m.siblings

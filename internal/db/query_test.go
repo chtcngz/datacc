@@ -92,7 +92,7 @@ func TestManagerDisconnectedState(t *testing.T) {
 	if _, err := m.GetSchema(context.Background(), false); !errors.Is(err, ErrNotConnected) {
 		t.Fatalf("expected ErrNotConnected from GetSchema, got %v", err)
 	}
-	if _, err := m.ExecuteQuery(context.Background(), "", "SELECT 1", 0); !errors.Is(err, ErrNotConnected) {
+	if _, err := m.ExecuteQuery(context.Background(), QueryRequest{SQL: "SELECT 1"}); !errors.Is(err, ErrNotConnected) {
 		t.Fatalf("expected ErrNotConnected from ExecuteQuery, got %v", err)
 	}
 	cancelled, err := m.Cancel(context.Background(), "nonexistent")

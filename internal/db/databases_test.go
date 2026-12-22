@@ -20,21 +20,27 @@ func TestInDatabaseNotConnected(t *testing.T) {
 	}
 }
 
-// Against a real server: DATACC_TEST_PG_HOST (and _PORT, _PASSWORD; user postgres) must be set.
-func TestInDatabaseRealServer(t *testing.T) {
+// realServerParams skips the test unless DATACC_TEST_PG_HOST (and _PORT, _PASSWORD; user postgres)
+// names a real server.
+func realServerParams(t *testing.T) ConnectParams {
+	t.Helper()
 	host := os.Getenv("DATACC_TEST_PG_HOST")
 	if host == "" {
 		t.Skip("DATACC_TEST_PG_HOST not set")
 	}
 	port, _ := strconv.Atoi(os.Getenv("DATACC_TEST_PG_PORT"))
-	params := ConnectParams{Host: host, Port: port, User: "postgres", Password: os.Getenv("DATACC_TEST_PG_PASSWORD"), Database: "postgres"}
+	return ConnectParams{Host: host, Port: port, User: "postgres", Password: os.Getenv("DATACC_TEST_PG_PASSWORD"), Database: "postgres"}
+}
+
+func TestInDatabaseRealServer(t *testing.T) {
+	params := realServerParams(t)
 	ctx := context.Background()
 	m := NewManager(ctx, params)
 	defer m.Close()
 
 	exec := func(s Session, sql string) QueryResponse {
 		t.Helper()
-		r, err := s.ExecuteQuery(ctx, "", sql, 10)
+		r, err := s.ExecuteQuery(ctx, QueryRequest{SQL: sql, Limit: 10})
 		if err != nil {
 			t.Fatalf("%s: %v", sql, err)
 		}
@@ -45,7 +51,7 @@ func TestInDatabaseRealServer(t *testing.T) {
 	t.Cleanup(func() {
 		c := NewManager(ctx, params)
 		defer c.Close()
-		_, _ = c.ExecuteQuery(ctx, "", `DROP DATABASE "`+name+`" WITH (FORCE)`, 1)
+		_, _ = c.ExecuteQuery(ctx, QueryRequest{SQL: `DROP DATABASE "` + name + `" WITH (FORCE)`, Limit: 1})
 	})
 
 	other, err := m.InDatabase(ctx, name)
@@ -59,7 +65,7 @@ func TestInDatabaseRealServer(t *testing.T) {
 	if r := exec(other, `SELECT current_database(), m FROM only_here`); r.Rows[0][0] != name || r.Columns[1].DataType != "mood" {
 		t.Errorf("unexpected result: %+v", r)
 	}
-	if _, err := m.ExecuteQuery(ctx, "", `SELECT * FROM only_here`, 1); err == nil {
+	if _, err := m.ExecuteQuery(ctx, QueryRequest{SQL: `SELECT * FROM only_here`, Limit: 1}); err == nil {
 		t.Error("the table is seen from the connected database")
 	}
 
@@ -80,7 +86,7 @@ func TestInDatabaseRealServer(t *testing.T) {
 	// A query of another database is cancelled through the one registry.
 	done := make(chan error, 1)
 	go func() {
-		_, err := other.ExecuteQuery(ctx, "slow", `SELECT pg_sleep(20)`, 1)
+		_, err := other.ExecuteQuery(ctx, QueryRequest{QueryID: "slow", SQL: `SELECT pg_sleep(20)`, Limit: 1})
 		done <- err
 	}()
 	deadline := time.Now().Add(5 * time.Second)

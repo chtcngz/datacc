@@ -3,6 +3,7 @@ import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import {
   ApiError,
   cancelQuery,
+  closeConsole,
   connectRedisSession,
   connectSession,
   executeQuery,
@@ -34,6 +35,7 @@ import { RedisWorkspace } from './components/RedisWorkspace';
 import { SchemaExplorer } from './components/SchemaExplorer';
 import type { CursorPosition } from './components/SqlEditor';
 import { TokenScreen } from './components/TokenScreen';
+import { UnsavedChangesModal, type UnsavedChangesPrompt } from './components/UnsavedChangesModal';
 import {
   buildMutatePayload,
   countPendingChanges,
@@ -42,7 +44,10 @@ import {
   valuesEqual,
 } from './sqlPreview';
 import { setCellsNull, setRowsDeleted, type NullEdits } from './pendingEdits';
+import { describeLoss, lossOf } from './tabLoss';
 import type {
+  ApiErrorInfo,
+  ConsoleRef,
   ConnectPayload,
   ConsoleTab,
   DatabaseSchemaState,
@@ -103,6 +108,12 @@ function buildTableSelectSQL(
   return `${parts.join(' ')};`;
 }
 
+/** A console's requests run on its own connection; a table's on a pooled one. */
+function consoleRefOf(tab: ConsoleTab | undefined): ConsoleRef {
+  if (tab?.kind !== 'console') return {};
+  return { consoleId: tab.id, inTransaction: tab.txStatus !== 'idle' };
+}
+
 function createTab(
   title: string,
   database: string,
@@ -138,6 +149,7 @@ function createTab(
     limit: 500,
     page: 0,
     pendingChanges: emptyPendingChanges(),
+    txStatus: 'idle',
     applying: false,
     mutateError: null,
     applyNotice: null,
@@ -273,7 +285,9 @@ export default function App() {
     setOtherSchemas({});
     const sameServer = prev !== null && prev.host === next.host && prev.port === next.port;
     setTabs((tabsNow) =>
-      tabsNow.map((t) => {
+      // The server has closed the consoles of the connection before.
+      tabsNow.map((tab) => {
+        const t: ConsoleTab = tab.txStatus === 'idle' ? tab : { ...tab, txStatus: 'idle' };
         if (!sameServer) return t.database ? { ...t, database: '' } : t;
         return !t.database && (t.sourceTablePreview || t.result?.table)
           ? { ...t, database: prev.database }
@@ -477,10 +491,12 @@ export default function App() {
         sourcePreview?: { schema: string; table: string } | null;
         /** For a tab opened just now, which tabsRef does not hold yet. */
         database?: string;
+        /** Likewise, its console. */
+        consoleRef?: ConsoleRef;
       },
-    ) => {
+    ): Promise<boolean> => {
       const trimmed = sqlText.trim();
-      if (!trimmed) return;
+      if (!trimmed) return false;
 
       const queryId = generateQueryId();
       const startedAt = Date.now();
@@ -513,7 +529,13 @@ export default function App() {
       );
 
       try {
-        const res = await executeQuery(trimmed, queryId, effectiveLimit, database);
+        const res = await executeQuery(
+          trimmed,
+          queryId,
+          effectiveLimit,
+          database,
+          options?.consoleRef ?? consoleRefOf(currentTab),
+        );
         setTabs((prev) =>
           prev.map((tab) => {
             if (tab.id !== tabId || tab.activeQueryId !== queryId) return tab;
@@ -525,6 +547,7 @@ export default function App() {
               startedAt: null,
               elapsedMs: res.durationMs,
               result: res,
+              txStatus: res.txStatus ?? 'idle',
               executedSql: trimmed,
               sourceTablePreview: keepSourcePreview,
               error: null,
@@ -543,11 +566,12 @@ export default function App() {
           ...prev.slice(0, 99),
         ]);
         setSession((prev) => (prev ? { ...prev, connected: true } : prev));
+        return true;
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           setAuthError('Authentication token rejected.');
           setStage('auth');
-          return;
+          return false;
         }
         const info =
           err instanceof ApiError
@@ -568,6 +592,7 @@ export default function App() {
               startedAt: null,
               elapsedMs: dur,
               error: info,
+              txStatus: info.txStatus ?? tab.txStatus,
             };
           }),
         );
@@ -583,6 +608,7 @@ export default function App() {
           },
           ...prev.slice(0, 99),
         ]);
+        return false;
       }
     },
     [],
@@ -818,6 +844,7 @@ export default function App() {
 
   // Its result is another database's: it goes, so nothing of it is applied to the new one.
   const handleUpdateDatabase = useCallback((tabId: string, database: string) => {
+    closeConsole(tabId);
     setTabs((prev) =>
       prev.map((t) =>
         t.id === tabId
@@ -831,6 +858,7 @@ export default function App() {
               mutateError: null,
               applyNotice: null,
               pendingChanges: emptyPendingChanges(),
+              txStatus: 'idle',
             }
           : t,
       ),
@@ -872,7 +900,12 @@ export default function App() {
       setTabs((prev) => [...prev, newTab]);
       setActiveTabId(newTab.id);
       if (autoRun) {
-        void handleRunSQL(newTab.id, sql, { limitOverride: 500, sourcePreview: null, database: target });
+        void handleRunSQL(newTab.id, sql, {
+          limitOverride: 500,
+          sourcePreview: null,
+          database: target,
+          consoleRef: consoleRefOf(newTab),
+        });
       }
     },
     [activeTabId, handleRunSQL],
@@ -884,6 +917,7 @@ export default function App() {
       if (closing?.running && closing.activeQueryId) {
         void cancelQuery(closing.activeQueryId).catch(() => {});
       }
+      if (closing?.kind === 'console') closeConsole(tabId);
       setTabs((prev) => {
         const remaining = prev.filter((t) => t.id !== tabId);
         if (remaining.length === 0) {
@@ -1071,11 +1105,11 @@ export default function App() {
   }, []);
 
   const handleApplyChanges = useCallback(
-    async (tabId: string) => {
+    async (tabId: string): Promise<boolean> => {
       const tab = tabsRef.current.find((t) => t.id === tabId);
-      if (!tab || !tab.result?.table?.editable || tab.applying || tab.running) return;
+      if (!tab || !tab.result?.table?.editable || tab.applying || tab.running) return false;
       const counts = countPendingChanges(tab.pendingChanges);
-      if (counts.total === 0) return;
+      if (counts.total === 0) return false;
 
       const payload = buildMutatePayload(
         tab.result.table,
@@ -1091,7 +1125,7 @@ export default function App() {
       );
 
       try {
-        const res = await mutateData({ ...payload, database: tab.database });
+        const res = await mutateData({ ...payload, database: tab.database, ...consoleRefOf(tab) });
         const notice = `Applied: ${res.inserted} inserted, ${res.updated} updated, ${res.deleted} deleted (${res.durationMs} ms)`;
         setTabs((prev) =>
           prev.map((t) =>
@@ -1114,13 +1148,14 @@ export default function App() {
             sourcePreview: tab.sourceTablePreview,
           });
         }
+        return true;
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           setAuthError('Authentication token rejected.');
           setStage('auth');
-          return;
+          return false;
         }
-        const info =
+        const info: ApiErrorInfo =
           err instanceof ApiError
             ? err.info
             : {
@@ -1128,12 +1163,92 @@ export default function App() {
                 message: err instanceof Error ? err.message : 'Mutation failed.',
               };
         setTabs((prev) =>
-          prev.map((t) => (t.id === tabId ? { ...t, applying: false, mutateError: info } : t)),
+          prev.map((t) =>
+            t.id === tabId
+              ? { ...t, applying: false, mutateError: info, txStatus: info.txStatus ?? t.txStatus }
+              : t,
+          ),
         );
+        return false;
       }
     },
     [handleRunSQL],
   );
+
+  const [unsavedPrompt, setUnsavedPrompt] = useState<UnsavedChangesPrompt | null>(null);
+  const disconnectAnswerRef = useRef<((ok: boolean) => void) | null>(null);
+  const dismissUnsavedPrompt = useCallback(() => {
+    setUnsavedPrompt(null);
+    disconnectAnswerRef.current?.(false);
+    disconnectAnswerRef.current = null;
+  }, []);
+
+  /** Runs `proceed`, after asking if it would throw away work of the tab. */
+  const guardTab = useCallback(
+    (tabId: string, action: 'reload' | 'close', proceed: () => void) => {
+      const tab = tabsRef.current.find((t) => t.id === tabId);
+      const loss = lossOf(tab, action);
+      if (!tab || !loss) {
+        proceed();
+        return;
+      }
+      const save = async () => {
+        setUnsavedPrompt(null);
+        if (loss.pending > 0 && !(await handleApplyChanges(tabId))) return;
+        if (loss.tx && !(await handleRunSQL(tabId, 'COMMIT'))) return;
+        proceed();
+      };
+      setUnsavedPrompt({
+        lines: describeLoss(loss, tab.title),
+        // A failed transaction can only be rolled back.
+        ...(loss.tx === 'failed'
+          ? {}
+          : { saveLabel: loss.tx ? 'Commit and continue' : 'Submit and continue', onSave: () => void save() }),
+        discardLabel: loss.tx ? 'Roll back' : 'Discard changes',
+        onDiscard: () => {
+          setUnsavedPrompt(null);
+          proceed();
+        },
+      });
+    },
+    [handleApplyChanges, handleRunSQL],
+  );
+
+  /** Asks before the server connection, and with it every console's transaction, ends. */
+  const confirmDisconnect = useCallback((): Promise<boolean> => {
+    const lines = tabsRef.current.flatMap((t) => {
+      const loss = lossOf(t, 'disconnect');
+      return loss ? describeLoss(loss, t.title) : [];
+    });
+    if (lines.length === 0) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      disconnectAnswerRef.current = resolve;
+      setUnsavedPrompt({
+        lines,
+        discardLabel: 'Roll back and disconnect',
+        onDiscard: () => {
+          disconnectAnswerRef.current = null;
+          setUnsavedPrompt(null);
+          resolve(true);
+        },
+      });
+    });
+  }, []);
+
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (tabsRef.current.some((t) => lossOf(t, 'close'))) e.preventDefault();
+    };
+    const onPageHide = () => {
+      for (const t of tabsRef.current) if (t.kind === 'console' && t.executedSql) closeConsole(t.id);
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      window.removeEventListener('pagehide', onPageHide);
+    };
+  }, []);
 
   useEffect(() => {
     if (stage !== 'ide') return;
@@ -1175,6 +1290,7 @@ export default function App() {
         limit: 100000,
         filename,
         database: tab.database,
+        ...(tab.sourceTablePreview ? {} : consoleRefOf(tab)),
       });
       triggerBlobDownload(blob, serverFilename);
     } catch (err) {
@@ -1254,7 +1370,9 @@ export default function App() {
   }, []);
 
   const handleActivateDataSource = useCallback(
-    async (ds: DataSourceConfig) => {
+    /** False if the user chose to stay on the current connection. */
+    async (ds: DataSourceConfig): Promise<boolean> => {
+      if (!(await confirmDisconnect())) return false;
       try {
         const sess = await connectSession({
           host: ds.host,
@@ -1275,22 +1393,27 @@ export default function App() {
         if (err instanceof ApiError && err.status === 401) {
           setAuthError('Authentication token rejected.');
           setStage('auth');
-          return;
+          return true;
         }
         setSchemaError(err instanceof Error ? err.message : 'Failed to switch data source.');
       }
+      return true;
     },
-    [enterConnection, includeSystem, loadSchema, session],
+    [confirmDisconnect, enterConnection, includeSystem, loadSchema, session],
   );
 
   const handleRemoveDataSource = useCallback(
     (dsId: string) => {
       const prevList = dataSourcesRef.current;
       if (prevList.length <= 1) return;
-      const nextList = prevList.filter((d) => d.id !== dsId);
-      setDataSources(nextList);
-      if (dsId === activeDataSourceId && nextList[0]) {
-        void handleActivateDataSource(nextList[0]);
+      const remove = () => setDataSources((prev) => prev.filter((d) => d.id !== dsId));
+      const next = prevList.find((d) => d.id !== dsId);
+      if (dsId === activeDataSourceId && next) {
+        void handleActivateDataSource(next).then((switched) => {
+          if (switched) remove();
+        });
+      } else {
+        remove();
       }
     },
     [activeDataSourceId, handleActivateDataSource],
@@ -1300,6 +1423,7 @@ export default function App() {
     async (nextList: DataSourceConfig[], selectedId: string, closeModal: boolean) => {
       const target = nextList.find((d) => d.id === selectedId);
       if (target) {
+        if (!(await confirmDisconnect())) return;
         const sess = await connectSession({
           host: target.host,
           port: Number(target.port) || 5432,
@@ -1324,7 +1448,7 @@ export default function App() {
         setPropertiesModal({ open: false, initialSelectedId: null });
       }
     },
-    [enterConnection, includeSystem, loadSchema, session],
+    [confirmDisconnect, enterConnection, includeSystem, loadSchema, session],
   );
 
   // The tab in view decides the database shown in the bars, the console and its completion.
@@ -1564,12 +1688,16 @@ export default function App() {
                   exportError={exportError}
                   onSelectTab={setActiveTabId}
                   onAddTab={() => handleAddTab()}
-                  onCloseTab={handleCloseTab}
+                  onCloseTab={(tabId) => guardTab(tabId, 'close', () => handleCloseTab(tabId))}
                   onUpdateSQL={handleUpdateSQL}
                   onUpdateLimit={handleUpdateLimit}
-                  onUpdateDatabase={handleUpdateDatabase}
+                  onUpdateDatabase={(tabId, database) =>
+                    guardTab(tabId, 'close', () => handleUpdateDatabase(tabId, database))
+                  }
                   onUpdateActiveSchema={handleUpdateActiveSchema}
-                  onRunSQL={(tabId, sql) => void handleRunSQL(tabId, sql)}
+                  onRunSQL={(tabId, sql) =>
+                    guardTab(tabId, 'reload', () => void handleRunSQL(tabId, sql))
+                  }
                   onCancelTab={(tabId) => void handleCancelTab(tabId)}
                   onCursorChange={setCursorPos}
                   onAddRow={handleAddRow}
@@ -1594,13 +1722,25 @@ export default function App() {
                   onDismissExportError={() => setExportError(null)}
                   onFullExport={(tabId, format) => void handleFullExport(tabId, format)}
                   onOpenCustomSQL={handleOpenCustomSQL}
-                  onExplainSQL={handleExplainSQL}
-                  onChangePage={handleChangePage}
-                  onChangePageSize={handleChangePageSize}
-                  onApplyWhereOrder={handleApplyWhereOrder}
+                  onExplainSQL={(tabId, sql) =>
+                    guardTab(tabId, 'reload', () => handleExplainSQL(tabId, sql))
+                  }
+                  onChangePage={(tabId, page) =>
+                    guardTab(tabId, 'reload', () => handleChangePage(tabId, page))
+                  }
+                  onChangePageSize={(tabId, size) =>
+                    guardTab(tabId, 'reload', () => handleChangePageSize(tabId, size))
+                  }
+                  onApplyWhereOrder={(tabId, where, orderBy) =>
+                    guardTab(tabId, 'reload', () => handleApplyWhereOrder(tabId, where, orderBy))
+                  }
                   onCountRows={(tabId) => void handleCountRows(tabId)}
-                  onGoLastPage={(tabId) => void handleGoLastPage(tabId)}
-                  onRefreshTable={handleRefreshTable}
+                  onGoLastPage={(tabId) =>
+                    guardTab(tabId, 'reload', () => void handleGoLastPage(tabId))
+                  }
+                  onRefreshTable={(tabId) =>
+                    guardTab(tabId, 'reload', () => handleRefreshTable(tabId))
+                  }
                   onToggleTabViewMode={handleToggleTabViewMode}
                   onRefreshDDL={handleRefreshDDL}
                   history={queryHistory}
@@ -1696,6 +1836,10 @@ export default function App() {
           onSave={handleSaveDataSources}
           onClose={() => setPropertiesModal({ open: false, initialSelectedId: null })}
         />
+      )}
+
+      {unsavedPrompt && (
+        <UnsavedChangesModal prompt={unsavedPrompt} onCancel={dismissUnsavedPrompt} />
       )}
 
       {showConnectModal && (

@@ -1,0 +1,181 @@
+package db
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+)
+
+// consoleFixture is a manager on a real server with a table t (id, name) of its own.
+type consoleFixture struct {
+	*testing.T
+	m     *Manager
+	table string
+}
+
+func newConsoleFixture(t *testing.T) *consoleFixture {
+	params := realServerParams(t)
+	f := &consoleFixture{T: t, m: NewManager(context.Background(), params), table: fmt.Sprintf("console_test_%d", time.Now().UnixNano())}
+	f.run("", "CREATE TABLE "+f.table+" (id int PRIMARY KEY, name text); INSERT INTO "+f.table+" VALUES (1, 'a'), (2, 'b')")
+	t.Cleanup(func() {
+		f.m.closeAllConsoles()
+		f.run("", "DROP TABLE "+f.table)
+		f.m.Close()
+	})
+	return f
+}
+
+func (f *consoleFixture) try(console string, inTx bool, sql string) (QueryResponse, error) {
+	return f.m.ExecuteQuery(context.Background(), QueryRequest{
+		ConsoleRef: ConsoleRef{ConsoleID: console, InTransaction: inTx}, SQL: strings.ReplaceAll(sql, "{t}", f.table), Limit: 10,
+	})
+}
+
+func (f *consoleFixture) run(console, sql string) QueryResponse {
+	f.Helper()
+	r, err := f.try(console, false, sql)
+	if err != nil {
+		f.Fatalf("%s: %v", sql, err)
+	}
+	return r
+}
+
+func (f *consoleFixture) name(console string, id int) string {
+	f.Helper()
+	return fmt.Sprint(f.run(console, fmt.Sprintf("SELECT name FROM {t} WHERE id = %d", id)).Rows[0][0])
+}
+
+func txStatusOfErr(err error) string {
+	var ce *ConsoleError
+	if errors.As(err, &ce) {
+		return ce.TxStatus
+	}
+	return ""
+}
+
+func TestConsoleKeepsItsTransaction(t *testing.T) {
+	f := newConsoleFixture(t)
+	if r := f.run("c1", "BEGIN; UPDATE {t} SET name = 'x' WHERE id = 1"); r.TxStatus != TxActive {
+		t.Errorf("after BEGIN: %q", r.TxStatus)
+	}
+	if in, out := f.name("c1", 1), f.name("c2", 1); in != "x" || out != "a" {
+		t.Errorf("before COMMIT the console sees %q, another %q", in, out)
+	}
+	if r := f.run("c1", "COMMIT"); r.TxStatus != TxIdle {
+		t.Errorf("after COMMIT: %q", r.TxStatus)
+	}
+	if got := f.name("c2", 1); got != "x" {
+		t.Errorf("after COMMIT: %q", got)
+	}
+
+	f.run("c1", "BEGIN")
+	if _, err := f.try("c1", true, "SELECT 1/0"); txStatusOfErr(err) != TxFailed {
+		t.Errorf("error in a transaction: %v, status %q", err, txStatusOfErr(err))
+	}
+}
+
+func TestConsoleClosedTransactionIsReported(t *testing.T) {
+	f := newConsoleFixture(t)
+	f.run("c1", "BEGIN; UPDATE {t} SET name = 'x' WHERE id = 1")
+	f.m.CloseConsole("c1")
+	if _, err := f.try("c1", true, "COMMIT"); !errors.Is(err, ErrTransactionLost) || txStatusOfErr(err) != TxIdle {
+		t.Errorf("COMMIT of a lost transaction: %v", err)
+	}
+	// The next run starts afresh, and the lock of the closed transaction is gone.
+	f.run("c1", "SET lock_timeout = '5s'; UPDATE {t} SET name = 'y' WHERE id = 1")
+}
+
+func TestIdleConsoleIsClosed(t *testing.T) {
+	f := newConsoleFixture(t)
+	defer func(a, b time.Duration) { consoleIdleTime, consoleTxIdleTime = a, b }(consoleIdleTime, consoleTxIdleTime)
+	consoleIdleTime, consoleTxIdleTime = 50*time.Millisecond, time.Hour
+	f.run("idle", "SELECT 1")
+	f.run("tx", "BEGIN")
+	time.Sleep(400 * time.Millisecond)
+	f.m.consoles.mu.Lock()
+	idle, tx := f.m.consoles.byID["idle"], f.m.consoles.byID["tx"]
+	f.m.consoles.mu.Unlock()
+	if idle != nil || tx == nil {
+		t.Errorf("idle console kept: %v, console in a transaction kept: %v", idle != nil, tx != nil)
+	}
+}
+
+func TestSessionSettingsStayInTheirConsole(t *testing.T) {
+	f := newConsoleFixture(t)
+	before := fmt.Sprint(f.run("", "SHOW search_path").Rows[0][0])
+	f.run("c1", "SET search_path = pg_catalog; CREATE TEMP TABLE mine (i int)")
+	f.run("", "SET search_path = pg_catalog; CREATE TEMP TABLE pooled (i int)")
+	if got := f.run("c1", "SHOW search_path").Rows[0][0]; got != "pg_catalog" {
+		t.Errorf("the console lost its search_path: %v", got)
+	}
+	f.run("c1", "SELECT * FROM mine")
+	for _, other := range []string{"", "c2"} {
+		if got := f.run(other, "SHOW search_path").Rows[0][0]; got != before {
+			t.Errorf("console %q: search_path = %v, want %v", other, got, before)
+		}
+	}
+	if _, err := f.try("", false, "SELECT * FROM pooled"); err == nil {
+		t.Error("a temporary table outlived its pooled request")
+	}
+}
+
+func TestErrorOfALaterStatementIsReported(t *testing.T) {
+	f := newConsoleFixture(t)
+	for _, console := range []string{"", "c1"} {
+		if _, err := f.try(console, false, "SELECT id FROM {t}; SELECT 1/0"); err == nil || !strings.Contains(err.Error(), "division by zero") {
+			t.Errorf("console %q: err = %v", console, err)
+		}
+	}
+}
+
+func TestCancelKeepsTheTransaction(t *testing.T) {
+	f := newConsoleFixture(t)
+	f.run("c1", "BEGIN; UPDATE {t} SET name = 'x' WHERE id = 1; SAVEPOINT s")
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.m.ExecuteQuery(context.Background(), QueryRequest{ConsoleRef: ConsoleRef{ConsoleID: "c1", InTransaction: true}, QueryID: "slow", SQL: "SELECT pg_sleep(20)"})
+		done <- err
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for ok := false; !ok && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		ok, _ = f.m.Cancel(context.Background(), "slow")
+	}
+	if err := <-done; !errors.Is(err, ErrQueryCancelled) || txStatusOfErr(err) != TxFailed {
+		t.Fatalf("cancel: %v, status %q", err, txStatusOfErr(err))
+	}
+	if _, err := f.try("c1", true, "ROLLBACK TO s; COMMIT"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.name("", 1); got != "x" {
+		t.Errorf("name = %q", got)
+	}
+}
+
+func TestEditInsideAConsoleTransaction(t *testing.T) {
+	f := newConsoleFixture(t)
+	edit := func(id int, name string) error {
+		_, err := f.m.MutateData(context.Background(), MutateRequest{
+			ConsoleRef: ConsoleRef{ConsoleID: "c1", InTransaction: true}, Schema: "public", Table: f.table,
+			Updates: []UpdateRow{{PK: map[string]any{"id": id}, Changes: map[string]any{"name": name}}},
+		})
+		return err
+	}
+	f.run("c1", "BEGIN; UPDATE {t} SET name = 'x' WHERE id = 1") // locks the row
+	if err := edit(1, "edited"); err != nil {
+		t.Fatal(err)
+	}
+	// A failed edit undoes itself, not the user's transaction.
+	if err := edit(99, "nobody"); !errors.Is(err, ErrRowConflict) || txStatusOfErr(err) != TxActive {
+		t.Errorf("edit of a missing row: %v, status %q", err, txStatusOfErr(err))
+	}
+	if in, out := f.name("c1", 1), f.name("", 1); in != "edited" || out != "a" {
+		t.Errorf("the console sees %q, others %q", in, out)
+	}
+	f.run("c1", "ROLLBACK")
+	if got := f.name("", 1); got != "a" {
+		t.Errorf("after ROLLBACK: %q", got)
+	}
+}

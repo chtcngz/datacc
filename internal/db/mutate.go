@@ -35,20 +35,21 @@ func newBadRequest(format string, args ...any) error {
 
 // MutateData executes deletes, updates, and inserts atomically inside a single PostgreSQL transaction.
 // Execution order is strictly: deletes -> updates -> inserts.
-func (m *Manager) MutateData(ctx context.Context, req MutateRequest) (MutateResponse, error) {
+func (m *Manager) MutateData(ctx context.Context, req MutateRequest) (resp MutateResponse, err error) {
 	schema := strings.TrimSpace(req.Schema)
 	table := strings.TrimSpace(req.Table)
 	if schema == "" || table == "" {
 		return MutateResponse{}, newBadRequest("schema and table are required")
 	}
 
-	pool, err := m.getPool()
+	start := time.Now()
+	l, err := m.lease(ctx, req.ConsoleRef)
 	if err != nil {
 		return MutateResponse{}, err
 	}
-
-	start := time.Now()
-	tx, err := pool.Begin(ctx)
+	defer l.release()
+	defer func() { err = l.fail(err) }()
+	tx, err := l.begin(ctx)
 	if err != nil {
 		return MutateResponse{}, err
 	}
