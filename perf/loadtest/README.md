@@ -32,3 +32,5 @@ go build -o /tmp/loadtest ./perf/loadtest
 The UI has a test of its own: start datacc on port 18080 against the same servers, then `node perf/loadtest/ui.cjs` (needs Playwright).
 
 Measurements are printed and added to `-out` (JSON lines). `-cpu 2` pins datacc to a CPU and `-mem-cgroup <dir>` puts it in a cgroup with a memory limit, which the large results need to be meaningful. `-pg-restart <command>` adds the restart test.
+
+The capacity that `main` measures changes from run to run. To compare two builds, give both the same with `-capacity <tps>`, a little below what the machine reaches, and take turns between them.

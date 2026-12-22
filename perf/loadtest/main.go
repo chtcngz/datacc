@@ -29,6 +29,8 @@ type config struct {
 	reps      int
 	soak      time.Duration
 	only      string
+	capacity  int
+	levels    string
 }
 
 var (
@@ -46,6 +48,8 @@ func main() {
 	flag.StringVar(&cfg.out, "out", "results.jsonl", "file the measurements are added to")
 	flag.IntVar(&cfg.seconds, "seconds", 20, "seconds of one step")
 	flag.IntVar(&cfg.reps, "reps", 3, "repetitions of the main test")
+	flag.IntVar(&cfg.capacity, "capacity", 0, "transactions a second to take as the application's capacity in main, so that two builds get the same load; 0 measures it")
+	flag.StringVar(&cfg.levels, "levels", "50,90", "percents of the capacity to run main at")
 	flag.StringVar(&cfg.only, "only", "", "steps of main and query to run: those whose name contains this (main always has its baseline)")
 	flag.DurationVar(&cfg.soak, "soak", 30*time.Minute, "length of the soak test")
 	flag.Parse()
