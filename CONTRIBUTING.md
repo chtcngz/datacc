@@ -18,6 +18,7 @@ Thank you for your interest in contributing to **datacc**!
 cd web
 npm ci
 npm run typecheck
+npm test
 npm run build
 
 # Backend
@@ -31,6 +32,6 @@ docker image inspect datacc:dev --format '{{.Size}}'
 
 ## Pull Requests
 1. Keep changes focused and small.
-2. Add or update unit tests for backend logic (`internal/api`, `internal/db`, `internal/redis`).
-3. Ensure `npm run typecheck`, `npm run build`, `go vet ./...`, `go test -race ./...`, and the `< 20 MB` Docker check pass before opening a PR.
+2. Add or update unit tests for backend logic (`internal/api`, `internal/db`, `internal/redis`) and frontend logic (`web/tests`).
+3. Ensure `npm run typecheck`, `npm test`, `npm run build`, `go vet ./...`, `go test -race ./...`, and the `< 20 MB` Docker check pass before opening a PR.
 4. For architectural or API contract changes, update [SPEC.md](SPEC.md) in the same PR.

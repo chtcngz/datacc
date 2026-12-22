@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildJdbcUrl, quoteIdent } from '../api';
+import { isToggleClick } from '../treeClick';
 import type {
   ColumnInfo,
   DatabaseInfo,
@@ -512,7 +513,10 @@ export function SchemaExplorer({
         <div
           className={`tree-row tree-row-table${isSel ? ' selected-node' : ''}`}
           tabIndex={0}
-          onClick={() => setSelectedNode({ database: db, schemaName: scName, table: tbl })}
+          onClick={(e) => {
+            setSelectedNode({ database: db, schemaName: scName, table: tbl });
+            if (isToggleClick(e)) toggleTableExpand(tKey, cKey);
+          }}
           onDoubleClick={() => onOpenTable(scName, tbl.name, db)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.altKey) {
@@ -524,7 +528,7 @@ export function SchemaExplorer({
             }
           }}
           onContextMenu={(e) => handleTableContextMenu(e, db, scName, tbl)}
-          title={`Click to select, double-click to open "${scName}"."${tbl.name}"`}
+          title={`Click to expand, double-click to open "${scName}"."${tbl.name}"`}
         >
           <button
             type="button"
@@ -830,16 +834,13 @@ export function SchemaExplorer({
               <div
                 className={`tree-row tree-row-ds${isSelectedDs ? ' selected-node' : ''}${isActive ? ' active-ds' : ' inactive-ds'}`}
                 tabIndex={0}
-                onClick={() => {
+                onClick={(e) => {
                   setSelectedDsId(ds.id);
                   setSelectedNode(null);
+                  if (isActive && isToggleClick(e)) toggleKey(dsKey);
                 }}
                 onDoubleClick={() => {
-                  if (!isActive) {
-                    onActivateDataSource(ds);
-                  } else {
-                    toggleKey(dsKey);
-                  }
+                  if (!isActive) onActivateDataSource(ds);
                 }}
                 onContextMenu={(e) => handleDSContextMenu(e, ds)}
                 title={`${ds.name} (${ds.host}:${ds.port}/${ds.database}) — Right-click for Properties, Ctrl+C/Ctrl+V to duplicate`}
