@@ -155,9 +155,6 @@ func (m *Manager) ExportQuery(
 		return ErrQueryCancelled
 	}
 	defer transfers.release(false)
-	if err := m.getGuard().monitor.rest(ctx); err != nil {
-		return ErrQueryCancelled
-	}
 
 	l, err := m.lease(ctx, req.ConsoleRef)
 	if err != nil {
@@ -168,7 +165,11 @@ func (m *Manager) ExportQuery(
 	m.registry.attach(entry, l.conn.PgConn(), l.console != nil)
 	defer m.registry.detach(entry)
 
-	defer m.giveWay(ctx, pool, entry, func() { m.cancelEntry(context.WithoutCancel(ctx), entry) })()
+	done, err := m.giveWay(ctx, pool, entry, func() { m.cancelEntry(context.WithoutCancel(ctx), entry) })
+	if err != nil {
+		return err
+	}
+	defer done()
 
 	restore, err := m.getGuard().limits.raiseTimeout(ctx, l.conn.PgConn(), transferTimeout)
 	if err != nil {

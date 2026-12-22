@@ -26,6 +26,7 @@ type activeQuery struct {
 	cancelled bool
 	busy      *BusyError // it was stopped to give way
 	done      bool
+	rested    time.Duration // before it began, to give way
 	notices   []string
 	queue     *slots // while it waits for its turn
 	waiter    *waiter
@@ -228,17 +229,13 @@ func (m *Manager) ExecuteQuery(ctx context.Context, req QueryRequest) (resp Quer
 			start := time.Now()
 			fast, err = queue.acquire(qCtx, fastOK, func(w *waiter) { entry.setQueue(queue, w) })
 			entry.setQueue(nil, nil)
-			if err == nil {
-				if err = guard.monitor.rest(qCtx); err != nil {
-					queue.release(fast)
-				}
-			}
 			waited += time.Since(start)
 			if err != nil {
 				return QueryResponse{}, ErrQueryCancelled
 			}
 		}
 		resp, err = m.runQuery(qCtx, req, entry, fast)
+		waited += entry.rested
 		m.registry.detach(entry)
 		if !endsTransaction(req.SQL) {
 			queue.release(fast)
@@ -312,7 +309,13 @@ func (m *Manager) runQuery(ctx context.Context, req QueryRequest, entry *activeQ
 	}
 
 	if !endsTransaction(sqlText) {
-		defer m.giveWay(ctx, pool, entry, func() { m.cancelEntry(context.WithoutCancel(ctx), entry) })()
+		done, err := m.giveWay(ctx, pool, entry, func() { m.cancelEntry(context.WithoutCancel(ctx), entry) })
+		if err != nil {
+			return QueryResponse{}, err
+		}
+		defer done()
+		entry.rested = time.Since(start)
+		start = time.Now()
 	}
 
 	stop, err := newStopper(ctx, pool, conn, sqlText)
