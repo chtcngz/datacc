@@ -140,6 +140,8 @@ interface ResultsGridProps {
   onRefresh?: () => void;
   onCancel?: () => void;
   onViewDDL?: () => void;
+  /** Describes the table, or one column of it. */
+  onQuickDoc?: (column?: string) => void;
 }
 
 type SelectedCellTarget =
@@ -499,6 +501,7 @@ export function ResultsGrid({
   onRefresh,
   onCancel,
   onViewDDL,
+  onQuickDoc,
 }: ResultsGridProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -1581,6 +1584,12 @@ export function ResultsGrid({
     if (mod && key === 'b' && onViewDDL) {
       e.preventDefault();
       onViewDDL();
+      return;
+    }
+
+    if (e.ctrlKey && !e.altKey && key === 'q' && onQuickDoc) {
+      e.preventDefault();
+      onQuickDoc(selectedCell?.colName);
       return;
     }
 

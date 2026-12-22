@@ -7,6 +7,8 @@ export interface ResultTab {
   /** The whole run if its results cannot be told apart by statement. */
   sql: string;
   result: QueryResponse;
+  /** Stays when the console runs something else. */
+  pinned?: boolean;
 }
 
 const MAX_TITLE = 32;
@@ -41,6 +43,12 @@ export function resultTabsOf(sql: string, response: QueryResponse): ResultTab[] 
 export function firstShown(tabs: ResultTab[]): number {
   const withRows = tabs.findIndex((t) => t.result.columns.length > 0);
   return withRows === -1 ? tabs.length - 1 : withRows;
+}
+
+/** The results after a run: the pinned ones stay before the new ones. */
+export function afterRun(before: ResultTab[], fresh: ResultTab[]): { results: ResultTab[]; activeResult: number } {
+  const kept = before.filter((r) => r.pinned);
+  return { results: [...kept, ...fresh], activeResult: kept.length + firstShown(fresh) };
 }
 
 /**

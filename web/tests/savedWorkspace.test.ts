@@ -8,7 +8,7 @@ const tab = (over: Partial<ConsoleTab>) =>
 
 test('tabs come back with their text, filters and place, without results', () => {
   const saved = saveWorkspace(
-    [tab({ sql: 'select 1', manualTx: true }), tab({ id: 'b', kind: 'table', title: 'orders', sql: 'SELECT …', database: 'shop', sourceTablePreview: { schema: 'public', table: 'orders' }, whereClause: 'id = 1' })],
+    [tab({ sql: 'select 1', manualTx: true, pinned: true }), tab({ id: 'b', kind: 'table', title: 'orders', sql: 'SELECT …', database: 'shop', sourceTablePreview: { schema: 'public', table: 'orders' }, whereClause: 'id = 1' })],
     'b',
   );
   const json = JSON.stringify(saved);
@@ -17,6 +17,8 @@ test('tabs come back with their text, filters and place, without results', () =>
   assert.equal(read.active, 1);
   assert.equal(read.tabs[0].sql, 'select 1');
   assert.equal(read.tabs[0].manualTx, true);
+  assert.equal(read.tabs[0].pinned, true);
+  assert.equal(read.tabs[1].pinned, false);
   assert.deepEqual(read.tabs[1].source, { schema: 'public', table: 'orders' });
   assert.equal(read.tabs[1].whereClause, 'id = 1');
 });

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { Compartment, EditorState, RangeSetBuilder, StateEffect, StateField } from '@codemirror/state';
+import { Compartment, type EditorSelection, EditorState, RangeSetBuilder, StateEffect, StateField } from '@codemirror/state';
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from '@codemirror/search';
 import {
   Decoration,
@@ -12,7 +12,7 @@ import {
   keymap,
   lineNumbers,
 } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, indentWithTab, selectParentSyntax } from '@codemirror/commands';
 import {
   acceptCompletion,
   autocompletion,
@@ -25,10 +25,20 @@ import {
   type CompletionContext,
   type CompletionResult,
 } from '@codemirror/autocomplete';
-import { HighlightStyle, bracketMatching, syntaxHighlighting } from '@codemirror/language';
+import {
+  HighlightStyle,
+  bracketMatching,
+  codeFolding,
+  foldGutter,
+  foldKeymap,
+  foldService,
+  syntaxHighlighting,
+  syntaxTree,
+} from '@codemirror/language';
 import { PostgreSQL, sql } from '@codemirror/lang-sql';
 import { tags as t } from '@lezer/highlight';
-import type { SchemaResponse, TableInfo, ThemeMode } from '../types';
+import type { SchemaResponse, ThemeMode } from '../types';
+import { findTable, objectAt, parseTableRefs, type SqlObject } from '../sqlObjects';
 import { errorRange, extractActiveStatement, findActiveStatementSpan } from '../sqlStatement';
 
 export interface CursorPosition {
@@ -58,6 +68,8 @@ interface SqlEditorProps {
   runError?: RunError | null;
   onCursorChange?: (pos: CursorPosition) => void;
   onErrorCountChange?: (count: number) => void;
+  /** Shows the table or column under the cursor: its rows, its DDL or its description. */
+  onShowObject?: (object: SqlObject, how: 'data' | 'ddl' | 'doc') => void;
 }
 
 type DGKind = 'table' | 'view' | 'column' | 'pk' | 'schema' | 'keyword' | 'function';
@@ -67,6 +79,62 @@ interface DGCompletion extends Completion {
   dgQualifier?: string;
   dgSource?: string;
 }
+
+const setGrownFrom = StateEffect.define<EditorSelection[]>();
+
+/** The selections that Ctrl+W grew from, until the text or selection changes in another way. */
+const grownFrom = StateField.define<EditorSelection[]>({
+  create: () => [],
+  update(stack, tr) {
+    for (const effect of tr.effects) if (effect.is(setGrownFrom)) return effect.value;
+    return tr.docChanged || tr.selection ? [] : stack;
+  },
+});
+
+function growSelection(view: EditorView): boolean {
+  const { state } = view;
+  let next: EditorSelection | null = null;
+  selectParentSyntax({ state, dispatch: (tr) => (next = tr.newSelection) });
+  if (next) {
+    view.dispatch({
+      selection: next,
+      effects: setGrownFrom.of([...state.field(grownFrom), state.selection]),
+      userEvent: 'select',
+    });
+  }
+  return true;
+}
+
+function shrinkSelection(view: EditorView): boolean {
+  const stack = view.state.field(grownFrom);
+  const last = stack.at(-1);
+  if (last) {
+    view.dispatch({
+      selection: last,
+      effects: setGrownFrom.of(stack.slice(0, -1)),
+      scrollIntoView: true,
+      userEvent: 'select',
+    });
+  }
+  return true;
+}
+
+/** Lets a list or subquery in parentheses fold; the grammar only folds statements and comments. */
+const foldParens = foldService.of((state, lineStart, lineEnd) => {
+  let range: { from: number; to: number } | null = null;
+  syntaxTree(state).iterate({
+    from: lineStart,
+    to: lineEnd,
+    enter: (node) => {
+      if (range) return false;
+      if (node.name === 'Parens' && node.from >= lineStart && node.to > lineEnd) {
+        range = { from: node.from + 1, to: node.to - 1 };
+      }
+      return undefined;
+    },
+  });
+  return range;
+});
 
 const setErrorMark = StateEffect.define<{ from: number; to: number; message: string } | null>();
 
@@ -214,6 +282,17 @@ function buildEditorTheme(mode: ThemeMode) {
         textAlign: 'right',
         fontSize: '12px',
       },
+      '.cm-foldGutter .cm-gutterElement': {
+        color: 'var(--text-muted)',
+        cursor: 'pointer',
+        padding: '0 3px 0 0',
+      },
+      '.cm-foldPlaceholder': {
+        backgroundColor: 'var(--accent-soft)',
+        border: '1px solid var(--border)',
+        color: 'var(--text-secondary)',
+        padding: '0 5px',
+      },
       '.cm-activeLine': {
         backgroundColor: mode === 'dark' ? 'rgba(255,255,255,0.025)' : 'rgba(37,99,235,0.04)',
       },
@@ -328,49 +407,6 @@ function countSqlSyntaxErrors(text: string): number {
   if (inDouble) errors++;
   if (parens !== 0) errors++;
   return errors;
-}
-
-function parseTableRefs(sqlText: string): Array<{ schema?: string; table: string; alias?: string }> {
-  const refs: Array<{ schema?: string; table: string; alias?: string }> = [];
-  const re = /\b(?:from|join|update|into)\s+((?:"[^"]+"|[A-Za-z_][A-Za-z0-9_]*)(?:\.(?:"[^"]+"|[A-Za-z_][A-Za-z0-9_]*))?)(?:\s+(?:as\s+)?([A-Za-z_][A-Za-z0-9_]*))?/gi;
-  const stopWords = new Set(['where', 'on', 'set', 'join', 'left', 'right', 'inner', 'outer', 'cross', 'full', 'group', 'order', 'limit', 'offset', 'having', 'union', 'values', 'select', 'returning']);
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(sqlText)) !== null) {
-    const rawTarget = m[1].replace(/"/g, '');
-    const parts = rawTarget.split('.');
-    const schema = parts.length === 2 ? parts[0] : undefined;
-    const table = parts.length === 2 ? parts[1] : parts[0];
-    const rawAlias = m[2];
-    const alias = rawAlias && !stopWords.has(rawAlias.toLowerCase()) ? rawAlias : undefined;
-    refs.push({ schema, table, alias });
-  }
-  return refs;
-}
-
-function findTable(
-  schema: SchemaResponse | null,
-  tableName: string,
-  schemaName?: string,
-  activeSchema?: string,
-): { schema: string; table: TableInfo } | null {
-  if (!schema) return null;
-  const tLower = tableName.toLowerCase();
-  if (schemaName) {
-    const sc = schema.schemas.find((s) => s.name.toLowerCase() === schemaName.toLowerCase());
-    const t = sc?.tables.find((x) => x.name.toLowerCase() === tLower);
-    return sc && t ? { schema: sc.name, table: t } : null;
-  }
-  const preferredOrder = [
-    ...(activeSchema ? [activeSchema] : []),
-    'public',
-    ...schema.schemas.map((s) => s.name),
-  ];
-  for (const sName of preferredOrder) {
-    const sc = schema.schemas.find((s) => s.name === sName);
-    const t = sc?.tables.find((x) => x.name.toLowerCase() === tLower);
-    if (sc && t) return { schema: sc.name, table: t };
-  }
-  return null;
 }
 
 function buildDataGripCompletionSource(
@@ -584,6 +620,7 @@ export function SqlEditor({
   runError = null,
   onCursorChange,
   onErrorCountChange,
+  onShowObject,
 }: SqlEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -591,6 +628,7 @@ export function SqlEditor({
   const onRunRef = useRef(onRunStatement);
   const onCursorRef = useRef(onCursorChange);
   const onErrorCountRef = useRef(onErrorCountChange);
+  const onShowObjectRef = useRef(onShowObject);
   const metaRef = useRef({ schema, connectionLabel, activeSchema });
   const themeCompartment = useRef(new Compartment());
 
@@ -598,6 +636,7 @@ export function SqlEditor({
   onRunRef.current = onRunStatement;
   onCursorRef.current = onCursorChange;
   onErrorCountRef.current = onErrorCountChange;
+  onShowObjectRef.current = onShowObject;
   metaRef.current = { schema, connectionLabel, activeSchema };
 
   const completionSource = useMemo(() => buildDataGripCompletionSource(() => metaRef.current), []);
@@ -631,10 +670,21 @@ export function SqlEditor({
     const host = hostRef.current;
     if (!host) return;
 
+    const showObject = (how: 'data' | 'ddl' | 'doc') => (view: EditorView) => {
+      const { schema: meta, activeSchema: inSchema } = metaRef.current;
+      const found = objectAt(view.state.doc.toString(), view.state.selection.main.head, meta, inSchema);
+      if (found) onShowObjectRef.current?.(found, how);
+      return true;
+    };
+
     const state = EditorState.create({
       doc: value,
       extensions: [
         lineNumbers(),
+        codeFolding(),
+        foldGutter(),
+        foldParens,
+        grownFrom,
         highlightActiveLineGutter(),
         highlightActiveLine(),
         history(),
@@ -723,6 +773,14 @@ export function SqlEditor({
             key: 'Ctrl-Space',
             run: startCompletion,
           },
+          { key: 'Mod-b', run: showObject('ddl') },
+          { key: 'Ctrl-q', run: showObject('doc') },
+          { key: 'F4', run: showObject('data') },
+          // In a browser tab Ctrl+W closes the tab before the page sees it, hence the second key.
+          { key: 'Mod-w', run: growSelection },
+          { win: 'Shift-Alt-ArrowRight', linux: 'Shift-Alt-ArrowRight', run: growSelection },
+          { win: 'Shift-Alt-ArrowLeft', linux: 'Shift-Alt-ArrowLeft', run: shrinkSelection },
+          ...foldKeymap,
           { key: 'Mod-r', run: openSearchPanel, scope: 'editor search-panel' },
           ...searchKeymap,
           ...closeBracketsKeymap,

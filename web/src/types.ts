@@ -259,6 +259,8 @@ export interface PendingChanges {
 
 export interface ConsoleTab {
   id: string;
+  /** Stands first and stays when others are closed. */
+  pinned?: boolean;
   kind: 'console' | 'table';
   viewMode?: 'data' | 'ddl';
   title: string;
