@@ -59,9 +59,18 @@ export interface ConnectionLimits {
 }
 
 export interface QueryStatus {
-  state: 'queued' | 'running' | 'unknown';
+  state: 'queued' | 'running' | 'done' | 'unknown';
   /** In the queue, from 1. */
   position?: number;
+  /** How an export ended. */
+  export?: ExportOutcome;
+}
+
+export interface ExportOutcome {
+  rows: number;
+  /** There were more rows than an export takes. */
+  truncated: boolean;
+  error?: string;
 }
 
 export interface ConnectPayload {

@@ -122,8 +122,33 @@ func (m *Manager) ExportQuery(
 		return err
 	}
 
+	if req.QueryID == "" {
+		req.QueryID = GenerateUUIDv4()
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	entry := &activeQuery{queryID: req.QueryID, cancel: cancel}
+	m.registry.register(entry)
+	var out ExportOutcome
+	defer func() {
+		if err != nil && entry.wasCancelled() {
+			err = ErrQueryCancelled
+		}
+		if err != nil {
+			out.Error = err.Error()
+		}
+		m.registry.unregister(entry)
+		m.registry.keepOutcome(req.QueryID, out)
+	}()
+	// A write to a client that does not read would not notice that the export is cancelled.
+	if a, ok := w.(interface{ Abort() }); ok {
+		defer context.AfterFunc(ctx, a.Abort)()
+	}
+
 	transfers := m.getGuard().transfers
-	if _, err := transfers.acquire(ctx, false, nil); err != nil {
+	_, err = transfers.acquire(ctx, false, func(w *waiter) { entry.setQueue(transfers, w) })
+	entry.setQueue(nil, nil)
+	if err != nil {
 		return ErrQueryCancelled
 	}
 	defer transfers.release(false)
@@ -134,6 +159,8 @@ func (m *Manager) ExportQuery(
 	}
 	defer l.release()
 	defer func() { err = l.fail(err) }()
+	m.registry.attach(entry, l.conn.PgConn(), l.console != nil)
+	defer m.registry.detach(entry)
 
 	restore, err := m.getGuard().limits.raiseTimeout(ctx, l.conn.PgConn(), transferTimeout)
 	if err != nil {
@@ -184,14 +211,16 @@ func (m *Manager) ExportQuery(
 		if setHeaders != nil {
 			setHeaders(filename, "text/csv; charset=utf-8")
 		}
-		return streamCSV(w, rows, colNames, colTypes, m.typeCache.Lookup, limit, stop)
+		out.Rows, out.Truncated, err = streamCSV(w, rows, colNames, colTypes, m.typeCache.Lookup, limit, stop)
+		return err
 	}
 
 	filename := SanitizeExportFilename(req.Filename, "export", ".json")
 	if setHeaders != nil {
 		setHeaders(filename, "application/json; charset=utf-8")
 	}
-	return streamJSON(w, rows, colNames, colTypes, m.typeCache.Lookup, limit, stop)
+	out.Rows, out.Truncated, err = streamJSON(w, rows, colNames, colTypes, m.typeCache.Lookup, limit, stop)
+	return err
 }
 
 // transferTimeout is the time limit of an export or import, which also waits for the network.
@@ -213,16 +242,16 @@ func streamCSV(
 	lookup TypeLookup,
 	limit int,
 	stop *stopper,
-) error {
+) (count int, truncated bool, err error) {
 	cw := csv.NewWriter(w)
 	if err := cw.Write(colNames); err != nil {
-		return err
+		return count, truncated, err
 	}
 
 	record := make([]string, len(colNames))
-	count := 0
 	for rows.Next() {
 		if count >= limit {
+			truncated = true
 			break
 		}
 		raws := rows.RawValues()
@@ -235,15 +264,15 @@ func streamCSV(
 			}
 		}
 		if err := cw.Write(record); err != nil {
-			return err
+			return count, truncated, err
 		}
 		count++
 	}
 	cw.Flush()
 	if err := closeRows(rows, stop); err != nil {
-		return err
+		return count, truncated, err
 	}
-	return cw.Error()
+	return count, truncated, cw.Error()
 }
 
 func streamJSON(
@@ -254,25 +283,25 @@ func streamJSON(
 	lookup TypeLookup,
 	limit int,
 	stop *stopper,
-) error {
+) (count int, truncated bool, err error) {
 	dedup := DeduplicateColumnNames(colNames)
 	encodedKeys := make([][]byte, len(dedup))
 	for i, name := range dedup {
 		b, err := json.Marshal(name)
 		if err != nil {
-			return err
+			return count, truncated, err
 		}
 		encodedKeys[i] = b
 	}
 
 	if _, err := io.WriteString(w, "["); err != nil {
-		return err
+		return count, truncated, err
 	}
 
-	count := 0
 	var lineBuf bytes.Buffer
 	for rows.Next() {
 		if count >= limit {
+			truncated = true
 			break
 		}
 		raws := rows.RawValues()
@@ -294,30 +323,30 @@ func streamJSON(
 			}
 			encodedVal, err := json.Marshal(val)
 			if err != nil {
-				return err
+				return count, truncated, err
 			}
 			lineBuf.Write(encodedVal)
 		}
 		lineBuf.WriteByte('}')
 		if _, err := w.Write(lineBuf.Bytes()); err != nil {
-			return err
+			return count, truncated, err
 		}
 		count++
 	}
 
 	if err := closeRows(rows, stop); err != nil {
-		return err
+		return count, truncated, err
 	}
 	if count > 0 {
 		if _, err := io.WriteString(w, "\n]\n"); err != nil {
-			return err
+			return count, truncated, err
 		}
 	} else {
 		if _, err := io.WriteString(w, "]\n"); err != nil {
-			return err
+			return count, truncated, err
 		}
 	}
-	return nil
+	return count, truncated, nil
 }
 
 func formatCSVCell(val any) string {

@@ -476,6 +476,9 @@ datacc, bağlandığı sunucuya yük olmamalıdır:
 
 ---
 
+- **Sonuç:** Durum kodu satırlardan önce gider. Bu yüzden dışa aktarma yarıda kalırsa bağlantı kesilir (gövde eksik biter) ve istemci dosyayı kaydetmez. İsteğe bağlı `queryId` ile `GET /api/query/{queryId}` sonucu verir: `{"state": "done", "export": {"rows": 100000, "truncated": true}}`; hata varsa `export.error`. `truncated`, sınırdan fazla satır olduğunu söyler ve arayüz bunu bildirir. Son 100 dışa aktarma hatırlanır.
+- `queryId` ile iptal edilebilir. İstemci 30 saniye hiç veri almazsa dışa aktarma bırakılır. Yeni bağlantı ve kapanış süren dışa aktarmaları iptal eder, beklemez.
+
 ### 5.7.1 `POST /api/import`
 - **İstek gövdesi:** İlk satır (en çok 1 MB) JSON'dur, satırlar onun ardından gelir ve bellekte biriktirilmeden `COPY ... FROM STDIN (FORMAT csv)` ile yazılır (en çok 1 GB). Tırnaksız boş alan `NULL`, tırnaklı boş alan boş metindir.
 ```

@@ -337,3 +337,71 @@ func TestBlockingTransactionEnds(t *testing.T) {
 		t.Errorf("rows are now %q", got)
 	}
 }
+
+// abortable is a client that takes nothing until it is aborted.
+type stuckClient struct{ aborted chan struct{} }
+
+func (c *stuckClient) Write([]byte) (int, error) {
+	<-c.aborted
+	return 0, errors.New("client is gone")
+}
+func (c *stuckClient) Abort() { close(c.aborted) }
+
+func TestConnectAndCloseDoNotWaitForExports(t *testing.T) {
+	params := realServerParams(t)
+	m := NewManager(context.Background(), params)
+	start := func(id string) chan error {
+		done := make(chan error, 1)
+		go func() {
+			done <- m.ExportQuery(context.Background(), &stuckClient{make(chan struct{})}, ExportRequest{SQL: "SELECT repeat('x', 100000) FROM generate_series(1, 1000)", Format: "json", QueryID: id}, nil)
+		}()
+		time.Sleep(300 * time.Millisecond)
+		return done
+	}
+	quick := func(what string, f func()) {
+		t.Helper()
+		begin := time.Now()
+		f()
+		if took := time.Since(begin); took > 2*time.Second {
+			t.Errorf("%s took %s", what, took)
+		}
+	}
+	first := start("e1")
+	quick("connect", func() {
+		if _, err := m.Connect(context.Background(), params); err != nil {
+			t.Error(err)
+		}
+		if err := <-first; !errors.Is(err, ErrQueryCancelled) {
+			t.Errorf("export: %v", err)
+		}
+	})
+	if s := m.QueryStatus("e1"); s.State != "done" || s.Export == nil || s.Export.Error == "" {
+		t.Errorf("status of the cut export: %+v", s)
+	}
+	second := start("e2")
+	quick("close", m.Close)
+	<-second
+}
+
+func TestExportOutcome(t *testing.T) {
+	f := newConsoleFixture(t)
+	export := func(id, sql string, limit int) ExportOutcome {
+		t.Helper()
+		var out strings.Builder
+		_ = f.m.ExportQuery(context.Background(), &out, ExportRequest{SQL: sql, Format: "csv", Limit: limit, QueryID: id}, nil)
+		s := f.m.QueryStatus(id)
+		if s.State != "done" || s.Export == nil {
+			t.Fatalf("%s: %+v", id, s)
+		}
+		return *s.Export
+	}
+	if o := export("all", "SELECT generate_series(1, 5)", 5); o != (ExportOutcome{Rows: 5}) {
+		t.Errorf("whole: %+v", o)
+	}
+	if o := export("cut", "SELECT generate_series(1, 6)", 5); o != (ExportOutcome{Rows: 5, Truncated: true}) {
+		t.Errorf("over the limit: %+v", o)
+	}
+	if o := export("fails", "SELECT 1/(i-4000) FROM generate_series(1, 9000) i", 0); o.Rows == 0 || !strings.Contains(o.Error, "division by zero") {
+		t.Errorf("failed on the way: %+v", o)
+	}
+}

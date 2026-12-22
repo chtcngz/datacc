@@ -1,6 +1,8 @@
+import { cutExportMessage } from './exportOutcome.ts';
 import type { SavedWorkspace } from './savedWorkspace';
 import type {
   ConsoleRef,
+  ExportOutcome,
   ApiErrorInfo,
   CancelResponse,
   ConnectPayload,
@@ -257,24 +259,38 @@ export async function exportQueryBlob(payload: ConsoleRef & {
   limit?: number;
   filename?: string;
   database: string;
-}): Promise<{ blob: Blob; filename: string }> {
+}): Promise<{ blob: Blob; filename: string; outcome?: ExportOutcome }> {
+  const queryId = generateQueryId();
+  const outcomeOf = () => fetchQueryStatus(queryId).then((s) => s.export, () => undefined);
   const headers = new Headers({ 'Content-Type': 'application/json' });
   if (inMemoryAuthToken) {
     headers.set('X-Auth-Token', inMemoryAuthToken);
   }
-  const resp = await fetch('./api/export', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(payload),
-    credentials: 'omit',
-  });
+  let resp: Response;
+  try {
+    resp = await fetch('./api/export', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ ...payload, queryId }),
+      credentials: 'omit',
+    });
+  } catch {
+    throw new Error(cutExportMessage(await outcomeOf()));
+  }
   if (!resp.ok) {
     throw await parseErrorResponse(resp);
   }
   const fallback = `${payload.filename || 'export'}.${payload.format}`;
   const filename = parseFilenameFromDisposition(resp.headers.get('Content-Disposition'), fallback);
-  const blob = await resp.blob();
-  return { blob, filename };
+  let blob: Blob;
+  try {
+    blob = await resp.blob();
+  } catch {
+    throw new Error(cutExportMessage(await outcomeOf()));
+  }
+  const outcome = await outcomeOf();
+  if (outcome?.error) throw new Error(cutExportMessage(outcome));
+  return { blob, filename, outcome };
 }
 
 /** Copies rows (see copyCsv) into a table, made first if `createSql` is given. All go in or none. */

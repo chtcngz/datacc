@@ -49,6 +49,7 @@ import { QuickDoc } from './components/QuickDoc';
 import { RedisWorkspace } from './components/RedisWorkspace';
 import { SchemaExplorer } from './components/SchemaExplorer';
 import { SearchEverywhere, type SearchItem } from './components/SearchEverywhere';
+import { truncatedExportNotice } from './exportOutcome';
 import { queuePositionOf } from './queueStatus';
 import type { CursorPosition } from './components/SqlEditor';
 import { StructureDialog, type StructureChange } from './components/StructureDialog';
@@ -1594,7 +1595,7 @@ export default function App() {
     setExporting(true);
     setExportError(null);
     try {
-      const { blob, filename: serverFilename } = await exportQueryBlob({
+      const { blob, filename: serverFilename, outcome } = await exportQueryBlob({
         sql: exportSQL,
         format,
         limit: 100000,
@@ -1603,6 +1604,8 @@ export default function App() {
         ...(tab.sourceTablePreview ? {} : consoleRefOf(tab)),
       });
       triggerBlobDownload(blob, serverFilename);
+      const notice = truncatedExportNotice(outcome);
+      if (notice) setTabs((prev) => prev.map((t) => (t.id === tabId ? { ...t, applyNotice: notice } : t)));
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setAuthError('Authentication token rejected.');

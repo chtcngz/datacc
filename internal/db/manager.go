@@ -211,10 +211,7 @@ func (m *Manager) Connect(ctx context.Context, params ConnectParams) (SessionInf
 	}
 	m.connected.Store(true)
 
-	if oldPool != nil {
-		oldPool.Close()
-	}
-	closeSiblings(oldSiblings)
+	go closePools(oldPool, oldSiblings) // waits for what still runs there
 
 	log.Printf("db: connected manually to PostgreSQL at %s:%d/%s", normalized.Host, normalized.Port, normalized.Database)
 	return m.SessionInfo(), nil
@@ -266,10 +263,28 @@ func (m *Manager) Close() {
 	m.mu.Unlock()
 
 	m.connected.Store(false)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		closePools(pool, siblings)
+	}()
+	select {
+	case <-done:
+	case <-time.After(closeTimeout):
+		log.Printf("db: connections still in use after %s", closeTimeout)
+	}
+}
+
+// closeTimeout bounds the wait for connections in use when datacc ends.
+const closeTimeout = 3 * time.Second
+
+func closePools(pool *pgxpool.Pool, siblings map[string]*Manager) {
 	if pool != nil {
 		pool.Close()
 	}
-	closeSiblings(siblings)
+	for _, s := range siblings {
+		s.pool.Close()
+	}
 }
 
 func (m *Manager) getPool() (*pgxpool.Pool, error) {
