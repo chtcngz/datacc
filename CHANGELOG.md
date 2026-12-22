@@ -3,6 +3,20 @@
 All notable changes to **datacc** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0](https://github.com/chtcngz/datacc/compare/v0.9.0...v0.10.0) (2026-12-22)
+
+
+### Features
+
+* chart of a result ([#19](https://github.com/chtcngz/datacc/issues/19)) ([d761228](https://github.com/chtcngz/datacc/commit/d7612284fe1efbf0082e7974638b6679c7414bd7))
+* compare the structure and data of tables ([#18](https://github.com/chtcngz/datacc/issues/18)) ([ddd1b79](https://github.com/chtcngz/datacc/commit/ddd1b797346e1a5b7ce5ceb5c6ff18499f9e56a0))
+* diagram of tables and foreign keys ([#17](https://github.com/chtcngz/datacc/issues/17)) ([ecc215e](https://github.com/chtcngz/datacc/commit/ecc215e00f850e1818360406f6a62fea98935744))
+* edit join results, transposed and record views ([#16](https://github.com/chtcngz/datacc/issues/16)) ([598fb70](https://github.com/chtcngz/datacc/commit/598fb704aedabd1007b94daa193195a4dd939f28))
+* functions, types and triggers in the tree, structure dialogs, query parameters ([#14](https://github.com/chtcngz/datacc/issues/14)) ([8b9ffec](https://github.com/chtcngz/datacc/commit/8b9ffec2ad79f0ca8590115796690b5114603283))
+* **grid:** sort by several columns, move and pin columns, totals of the selection ([#11](https://github.com/chtcngz/datacc/issues/11)) ([99e0c69](https://github.com/chtcngz/datacc/commit/99e0c69565fd9ce9adfef5606bc9356ae247eb79))
+* import CSV, TSV and JSON files into a table ([#15](https://github.com/chtcngz/datacc/issues/15)) ([5e815fd](https://github.com/chtcngz/datacc/commit/5e815fd5c4e619bc136b3a7a5a6c22c16c49f392))
+* **ui:** search everywhere, pinned tabs, quick documentation, tree menus and folding ([#13](https://github.com/chtcngz/datacc/issues/13)) ([b8c6219](https://github.com/chtcngz/datacc/commit/b8c621906613c1c6f706346230e96d43546277e3))
+
 ## [0.9.0](https://github.com/chtcngz/datacc/compare/v0.8.0...v0.9.0) (2026-12-22)
 
 
