@@ -4822,3 +4822,114 @@ button.col-sort-icon:hover {
   align-items: center;
   gap: 8px;
 }
+
+/* Diagram of tables and their foreign keys. */
+.modal-card.diagram-modal {
+  max-width: none;
+  max-height: none;
+  width: calc(100vw - 40px);
+  height: calc(100vh - 40px);
+}
+.diagram-tools,
+.diagram-tools label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 400;
+}
+.diagram-tools {
+  gap: 10px;
+}
+.diagram-count,
+.diagram-zoom {
+  color: var(--text-muted);
+}
+.diagram-zoom {
+  min-width: 36px;
+  text-align: center;
+}
+.diagram-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg-canvas);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+.diagram-canvas:active {
+  cursor: grabbing;
+}
+.diagram-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+.diagram-table {
+  cursor: move;
+}
+.diagram-table text {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  fill: var(--text-primary);
+}
+.diagram-table text.name {
+  font-family: var(--font-ui);
+  font-weight: 600;
+}
+.diagram-table text.type {
+  fill: var(--text-muted);
+}
+.diagram-table text.mark {
+  font-size: 10px;
+  font-weight: 700;
+}
+.diagram-table text.pk {
+  fill: var(--warning);
+}
+.diagram-table text.fk {
+  fill: var(--accent);
+}
+.diagram-table .body {
+  fill: var(--bg-panel);
+  stroke: var(--border);
+}
+.diagram-table.main .body,
+.diagram-table.active .body {
+  stroke: var(--accent);
+}
+.diagram-table.active .body {
+  stroke-width: 2px;
+}
+.diagram-table .rule {
+  stroke: var(--border);
+}
+.diagram-link path {
+  fill: none;
+}
+.diagram-link .hit {
+  stroke: transparent;
+  stroke-width: 10px;
+}
+.diagram-link .line {
+  stroke: var(--text-muted);
+  stroke-width: 1.3px;
+}
+.diagram-link circle {
+  fill: var(--text-muted);
+  stroke: none;
+}
+.diagram-link.lit .line,
+.diagram-link:hover .line {
+  stroke: var(--accent);
+  stroke-width: 2px;
+}
+.diagram-link.lit circle,
+.diagram-link:hover circle {
+  fill: var(--accent);
+}

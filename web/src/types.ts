@@ -132,6 +132,8 @@ export interface KeyInfo {
   type: 'primary' | 'unique' | 'foreign';
   columns: string[];
   definition: string;
+  /** What a foreign key points to; the columns match the key's in order. */
+  references?: { schema: string; table: string; columns: string[] };
 }
 
 export interface SchemaInfo {

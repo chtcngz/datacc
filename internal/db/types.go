@@ -94,6 +94,15 @@ type KeyInfo struct {
 	Type       string   `json:"type"` // "primary", "unique", or "foreign"
 	Columns    []string `json:"columns"`
 	Definition string   `json:"definition"`
+	// References is what a foreign key points to.
+	References *KeyTarget `json:"references,omitempty"`
+}
+
+// KeyTarget is the referenced side of a foreign key; Columns match the key's in order.
+type KeyTarget struct {
+	Schema  string   `json:"schema"`
+	Table   string   `json:"table"`
+	Columns []string `json:"columns"`
 }
 
 // SchemaInfo describes a PostgreSQL namespace.
