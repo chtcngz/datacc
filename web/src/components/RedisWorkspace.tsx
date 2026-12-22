@@ -606,7 +606,11 @@ export function RedisWorkspace({
             <div className="island-panel">
               <RedisConsole
                 db={activeDB}
-                onCommandExecuted={() => {
+                onCommandExecuted={(db) => {
+                  if (db !== activeDB) {
+                    void handleSelectDB(db);
+                    return;
+                  }
                   void handleScan(pattern, '0', false);
                   if (selectedKey) void loadKey(selectedKey);
                 }}

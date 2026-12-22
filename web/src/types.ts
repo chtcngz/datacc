@@ -539,6 +539,8 @@ export interface RedisCommandResponse {
   result: unknown;
   formatted: string;
   durationMs: number;
+  /** The logical database the console is on now. */
+  db: number;
 }
 
 export interface RedisInfoResponse {

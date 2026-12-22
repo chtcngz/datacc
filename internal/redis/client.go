@@ -19,6 +19,7 @@ const (
 
 type conn struct {
 	netConn net.Conn
+	db      int // the logical database that is selected
 	r       *bufio.Reader
 }
 
@@ -64,6 +65,7 @@ func dialRedis(ctx context.Context, p ConnectParams) (*conn, error) {
 			_ = c.close()
 			return nil, fmt.Errorf("SELECT %d failed: %w", p.DB, err)
 		}
+		c.db = p.DB
 	}
 
 	return c, nil
@@ -77,12 +79,23 @@ func (c *conn) setDeadline(ctx context.Context) {
 	}
 }
 
+func (c *conn) selectDB(ctx context.Context, db int) error {
+	if c.db == db {
+		return nil
+	}
+	if _, err := c.do(ctx, "SELECT", strconv.Itoa(db)); err != nil {
+		return err
+	}
+	c.db = db
+	return nil
+}
+
 func (c *conn) do(ctx context.Context, args ...string) (RESPValue, error) {
 	c.setDeadline(ctx)
 	if err := writeCommand(c.netConn, args...); err != nil {
 		return RESPValue{}, err
 	}
-	val, err := readValue(c.r)
+	val, err := readReply(c.r)
 	if err != nil {
 		return RESPValue{}, err
 	}
@@ -115,7 +128,7 @@ func (c *conn) pipeline(ctx context.Context, cmds [][]string) ([]RESPValue, erro
 	}
 	results := make([]RESPValue, len(cmds))
 	for i := range cmds {
-		v, err := readValue(c.r)
+		v, err := readReply(c.r)
 		if err != nil {
 			return nil, err
 		}

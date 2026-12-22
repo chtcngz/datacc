@@ -4,7 +4,8 @@ import { PlayIcon, TerminalIcon, TrashIcon } from './Icons';
 
 interface RedisConsoleProps {
   db: number;
-  onCommandExecuted: (args: string[]) => void;
+  /** With the logical database the console is on after the command. */
+  onCommandExecuted: (db: number) => void;
 }
 
 interface LogEntry {
@@ -80,7 +81,7 @@ export function RedisConsole({ db, onCommandExecuted }: RedisConsoleProps) {
       ]);
       const head = res.args[0]?.toUpperCase();
       if (head && MUTATING_CMDS.has(head)) {
-        onCommandExecuted(res.args);
+        onCommandExecuted(res.db);
       }
     } catch (err) {
       seqRef.current += 1;

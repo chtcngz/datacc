@@ -493,7 +493,9 @@ datacc, bağlandığı sunucuya yük olmamalıdır:
 Tüm `/api/redis/*` uç noktaları `AUTH_TOKEN` doğrulaması ve subpath (`/explorer/<id>/api/redis/...`) kurallarına tabidir.
 - `GET /api/redis/session` — Mevcut Redis bağlantı durumu, sürüm, `dbSize`, `usedMemoryHuman`, `databases`.
 - `POST /api/redis/session/connect` — Bellek-içi Redis bağlantısı (`host`, `port`, `username`, `password`, `db`, `tls`).
-- `POST /api/redis/db` — Aktif Redis DB değiştirme (`{ "db": 1 }`).
+- `POST /api/redis/db` — Bir mantıksal veritabanını doğrular ve oradan görünen oturumu döner (`{ "db": 1 }`). Sunucuda seçim tutulmaz.
+- **Pencereler:** İstekler `X-Redis-DB` başlığıyla mantıksal veritabanını, `X-Window-Id` ile pencereyi söyler; bir pencerenin seçimi diğerlerini etkilemez. Başlık yoksa bağlantının veritabanı geçerlidir. Her pencerenin konsolu kendi bağlantısını kullanır (en çok 8, 5 dakika boşta kalınca kapanır), bu yüzden bekleyen bir komut (`BLPOP`) ya da `MULTI` başkasını etkilemez.
+- **Boyut sınırları:** Metin değerinin ilk 1 MB'ı okunur (`truncated: true`, `size` tam boyut; arayüzde salt okunur). 32 MB'tan büyük yanıt okunmaz, `REDIS_ERROR` döner. 100.000'den çok anahtar varken `KEYS` çalıştırılmaz.
 - `GET /api/redis/keys?pattern=*&cursor=0&count=200` — `SCAN` + pipeline `TYPE`/`TTL` (asla `KEYS *` değil).
 - `GET /api/redis/key?key=...` — Tipine göre anahtar detayı (`string`, `hash`, `list`, `set`, `zset`, `stream`).
 - `PUT /api/redis/key` — Anahtar oluşturma/güncelleme, TTL (`set_ttl`), yeniden adlandırma (`rename`) ve koleksiyon mutasyonları (`hset`, `hdel`, `rpush`, `lpush`, `lset`, `lrem_index`, `sadd`, `srem`, `zadd`, `zrem`).
