@@ -195,7 +195,7 @@ Tüm API yanıtları `Content-Type: application/json; charset=utf-8` döner.
 datacc, bağlandığı sunucuya yük olmamalıdır:
 - Süre sınırları her bağlantıda `SET` ile kurulur. Sunucunun, veritabanının ya da rolün daha sıkı sınırı gevşetilmez. Kullanıcı kendi konsolunda `SET statement_timeout` ile değiştirebilir. Dışa ve içe aktarmanın ifade sınırı 10 dakikadır.
 - `maxConnections` dolunca boş havuz bağlantısı, yoksa en uzun süredir kullanılmayan ve açık transaction'ı olmayan konsol bağlantısı kapatılır. Konsollar 2 bağlantıyı diğer işlere bırakır. 4 saniyede yer açılmazsa `503` ve `CONNECTION_LIMIT` döner.
-- `maxQueries` kadar sorgu aynı anda çalışır, fazlası geliş sırasıyla bekler. Tek bir okuma ifadesi, yer yoksa ek bir **hızlı şeritte** 2 saniye denenir; yetmezse sıraya girer. Yalnızca `COMMIT` / `ROLLBACK` sıraya girmez.
+- `maxQueries` kadar sorgu aynı anda çalışır, fazlası geliş sırasıyla bekler. Tek bir okuma ifadesi, yer yoksa ek bir **hızlı şeritte** 1 saniye denenir (önce en yeni gelen); yetmezse sıraya girer. Yalnızca `COMMIT` / `ROLLBACK` sıraya girmez.
 - Aynı anda en çok 2 dışa ya da içe aktarma çalışır.
 - Konsolda çalışan ifade yokken açık duran bir transaction, başkalarını `lockTimeoutSec` kadar bekletirse geri alınır; konsolun sonraki isteği nedenini söyleyen `TRANSACTION_LOST` alır.
 - Sorgular paralel işçi kullanmaz (`max_parallel_workers_per_gather = 0`); kullanıcı konsolunda açabilir.
