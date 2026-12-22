@@ -156,6 +156,15 @@ export function moveSelection(
     : selectCell(pos);
 }
 
+/** The next cell in reading order, or null at the end of the grid. */
+export function tabSelection(sel: GridSelection, order: GridOrder, dir: 1 | -1): GridSelection | null {
+  if (!sel.lead) return null;
+  const width = order.cols.length;
+  const at = order.rows.indexOf(sel.lead.row) * width + order.cols.indexOf(sel.lead.col) + dir;
+  if (at < 0 || at >= order.rows.length * width) return null;
+  return selectCell({ row: order.rows[Math.floor(at / width)], col: order.cols[at % width] });
+}
+
 export function isCellSelected(sel: GridSelection, row: string, col: number): boolean {
   return sel.cells.get(row)?.has(col) ?? false;
 }

@@ -45,6 +45,7 @@ import {
   triggerBlobDownload,
   valuesEqual,
 } from './sqlPreview';
+import type { RelatedRows } from './cellCondition';
 import { setCellsNull, setRowsDeleted, type NullEdits } from './pendingEdits';
 import { firstShown, resultTabsOf, withAppliedChanges } from './resultTabs';
 import { lastConsoleNumber, readWorkspace, saveWorkspace, type SavedTab } from './savedWorkspace';
@@ -949,13 +950,16 @@ export default function App() {
   }, []);
 
   const handleOpenTable = useCallback(
-    (schemaName: string, tableName: string, database: string) => {
+    (schemaName: string, tableName: string, database: string, where = '', summary = '') => {
+      const title = summary ? `${tableName}: ${summary}` : tableName;
       const existing = tabsRef.current.find(
         (t) =>
           t.kind === 'table' &&
           (t.database || sessionDbRef.current) === database &&
           t.sourceTablePreview?.schema === schemaName &&
-          t.sourceTablePreview?.table === tableName,
+          t.sourceTablePreview?.table === tableName &&
+          t.title === title &&
+          (!where || t.whereClause === where),
       );
       if (existing) {
         setActiveTabId(existing.id);
@@ -965,14 +969,23 @@ export default function App() {
         }
         return;
       }
-      const sql = buildTableSelectSQL(schemaName, tableName, '', '', 500, 0);
+      const sql = buildTableSelectSQL(schemaName, tableName, where, '', 500, 0);
       const src = { schema: schemaName, table: tableName };
-      const newTab = createTab(tableName, database, sql, src, 'table', 'data');
+      const newTab = { ...createTab(title, database, sql, src, 'table', 'data'), whereClause: where };
       setTabs((prev) => [...prev, newTab]);
       setActiveTabId(newTab.id);
       void handleRunSQL(newTab.id, sql, { limitOverride: 500, sourcePreview: src, database });
     },
     [handleRunSQL, handleRefreshTable],
+  );
+
+  const handleOpenRelated = useCallback(
+    (tabId: string, related: RelatedRows) => {
+      const from = tabsRef.current.find((t) => t.id === tabId);
+      const database = from?.database || sessionDbRef.current;
+      handleOpenTable(related.schema, related.table, database, related.where, related.summary);
+    },
+    [handleOpenTable],
   );
 
   const handleOpenCustomSQL = useCallback(
@@ -1911,6 +1924,7 @@ export default function App() {
                   onApplyWhereOrder={(tabId, where, orderBy) =>
                     guardTab(tabId, 'reload', () => handleApplyWhereOrder(tabId, where, orderBy))
                   }
+                  onOpenRelated={handleOpenRelated}
                   onCountRows={(tabId) => void handleCountRows(tabId)}
                   onGoLastPage={(tabId) =>
                     guardTab(tabId, 'reload', () => void handleGoLastPage(tabId))

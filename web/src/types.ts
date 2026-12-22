@@ -172,6 +172,17 @@ export interface ResultTableMeta {
   readOnlyReason: string | null;
   primaryKey: string[];
   columns: TableColumnMeta[];
+  foreignKeys: TableRelation[];
+  referencedBy: TableRelation[];
+}
+
+/** A foreign key seen from one of its tables: `columns` are that table's, the rest the other's. */
+export interface TableRelation {
+  name: string;
+  columns: string[];
+  schema: string;
+  table: string;
+  otherColumns: string[];
 }
 
 /** What one statement returned. */

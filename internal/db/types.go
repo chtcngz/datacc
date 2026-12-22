@@ -160,6 +160,8 @@ type ResultTableMeta struct {
 	ReadOnlyReason *string           `json:"readOnlyReason"`
 	PrimaryKey     []string          `json:"primaryKey"`
 	Columns        []TableColumnMeta `json:"columns"`
+	ForeignKeys    []TableRelation   `json:"foreignKeys"`
+	ReferencedBy   []TableRelation   `json:"referencedBy"`
 }
 
 // ResultSet is what one statement returned.

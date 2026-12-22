@@ -29,6 +29,7 @@ import {
   isHitSelected,
   isRowSelected,
   moveSelection,
+  tabSelection,
   parseRowKey,
   selectAll,
   selectCell,
@@ -39,6 +40,8 @@ import {
   type GridOrder,
   type GridSelection,
 } from '../gridSelection';
+import { addCondition, conditionsFor, relatedRows, type RelatedRows } from '../cellCondition';
+import { isDateTimeType, readableDate, typedCharacter } from '../cellText';
 import type { NullEdits } from '../pendingEdits';
 import { buildRowsText, ROW_FORMATS, type ExportRow, type RowFormat } from '../rowExport';
 import { detectExplainPlan, ExplainPlanView } from './ExplainPlan';
@@ -58,7 +61,9 @@ import {
   DownloadIcon,
   DuplicateIcon,
   EyeIcon,
+  ChevronRightIcon,
   FilterIcon,
+  TableIcon,
   FirstPageIcon,
   KeyIcon,
   LastPageIcon,
@@ -126,6 +131,7 @@ interface ResultsGridProps {
   onChangePage?: (page: number) => void;
   onChangePageSize?: (pageSize: number) => void;
   onApplyWhereOrder?: (whereClause: string, orderByClause: string) => void;
+  onOpenRelated?: (related: RelatedRows) => void;
   onCountRows?: () => void;
   onGoLastPage?: () => void;
   onRefresh?: () => void;
@@ -316,6 +322,7 @@ function renderCellContent(value: unknown, dataType: string) {
   if (typeof value === 'object') {
     return <span className="cell-json">{formatCellPlainText(value)}</span>;
   }
+  if (isDateTimeType(dataType)) return readableDate(String(value));
   return String(value);
 }
 
@@ -475,6 +482,7 @@ export function ResultsGrid({
   onChangePage,
   onChangePageSize,
   onApplyWhereOrder,
+  onOpenRelated,
   onCountRows,
   onGoLastPage,
   onRefresh,
@@ -633,6 +641,19 @@ export function ResultsGrid({
     };
   }, [showExportMenu, showColMenu, showPageSizeMenu, showPageMoreMenu]);
 
+  // Ctrl+F5 would otherwise reload the whole page, wherever the focus is.
+  const refreshRef = useRef<(() => void) | undefined>(undefined);
+  refreshRef.current = running ? undefined : onRefresh;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'F5' || !(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      if (!document.querySelector('.modal-backdrop')) refreshRef.current?.();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   // Close Preview SQL modal on Escape.
   useEffect(() => {
     if (!showPreviewModal) return;
@@ -670,6 +691,17 @@ export function ResultsGrid({
     return map;
   }, [result?.table]);
 
+  /** The columns that point to another table, with its name; keys not wholly in the result are left out. */
+  const foreignCols = useMemo(() => {
+    const names = new Set(result?.columns.map((c) => c.name));
+    const map = new Map<string, string>();
+    for (const key of result?.table?.foreignKeys ?? []) {
+      if (!key.columns.every((c) => names.has(c))) continue;
+      for (const c of key.columns) if (!map.has(c)) map.set(c, key.table);
+    }
+    return map;
+  }, [result]);
+
   const pendingCounts = useMemo(() => countPendingChanges(pendingChanges), [pendingChanges]);
   const isEditableTable = Boolean(result?.table?.editable);
   const explainPlan = useMemo(() => detectExplainPlan(result), [result]);
@@ -702,7 +734,7 @@ export function ResultsGrid({
         header: () => (
           <div
             className="col-hdr-inline"
-            title={`${col.name} (${col.dataType}, oid ${col.typeOid})${meta?.isPrimaryKey ? ' · PK' : ''}${col.editable ? ' · editable' : ''}\nClick: sort · Ctrl+click: select column`}
+            title={`${col.name} (${col.dataType}, oid ${col.typeOid})${meta?.isPrimaryKey ? ' · PK' : ''}${foreignCols.has(col.name) ? ` · FK to ${foreignCols.get(col.name)}` : ''}${col.editable ? ' · editable' : ''}\nClick: sort · Ctrl+click: select column`}
           >
             {renderColumnTypeIcon(col.dataType, Boolean(meta?.isPrimaryKey))}
             <span className="col-name">{col.name || '?column?'}</span>
@@ -728,7 +760,7 @@ export function ResultsGrid({
         cell: (ctx) => renderCellContent(ctx.getValue(), col.dataType),
       };
     });
-  }, [result, visibleColumnsMeta, colMetaMap, columnFilters]);
+  }, [result, visibleColumnsMeta, colMetaMap, columnFilters, foreignCols]);
 
   const data = useMemo(() => {
     const raw = result?.rows ?? [];
@@ -763,8 +795,9 @@ export function ResultsGrid({
       if (!needle) return true;
       const cells = row.original;
       for (let i = 0; i < cells.length; i++) {
-        const text = formatCellPlainText(cells[i]).toLowerCase();
-        if (text.includes(needle)) return true;
+        const text = formatCellPlainText(cells[i]);
+        if (text.toLowerCase().includes(needle)) return true;
+        if (isDateTimeType(result?.columns[i]?.dataType ?? '') && readableDate(text).includes(needle)) return true;
       }
       return false;
     },
@@ -964,7 +997,7 @@ export function ResultsGrid({
   ]);
 
   const openEditorForCell = useCallback(
-    (target: SelectedCellTarget) => {
+    (target: SelectedCellTarget, typed?: string) => {
       if (!result || !isEditableTable) return;
       const info = getCellMetaAndValue(target);
       if (!info || !info.editable) return;
@@ -977,7 +1010,7 @@ export function ResultsGrid({
             : String(info.value);
 
       // JSON/ARRAY or multiline text automatically opens right Value Editor panel!
-      if (isJSONDataType(info.col.dataType) || isArrayDataType(info.col.dataType) || rawText.includes('\n')) {
+      if (isJSONDataType(info.col.dataType) || isArrayDataType(info.col.dataType) || (typed === undefined && rawText.includes('\n'))) {
         setEditing(null);
         setSelectedCell(target);
         setShowValuePanel(true);
@@ -1003,10 +1036,10 @@ export function ResultsGrid({
         nullable: info.nullable,
         hasDefault: info.hasDefault,
         initialUnsetOrNull,
-        touched: false,
+        touched: typed !== undefined,
         currentValue: info.value,
         hasCurrentValue: info.hasValue,
-        draftText: rawText,
+        draftText: typed ?? rawText,
         validationError: null,
       });
     },
@@ -1180,6 +1213,14 @@ export function ResultsGrid({
     [result, pendingChanges],
   );
 
+  /** The rows that the foreign keys on a cell's column point to. */
+  const foreignRowsOf = (target: SelectedCellTarget): RelatedRows[] => {
+    const keys = result?.table?.foreignKeys.filter((k) => k.columns.includes(target.colName)) ?? [];
+    const row = keys.length > 0 ? getRowDataForTarget(target)?.effectiveRow : undefined;
+    if (!result || !row) return [];
+    return keys.map((k) => relatedRows(k, result.columns, row)).filter((r): r is RelatedRows => r !== null);
+  };
+
   const handleGridContextMenu = (e: React.MouseEvent) => {
     const el = e.target as Element;
     if (el.closest('.editing')) return;
@@ -1226,15 +1267,16 @@ export function ResultsGrid({
     return info.value === null ? 'NULL' : formatCellPlainText(info.value);
   };
 
+  const targetAt = (row: string, col: number): SelectedCellTarget => ({
+    ...parseRowKey(row),
+    colIndex: col,
+    colName: result?.columns[col]?.name ?? '',
+    dataType: result?.columns[col]?.dataType ?? '',
+  });
+
   /** One cell is copied as its value; more are copied as tab-separated text. */
   const copySelection = () => {
     if (!result || summary.cellCount === 0) return;
-    const targetAt = (row: string, col: number): SelectedCellTarget => ({
-      ...parseRowKey(row),
-      colIndex: col,
-      colName: result.columns[col].name,
-      dataType: result.columns[col].dataType,
-    });
     if (summary.cellCount === 1) {
       void handleCopyText(cellPlainText(targetAt(summary.rows[0], summary.cols[0])), false, 'Copied cell');
       return;
@@ -1448,6 +1490,23 @@ export function ResultsGrid({
 
     if (!selectedCell) return;
 
+    if (e.key === 'Tab' && !mod && !e.altKey && !transpose) {
+      const next = tabSelection(selection, order, e.shiftKey ? -1 : 1);
+      if (next) {
+        e.preventDefault();
+        setSelection(next);
+        scrollLeadIntoView(next);
+      }
+      return;
+    }
+
+    if (e.key === 'F4') {
+      e.preventDefault();
+      const related = foreignRowsOf(selectedCell)[0];
+      if (related) onOpenRelated?.(related);
+      return;
+    }
+
     if (e.key === 'Enter' || e.key === 'F2') {
       e.preventDefault();
       openEditorForCell(selectedCell);
@@ -1487,6 +1546,13 @@ export function ResultsGrid({
       const next = moveSelection(selection, order, move[0], move[1], e.shiftKey);
       setSelection(next);
       scrollLeadIntoView(next);
+      return;
+    }
+
+    const typed = typedCharacter(e.nativeEvent);
+    if (typed !== null && selectedInfo?.editable) {
+      e.preventDefault();
+      openEditorForCell(selectedCell, typed);
     }
   };
 
@@ -2388,6 +2454,10 @@ export function ResultsGrid({
                                     className="in-cell-input"
                                     value={editing.draftText}
                                     autoFocus
+                                    onFocus={(e) => {
+                                      const end = e.currentTarget.value.length;
+                                      e.currentTarget.setSelectionRange(end, end);
+                                    }}
                                     onChange={(e) =>
                                       setEditing({
                                         ...editing,
@@ -2618,6 +2688,10 @@ export function ResultsGrid({
                                     className="in-cell-input"
                                     value={editing.draftText}
                                     autoFocus
+                                    onFocus={(e) => {
+                                      const end = e.currentTarget.value.length;
+                                      e.currentTarget.setSelectionRange(end, end);
+                                    }}
                                     onChange={(e) =>
                                       setEditing({
                                         ...editing,
@@ -2677,6 +2751,29 @@ export function ResultsGrid({
                               )
                             ) : (
                               renderCellContent(val, colMeta.dataType)
+                            )}
+                            {!isEditingHere && val !== null && foreignCols.has(colMeta.name) && onOpenRelated && (
+                              <button
+                                type="button"
+                                className="cell-fk-btn"
+                                tabIndex={-1}
+                                title={`Go to ${foreignCols.get(colMeta.name)} (F4)`}
+                                aria-label={`Go to ${foreignCols.get(colMeta.name)}`}
+                                onMouseDown={(e) => e.stopPropagation()}
+                                onDoubleClick={(e) => e.stopPropagation()}
+                                onClick={() => {
+                                  const related = foreignRowsOf({
+                                    kind: 'existing',
+                                    rowIndex: origRowIdx,
+                                    colIndex: cIdx,
+                                    colName: colMeta.name,
+                                    dataType: colMeta.dataType,
+                                  })[0];
+                                  if (related) onOpenRelated(related);
+                                }}
+                              >
+                                <ChevronRightIcon size={11} />
+                              </button>
                             )}
                           </td>
                         );
@@ -3093,6 +3190,24 @@ export function ResultsGrid({
             : `Row #${target.rowIndex + 1} · ${target.colName}`;
         const insertTitle = result.table ? `INSERT ${result.table.name}` : 'SQL INSERT';
         const formats = ROW_FORMATS.filter((f) => !f.existingOnly || selectedRefs.existing.length > 0);
+        const conditions =
+          isTableTab && onApplyWhereOrder && info
+            ? conditionsFor(
+                info.col,
+                multi && selectedCols.has(target.colIndex)
+                  ? summary.rows
+                      .filter((row) => isCellSelected(selection, row, target.colIndex))
+                      .map((row) => getCellMetaAndValue(targetAt(row, target.colIndex))?.value)
+                  : [info.value],
+              )
+            : [];
+        const foreign = multi || !onOpenRelated ? [] : foreignRowsOf(target);
+        const rowNow = nRows === 1 && onOpenRelated ? getRowDataForTarget(target)?.effectiveRow : undefined;
+        const referencing = rowNow
+          ? (result.table?.referencedBy ?? [])
+              .map((r) => relatedRows(r, result.columns, rowNow))
+              .filter((r): r is RelatedRows => r !== null)
+          : [];
         const nulls = info?.editable || multi ? nullableSelection() : { existing: [], inserts: [] };
         const nullCount = nulls.existing.length + nulls.inserts.length;
         const rowsText = nRows > 1 ? `${nRows} Rows` : 'Row';
@@ -3142,6 +3257,77 @@ export function ResultsGrid({
               <CopyIcon size={12} />
               <span>{multi ? 'Copy Selection (Ctrl+C)' : 'Copy Value (Ctrl+C)'}</span>
             </button>
+            {conditions.length > 0 && onApplyWhereOrder && (
+              <div className="context-submenu-wrap">
+                <button type="button" className="context-menu-item" aria-haspopup="menu">
+                  <FilterIcon size={12} />
+                  <span>Filter By</span>
+                  <span className="context-submenu-arrow">
+                    <ChevronDownIcon size={10} />
+                  </span>
+                </button>
+                <div className="context-menu context-submenu" role="menu">
+                  {conditions.map((c) => (
+                    <button
+                      key={c.sql}
+                      type="button"
+                      className="context-menu-item"
+                      onClick={() => {
+                        onApplyWhereOrder(addCondition(whereClause, c.sql), orderByClause);
+                        setGridCtxMenu(null);
+                      }}
+                    >
+                      <span>{c.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {foreign.map((r, i) => (
+              <button
+                key={`${r.schema}.${r.table}.${r.where}`}
+                type="button"
+                className="context-menu-item"
+                onClick={() => {
+                  onOpenRelated?.(r);
+                  setGridCtxMenu(null);
+                }}
+              >
+                <ChevronRightIcon size={12} />
+                <span>
+                  Go to {r.table}: {r.summary}
+                  {i === 0 ? ' (F4)' : ''}
+                </span>
+              </button>
+            ))}
+            {referencing.length > 0 && (
+              <div className="context-submenu-wrap">
+                <button type="button" className="context-menu-item" aria-haspopup="menu">
+                  <TableIcon size={12} />
+                  <span>Rows That Reference This</span>
+                  <span className="context-submenu-arrow">
+                    <ChevronDownIcon size={10} />
+                  </span>
+                </button>
+                <div className="context-menu context-submenu" role="menu">
+                  {referencing.map((r) => (
+                    <button
+                      key={`${r.schema}.${r.table}.${r.where}`}
+                      type="button"
+                      className="context-menu-item"
+                      onClick={() => {
+                        onOpenRelated?.(r);
+                        setGridCtxMenu(null);
+                      }}
+                    >
+                      <span>
+                        {r.table}: {r.summary}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             {nRows > 0 && (
               <>
                 <button

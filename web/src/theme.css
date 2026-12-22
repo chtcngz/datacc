@@ -4483,3 +4483,29 @@ textarea {
   background: var(--accent-soft);
   outline-color: var(--accent);
 }
+
+/* Grid: goes to the row a foreign key points to */
+.cell-fk-btn {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-header);
+  color: var(--accent);
+  cursor: pointer;
+}
+.cell-align-right .cell-fk-btn {
+  right: auto;
+  left: 3px;
+}
+.grid-td:hover > .cell-fk-btn,
+.grid-td.lead > .cell-fk-btn {
+  display: inline-flex;
+}

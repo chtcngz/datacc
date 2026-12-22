@@ -330,6 +330,9 @@ type tableCatalogInfo struct {
 	PrimaryKey []string
 	PKAttNums  []int16
 	Columns    []TableColumnMeta
+
+	ForeignKeys  []TableRelation
+	ReferencedBy []TableRelation
 }
 
 // evaluateResultTableMeta determines whether a query result backed by a single relation OID
@@ -354,6 +357,9 @@ func evaluateResultTableMeta(fields []fieldOrigin, cat *tableCatalogInfo) (*Resu
 		Name:       cat.Name,
 		PrimaryKey: pk,
 		Columns:    cols,
+
+		ForeignKeys:  append([]TableRelation{}, cat.ForeignKeys...),
+		ReferencedBy: append([]TableRelation{}, cat.ReferencedBy...),
 	}
 
 	if cat.RelKind != 'r' && cat.RelKind != 'p' {
@@ -503,6 +509,11 @@ func loadTableCatalogByOID(ctx context.Context, conn *pgx.Conn, oid uint32) (*ta
 	}
 	colRows.Close()
 
+	foreignKeys, referencedBy, err := loadRelations(ctx, conn, oid)
+	if err != nil {
+		return nil, err
+	}
+
 	return &tableCatalogInfo{
 		OID:        oid,
 		Schema:     schemaName,
@@ -511,6 +522,9 @@ func loadTableCatalogByOID(ctx context.Context, conn *pgx.Conn, oid uint32) (*ta
 		PrimaryKey: pkNames,
 		PKAttNums:  pkAttNums,
 		Columns:    cols,
+
+		ForeignKeys:  foreignKeys,
+		ReferencedBy: referencedBy,
 	}, nil
 }
 

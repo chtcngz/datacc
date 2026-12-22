@@ -10,6 +10,7 @@ import {
   selectCell,
   selectionToTSV,
   startSelection,
+  tabSelection,
   summarizeSelection,
   type GridHit,
   type GridOrder,
@@ -130,4 +131,14 @@ test('selecting and extending over a full page is quick', () => {
   for (let i = 1; i <= 100; i++) sel = extendSelection(sel, big, cell(`e${i * 49}`, 49));
   assert.equal(summarizeSelection(sel, big).cellCount, 4901 * 50);
   assert.ok(performance.now() - started < 2000);
+});
+
+test('Tab goes on to the next row and leaves the grid at its ends', () => {
+  const order = { rows: ['e0', 'e1'], cols: [0, 2] };
+  const next = (row: string, col: number, dir: 1 | -1) => tabSelection(selectCell({ row, col }), order, dir)?.lead ?? null;
+  assert.deepEqual(next('e0', 0, 1), { row: 'e0', col: 2 });
+  assert.deepEqual(next('e0', 2, 1), { row: 'e1', col: 0 });
+  assert.deepEqual(next('e1', 0, -1), { row: 'e0', col: 2 });
+  assert.equal(next('e1', 2, 1), null);
+  assert.equal(next('e0', 0, -1), null);
 });
