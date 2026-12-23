@@ -195,6 +195,11 @@ func loadConfig() appConfig {
 			Password: os.Getenv("REDIS_PASSWORD"),
 			DB:       redisDB,
 			TLS:      redisTLS,
+
+			TLSCA:         envFile("REDIS_TLS_CA_FILE"),
+			TLSCert:       envFile("REDIS_TLS_CERT_FILE"),
+			TLSKey:        envFile("REDIS_TLS_KEY_FILE"),
+			TLSServerName: os.Getenv("REDIS_TLS_SERVER_NAME"),
 		},
 		listenAddr:   listenAddr,
 		port:         port,
@@ -225,6 +230,20 @@ func envBool(key string) *bool {
 	}
 	on := raw == "true" || raw == "1"
 	return &on
+}
+
+// envFile returns the content of the file that the variable names, or "" if there is none.
+func envFile(key string) string {
+	path := strings.TrimSpace(os.Getenv(key))
+	if path == "" {
+		return ""
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		log.Printf("config: %s cannot be used: %v", key, err)
+		return ""
+	}
+	return string(data)
 }
 
 func envOrDefault(key, fallback string) string {

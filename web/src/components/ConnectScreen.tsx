@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
-import type { ConnectPayload, EngineMode, RedisConnectPayload } from '../types';
+import { redisTlsOf } from '../redisTls';
+import type { ConnectPayload, EngineMode, RedisConnectPayload, RedisTlsFields } from '../types';
 import { CloseIcon, DataccLogoIcon, PostgresLogoIcon, RedisLogoIcon } from './Icons';
+import { RedisTlsForm } from './RedisTlsForm';
 
 interface ConnectScreenProps {
   onConnect: (payload: ConnectPayload) => Promise<void>;
@@ -28,6 +30,7 @@ export function ConnectScreen({ onConnect, onConnectRedis, onClose }: ConnectScr
   const [rUser, setRUser] = useState('');
   const [rPassword, setRPassword] = useState('');
   const [rTLS, setRTLS] = useState(false);
+  const [rCerts, setRCerts] = useState<RedisTlsFields>({});
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -84,6 +87,7 @@ export function ConnectScreen({ onConnect, onConnectRedis, onClose }: ConnectScr
           password: rPassword,
           db: parsedDB,
           tls: rTLS,
+          ...(rTLS ? redisTlsOf(rCerts) : {}),
         });
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Redis connection failed.');
@@ -304,6 +308,7 @@ export function ConnectScreen({ onConnect, onConnectRedis, onClose }: ConnectScr
               />
               <span>Use TLS</span>
             </label>
+            {rTLS && <RedisTlsForm value={rCerts} onChange={(patch) => setRCerts((c) => ({ ...c, ...patch }))} />}
 
             {error && <div className="form-error">{error}</div>}
 

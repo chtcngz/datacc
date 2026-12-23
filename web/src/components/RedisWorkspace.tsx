@@ -7,6 +7,7 @@ import {
   fetchRedisKey,
   generateQueryId,
   mutateRedisKey,
+  redisConnectPayload,
   scanRedisKeys,
   selectRedisDB,
 } from '../api';
@@ -133,6 +134,8 @@ export function RedisWorkspace({
         useCurrentPassword: true,
         db: session.db ?? 0,
         tls: Boolean(session.tls),
+        tlsServerName: session.tlsServerName,
+        useCurrentTls: Boolean(session.tlsCustomCa || session.tlsClientCert),
         serverVersion: session.serverVersion,
         isAuto: session.autoConnected,
       };
@@ -323,15 +326,7 @@ export function RedisWorkspace({
   const handleActivateDataSource = useCallback(
     async (ds: RedisDataSourceConfig) => {
       try {
-        const nextSess = await connectRedisSession({
-          host: ds.host,
-          port: Number(ds.port) || 6379,
-          username: ds.username || '',
-          password: ds.password,
-          useCurrentPassword: Boolean(!ds.password && ds.useCurrentPassword),
-          db: Number(ds.db) || 0,
-          tls: Boolean(ds.tls),
-        });
+        const nextSess = await connectRedisSession(redisConnectPayload(ds));
         onSessionChange(nextSess);
         setActiveDsId(ds.id);
         setDataSources((prev) =>
@@ -358,15 +353,7 @@ export function RedisWorkspace({
     async (nextList: RedisDataSourceConfig[], selectedId: string, closeModal: boolean) => {
       const target = nextList.find((d) => d.id === selectedId);
       if (target) {
-        const nextSess = await connectRedisSession({
-          host: target.host,
-          port: Number(target.port) || 6379,
-          username: target.username || '',
-          password: target.password,
-          useCurrentPassword: Boolean(!target.password && target.useCurrentPassword),
-          db: Number(target.db) || 0,
-          tls: Boolean(target.tls),
-        });
+        const nextSess = await connectRedisSession(redisConnectPayload(target));
         onSessionChange(nextSess);
         setActiveDsId(target.id);
         setDataSources(

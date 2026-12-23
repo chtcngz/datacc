@@ -32,6 +32,15 @@ type ConnectParams struct {
 	UseCurrentPassword bool   `json:"useCurrentPassword,omitempty"`
 	DB                 int    `json:"db"`
 	TLS                bool   `json:"tls"`
+
+	// PEM texts. An empty CA stands for the system's.
+	TLSCA   string `json:"tlsCa,omitempty"`
+	TLSCert string `json:"tlsCert,omitempty"`
+	TLSKey  string `json:"tlsKey,omitempty"`
+	// TLSServerName is the name to expect in the server's certificate if it is not the host.
+	TLSServerName string `json:"tlsServerName,omitempty"`
+	// UseCurrentTLS fills in the PEM texts that are missing, like UseCurrentPassword.
+	UseCurrentTLS bool `json:"useCurrentTls,omitempty"`
 }
 
 // TestConnectionResult is returned by POST /api/redis/session/test.
@@ -73,6 +82,9 @@ type SessionInfo struct {
 	DB              int    `json:"db"`
 	Username        string `json:"username"`
 	TLS             bool   `json:"tls"`
+	TLSServerName   string `json:"tlsServerName,omitempty"`
+	TLSCustomCA     bool   `json:"tlsCustomCa,omitempty"`   // a CA was given
+	TLSClientCert   bool   `json:"tlsClientCert,omitempty"` // a client certificate was given
 	ServerVersion   string `json:"serverVersion"`
 	DBSize          int64  `json:"dbSize"`
 	UsedMemoryHuman string `json:"usedMemoryHuman"`
