@@ -193,6 +193,7 @@ On first load, `datacc` reads `?token=` into **in-memory JS state**, strips it f
   - `HASH`, `LIST` (`LPUSH`/`RPUSH`/`LSET`/Lua-free index remove), `SET`, `ZSET`.
   - `STREAM`: Inspect entries, add entries (`XADD`), and delete entries (`XDEL`).
   - Inline **TTL editor** (`EXPIRE` / `PERSIST`), inline **Key Rename** (`RENAMENX`), and `+ New Key` modal.
+  - **No silent overwrites:** a change is saved only if what it replaces is still as you saw it (`WATCH`/`MULTI`). Otherwise datacc shows the current value and lets you overwrite or reload, and a key that expired or was deleted does not come back by itself.
 - **CLI Console & Server `INFO`:** Interactive `redis:db0>` console with command history (`ArrowUp`/`ArrowDown`), quick chips (`PING`, `DBSIZE`, `INFO server`), latency readout, and sectioned live `INFO` stats modal.
 
 ---

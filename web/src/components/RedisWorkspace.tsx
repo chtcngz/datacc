@@ -21,6 +21,7 @@ import type {
   RedisMutateKeyPayload,
   RedisSessionResponse,
 } from '../types';
+import type { RefusedChange } from '../redisEdit';
 import { CloseIcon } from './Icons';
 import { RedisBulkDeleteModal } from './RedisBulkDeleteModal';
 import { RedisConsole } from './RedisConsole';
@@ -78,6 +79,7 @@ export function RedisWorkspace({
   const [saving, setSaving] = useState(false);
   const [viewerError, setViewerError] = useState<string | null>(null);
   const [viewerNotice, setViewerNotice] = useState<string | null>(null);
+  const [refused, setRefused] = useState<RefusedChange | null>(null);
 
   // Multi-Redis Data Sources (in-memory)
   const [dataSources, setDataSources] = useState<RedisDataSourceConfig[]>([]);
@@ -201,6 +203,7 @@ export function RedisWorkspace({
     async (key: string) => {
       setSelectedKey(key);
       setDetailLoading(true);
+      setRefused(null);
       setViewerError(null);
       setViewerNotice(null);
       try {
@@ -227,6 +230,7 @@ export function RedisWorkspace({
   );
 
   const handleCloseTab = (key: string) => {
+    setRefused(null);
     setOpenTabs((prev) => {
       const next = prev.filter((t) => t.key !== key);
       if (selectedKey === key) {
@@ -253,6 +257,7 @@ export function RedisWorkspace({
       setOpenTabs([]);
       setSelectedKey(null);
       setDetail(null);
+      setRefused(null);
       await handleScan(pattern, '0', false);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -263,8 +268,10 @@ export function RedisWorkspace({
     }
   };
 
-  const handleMutate = async (payload: RedisMutateKeyPayload) => {
+  /** Returns null when it is saved, or why it is not. */
+  const saveChange = async (payload: RedisMutateKeyPayload): Promise<{ message: string; refused?: RefusedChange } | null> => {
     setSaving(true);
+    setRefused(null);
     setViewerError(null);
     setViewerNotice(null);
     try {
@@ -289,15 +296,22 @@ export function RedisWorkspace({
         setViewerNotice('Saved.');
       }
       void handleScan(pattern, '0', false);
+      return null;
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        onAuthError();
-        return;
-      }
-      setViewerError(err instanceof Error ? err.message : 'Failed to update key.');
+      const message = err instanceof Error ? err.message : 'Failed to update key.';
+      if (err instanceof ApiError && err.status === 401) onAuthError();
+      const conflict = err instanceof ApiError ? err.info.conflict : undefined;
+      return { message, refused: conflict && { payload, conflict, message } };
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleMutate = async (payload: RedisMutateKeyPayload) => {
+    const failed = await saveChange(payload);
+    if (failed?.refused) setRefused(failed.refused);
+    else if (failed) setViewerError(failed.message);
+    return failed === null;
   };
 
   const handleDelete = async (key: string) => {
@@ -323,6 +337,7 @@ export function RedisWorkspace({
     setOpenTabs([]);
     setSelectedKey(null);
     setDetail(null);
+    setRefused(null);
     void handleScan(pattern, '0', false);
   };
 
@@ -346,6 +361,7 @@ export function RedisWorkspace({
         setOpenTabs([]);
         setSelectedKey(null);
         setDetail(null);
+        setRefused(null);
         await handleScan('*', '0', false);
         setPattern('*');
       } catch (err) {
@@ -382,6 +398,7 @@ export function RedisWorkspace({
         setOpenTabs([]);
         setSelectedKey(null);
         setDetail(null);
+        setRefused(null);
         await handleScan('*', '0', false);
         setPattern('*');
       } else {
@@ -409,7 +426,7 @@ export function RedisWorkspace({
       ttl = parsed;
     }
 
-    const payload: RedisMutateKeyPayload = { key: keyName, type: nkType, op: 'set', ttl };
+    const payload: RedisMutateKeyPayload = { key: keyName, type: nkType, op: 'set', ttl, expected: { type: 'none' } };
     if (nkType === 'string') {
       payload.value = nkValue;
     } else if (nkType === 'hash') {
@@ -427,7 +444,11 @@ export function RedisWorkspace({
     }
 
     setNkError('');
-    await handleMutate(payload);
+    const failed = await saveChange(payload);
+    if (failed) {
+      setNkError(failed.message);
+      return;
+    }
     setShowNewModal(false);
     setNkName('');
     setNkValue('');
@@ -588,11 +609,14 @@ export function RedisWorkspace({
                   saving={saving}
                   error={viewerError}
                   notice={viewerNotice}
+                  refused={refused}
                   onRefresh={() => {
                     if (selectedKey) void loadKey(selectedKey);
                   }}
                   onMutate={handleMutate}
                   onDelete={handleDelete}
+                  onCloseKey={handleCloseTab}
+                  onDismissRefused={() => setRefused(null)}
                   onDismissNotice={() => setViewerNotice(null)}
                   onDismissError={() => setViewerError(null)}
                 />

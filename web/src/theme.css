@@ -1957,6 +1957,22 @@ textarea {
   border-bottom-color: var(--danger);
   color: var(--text-primary);
 }
+.inline-banner.warning {
+  background: var(--warning-soft);
+  border-bottom-color: var(--warning);
+  color: var(--text-primary);
+}
+.inline-banner.warning .btn:not(.btn-icon) {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+.redis-conflict-current {
+  overflow: hidden;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .inline-banner.success {
   background: var(--success-soft);
   border-bottom-color: var(--success);

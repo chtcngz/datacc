@@ -613,214 +613,50 @@ func (m *Manager) getKeyLocked(ctx context.Context, key string) (KeyDetailRespon
 	return detail, nil
 }
 
-// MutateKey creates, updates, renames, changes TTL, or modifies collection elements.
+// MutateKey creates, updates, renames, changes TTL, or modifies collection elements. With req.Expected
+// it writes only if the key is still as the caller saw it, and returns a *ConflictError otherwise.
 func (m *Manager) MutateKey(ctx context.Context, req MutateKeyRequest) (KeyDetailResponse, error) {
 	if req.Key == "" {
 		return KeyDetailResponse{}, &BadRequestError{Message: "key must not be empty"}
 	}
-	op := strings.ToLower(strings.TrimSpace(req.Op))
-	if op == "" {
-		op = "set"
+	req.Op = strings.ToLower(strings.TrimSpace(req.Op))
+	if req.Op == "" {
+		req.Op = "set"
+	}
+	req.NewKey = strings.TrimSpace(req.NewKey)
+	if req.Op == "xdel" {
+		req.Field = strings.TrimSpace(req.Field)
+	}
+	cmds, err := mutationCommands(req)
+	if err != nil {
+		return KeyDetailResponse{}, err
 	}
 
 	m.mu.Lock()
 	defer m.unlock()
 
+	var results []RESPValue
+	if req.Expected != nil {
+		results, err = m.guardedLocked(ctx, req, cmds)
+	} else {
+		for _, cmd := range cmds {
+			var res RESPValue
+			if res, err = m.doLocked(ctx, false, cmd...); err != nil {
+				break
+			}
+			results = append(results, res)
+		}
+	}
+	if err != nil {
+		return KeyDetailResponse{}, err
+	}
+
 	targetKey := req.Key
-	switch op {
-	case "set":
-		keyType := strings.ToLower(strings.TrimSpace(req.Type))
-		if keyType == "" {
-			keyType = "string"
-		}
-		switch keyType {
-		case "string":
-			if req.TTL != nil && *req.TTL > 0 {
-				if _, err := m.doLocked(ctx, false, "SET", req.Key, req.Value, "EX", strconv.FormatInt(*req.TTL, 10)); err != nil {
-					return KeyDetailResponse{}, err
-				}
-			} else if req.TTL != nil && *req.TTL < 0 {
-				if _, err := m.doLocked(ctx, false, "SET", req.Key, req.Value); err != nil {
-					return KeyDetailResponse{}, err
-				}
-			} else {
-				// Preserve existing TTL when user edits value without specifying TTL.
-				if _, err := m.doLocked(ctx, false, "SET", req.Key, req.Value, "KEEPTTL"); err != nil {
-					return KeyDetailResponse{}, err
-				}
-			}
-		case "hash":
-			if len(req.HashEntries) == 0 {
-				return KeyDetailResponse{}, &BadRequestError{Message: "hashEntries must not be empty"}
-			}
-			args := []string{"HSET", req.Key}
-			for _, e := range req.HashEntries {
-				args = append(args, e.Field, e.Value)
-			}
-			if _, err := m.doLocked(ctx, false, args...); err != nil {
-				return KeyDetailResponse{}, err
-			}
-			if err := m.applyTTLLocked(ctx, req.Key, req.TTL); err != nil {
-				return KeyDetailResponse{}, err
-			}
-		case "list":
-			if len(req.ListItems) == 0 {
-				return KeyDetailResponse{}, &BadRequestError{Message: "listItems must not be empty"}
-			}
-			args := append([]string{"RPUSH", req.Key}, req.ListItems...)
-			if _, err := m.doLocked(ctx, false, args...); err != nil {
-				return KeyDetailResponse{}, err
-			}
-			if err := m.applyTTLLocked(ctx, req.Key, req.TTL); err != nil {
-				return KeyDetailResponse{}, err
-			}
-		case "set":
-			if len(req.Members) == 0 {
-				return KeyDetailResponse{}, &BadRequestError{Message: "members must not be empty"}
-			}
-			args := append([]string{"SADD", req.Key}, req.Members...)
-			if _, err := m.doLocked(ctx, false, args...); err != nil {
-				return KeyDetailResponse{}, err
-			}
-			if err := m.applyTTLLocked(ctx, req.Key, req.TTL); err != nil {
-				return KeyDetailResponse{}, err
-			}
-		case "zset":
-			if len(req.ZSetEntries) == 0 {
-				return KeyDetailResponse{}, &BadRequestError{Message: "zsetEntries must not be empty"}
-			}
-			args := []string{"ZADD", req.Key}
-			for _, e := range req.ZSetEntries {
-				score := strings.TrimSpace(e.Score)
-				if score == "" {
-					score = "0"
-				}
-				args = append(args, score, e.Member)
-			}
-			if _, err := m.doLocked(ctx, false, args...); err != nil {
-				return KeyDetailResponse{}, err
-			}
-			if err := m.applyTTLLocked(ctx, req.Key, req.TTL); err != nil {
-				return KeyDetailResponse{}, err
-			}
-		default:
-			return KeyDetailResponse{}, &BadRequestError{Message: fmt.Sprintf("unsupported key type %q", keyType)}
-		}
-
-	case "set_ttl":
-		if req.TTL == nil {
-			return KeyDetailResponse{}, &BadRequestError{Message: "ttl is required for set_ttl"}
-		}
-		if err := m.applyTTLLocked(ctx, req.Key, req.TTL); err != nil {
-			return KeyDetailResponse{}, err
-		}
-
-	case "rename":
-		newKey := strings.TrimSpace(req.NewKey)
-		if newKey == "" {
-			return KeyDetailResponse{}, &BadRequestError{Message: "newKey is required for rename"}
-		}
-		res, err := m.doLocked(ctx, false, "RENAMENX", req.Key, newKey)
-		if err != nil {
-			return KeyDetailResponse{}, err
-		}
-		if res.Kind == RESPInteger && res.Int == 0 {
+	if req.Op == "rename" {
+		if results[0].Kind == RESPInteger && results[0].Int == 0 {
 			return KeyDetailResponse{}, &RedisCommandError{Message: "target key already exists"}
 		}
-		targetKey = newKey
-
-	case "hset":
-		if req.Field == "" {
-			return KeyDetailResponse{}, &BadRequestError{Message: "field is required for hset"}
-		}
-		if _, err := m.doLocked(ctx, false, "HSET", req.Key, req.Field, req.Value); err != nil {
-			return KeyDetailResponse{}, err
-		}
-
-	case "hdel":
-		if req.Field == "" {
-			return KeyDetailResponse{}, &BadRequestError{Message: "field is required for hdel"}
-		}
-		if _, err := m.doLocked(ctx, false, "HDEL", req.Key, req.Field); err != nil {
-			return KeyDetailResponse{}, err
-		}
-
-	case "rpush":
-		if _, err := m.doLocked(ctx, false, "RPUSH", req.Key, req.Value); err != nil {
-			return KeyDetailResponse{}, err
-		}
-
-	case "lpush":
-		if _, err := m.doLocked(ctx, false, "LPUSH", req.Key, req.Value); err != nil {
-			return KeyDetailResponse{}, err
-		}
-
-	case "lset":
-		if _, err := m.doLocked(ctx, false, "LSET", req.Key, strconv.FormatInt(req.Index, 10), req.Value); err != nil {
-			return KeyDetailResponse{}, err
-		}
-
-	case "lrem_index":
-		// Safe Lua-free removal by index via unique tombstone.
-		tomb := make([]byte, 16)
-		_, _ = rand.Read(tomb)
-		marker := "__datacc_del__" + hex.EncodeToString(tomb)
-		if _, err := m.doLocked(ctx, false, "LSET", req.Key, strconv.FormatInt(req.Index, 10), marker); err != nil {
-			return KeyDetailResponse{}, err
-		}
-		if _, err := m.doLocked(ctx, false, "LREM", req.Key, "1", marker); err != nil {
-			return KeyDetailResponse{}, err
-		}
-
-	case "sadd":
-		if _, err := m.doLocked(ctx, false, "SADD", req.Key, req.Value); err != nil {
-			return KeyDetailResponse{}, err
-		}
-
-	case "srem":
-		if _, err := m.doLocked(ctx, false, "SREM", req.Key, req.Value); err != nil {
-			return KeyDetailResponse{}, err
-		}
-
-	case "zadd":
-		score := strings.TrimSpace(req.Score)
-		if score == "" {
-			score = "0"
-		}
-		if _, err := m.doLocked(ctx, false, "ZADD", req.Key, score, req.Value); err != nil {
-			return KeyDetailResponse{}, err
-		}
-
-	case "zrem":
-		if _, err := m.doLocked(ctx, false, "ZREM", req.Key, req.Value); err != nil {
-			return KeyDetailResponse{}, err
-		}
-
-	case "xadd":
-		if len(req.HashEntries) == 0 {
-			return KeyDetailResponse{}, &BadRequestError{Message: "hashEntries (field/value pairs) required for xadd"}
-		}
-		args := []string{"XADD", req.Key, "*"}
-		for _, e := range req.HashEntries {
-			if e.Field == "" {
-				return KeyDetailResponse{}, &BadRequestError{Message: "stream field name must not be empty"}
-			}
-			args = append(args, e.Field, e.Value)
-		}
-		if _, err := m.doLocked(ctx, false, args...); err != nil {
-			return KeyDetailResponse{}, err
-		}
-
-	case "xdel":
-		if strings.TrimSpace(req.Field) == "" {
-			return KeyDetailResponse{}, &BadRequestError{Message: "field (entry ID) is required for xdel"}
-		}
-		if _, err := m.doLocked(ctx, false, "XDEL", req.Key, strings.TrimSpace(req.Field)); err != nil {
-			return KeyDetailResponse{}, err
-		}
-
-	default:
-		return KeyDetailResponse{}, &BadRequestError{Message: fmt.Sprintf("unsupported op %q", op)}
+		targetKey = req.NewKey
 	}
 
 	detail, err := m.getKeyLocked(ctx, targetKey)
@@ -835,19 +671,161 @@ func (m *Manager) MutateKey(ctx context.Context, req MutateKeyRequest) (KeyDetai
 	return detail, err
 }
 
-func (m *Manager) applyTTLLocked(ctx context.Context, key string, ttl *int64) error {
-	if ttl == nil {
-		return nil
+// mutationCommands returns the Redis commands that a request stands for.
+func mutationCommands(req MutateKeyRequest) ([][]string, error) {
+	bad := func(format string, args ...any) ([][]string, error) {
+		return nil, &BadRequestError{Message: fmt.Sprintf(format, args...)}
 	}
-	if *ttl < 0 {
-		_, err := m.doLocked(ctx, false, "PERSIST", key)
-		return err
+	one := func(args ...string) ([][]string, error) { return [][]string{args}, nil }
+
+	switch req.Op {
+	case "set":
+		return setCommands(req)
+
+	case "set_ttl":
+		if req.TTL == nil {
+			return bad("ttl is required for set_ttl")
+		}
+		return withTTL(nil, req)
+
+	case "rename":
+		if req.NewKey == "" {
+			return bad("newKey is required for rename")
+		}
+		return one("RENAMENX", req.Key, req.NewKey)
+
+	case "hset":
+		if req.Field == "" {
+			return bad("field is required for hset")
+		}
+		return one("HSET", req.Key, req.Field, req.Value)
+
+	case "hdel":
+		if req.Field == "" {
+			return bad("field is required for hdel")
+		}
+		return one("HDEL", req.Key, req.Field)
+
+	case "rpush":
+		return one("RPUSH", req.Key, req.Value)
+
+	case "lpush":
+		return one("LPUSH", req.Key, req.Value)
+
+	case "lset":
+		return one("LSET", req.Key, strconv.FormatInt(req.Index, 10), req.Value)
+
+	case "lrem_index":
+		// Safe Lua-free removal by index via unique tombstone.
+		tomb := make([]byte, 16)
+		_, _ = rand.Read(tomb)
+		marker := "__datacc_del__" + hex.EncodeToString(tomb)
+		return [][]string{
+			{"LSET", req.Key, strconv.FormatInt(req.Index, 10), marker},
+			{"LREM", req.Key, "1", marker},
+		}, nil
+
+	case "sadd":
+		return one("SADD", req.Key, req.Value)
+
+	case "srem":
+		return one("SREM", req.Key, req.Value)
+
+	case "zadd":
+		return one("ZADD", req.Key, scoreOrZero(req.Score), req.Value)
+
+	case "zrem":
+		return one("ZREM", req.Key, req.Value)
+
+	case "xadd":
+		if len(req.HashEntries) == 0 {
+			return bad("hashEntries (field/value pairs) required for xadd")
+		}
+		args := []string{"XADD", req.Key, "*"}
+		for _, e := range req.HashEntries {
+			if e.Field == "" {
+				return bad("stream field name must not be empty")
+			}
+			args = append(args, e.Field, e.Value)
+		}
+		return one(args...)
+
+	case "xdel":
+		if req.Field == "" {
+			return bad("field (entry ID) is required for xdel")
+		}
+		return one("XDEL", req.Key, req.Field)
+
+	default:
+		return bad("unsupported op %q", req.Op)
 	}
-	if *ttl == 0 {
-		return &BadRequestError{Message: "ttl must be -1 (persist) or > 0 seconds"}
+}
+
+func setCommands(req MutateKeyRequest) ([][]string, error) {
+	keyType := strings.ToLower(strings.TrimSpace(req.Type))
+	var args []string
+	switch keyType {
+	case "", "string":
+		set := []string{"SET", req.Key, req.Value}
+		switch {
+		case req.TTL != nil && *req.TTL > 0:
+			set = append(set, "EX", strconv.FormatInt(*req.TTL, 10))
+		case req.TTL != nil && *req.TTL < 0:
+		default:
+			// Preserve existing TTL when user edits value without specifying TTL.
+			set = append(set, "KEEPTTL")
+		}
+		return [][]string{set}, nil
+	case "hash":
+		if len(req.HashEntries) == 0 {
+			return nil, &BadRequestError{Message: "hashEntries must not be empty"}
+		}
+		args = []string{"HSET", req.Key}
+		for _, e := range req.HashEntries {
+			args = append(args, e.Field, e.Value)
+		}
+	case "list":
+		if len(req.ListItems) == 0 {
+			return nil, &BadRequestError{Message: "listItems must not be empty"}
+		}
+		args = append([]string{"RPUSH", req.Key}, req.ListItems...)
+	case "set":
+		if len(req.Members) == 0 {
+			return nil, &BadRequestError{Message: "members must not be empty"}
+		}
+		args = append([]string{"SADD", req.Key}, req.Members...)
+	case "zset":
+		if len(req.ZSetEntries) == 0 {
+			return nil, &BadRequestError{Message: "zsetEntries must not be empty"}
+		}
+		args = []string{"ZADD", req.Key}
+		for _, e := range req.ZSetEntries {
+			args = append(args, scoreOrZero(e.Score), e.Member)
+		}
+	default:
+		return nil, &BadRequestError{Message: fmt.Sprintf("unsupported key type %q", keyType)}
 	}
-	_, err := m.doLocked(ctx, false, "EXPIRE", key, strconv.FormatInt(*ttl, 10))
-	return err
+	return withTTL([][]string{args}, req)
+}
+
+func scoreOrZero(score string) string {
+	if score = strings.TrimSpace(score); score == "" {
+		return "0"
+	}
+	return score
+}
+
+// withTTL adds the command that sets the request's TTL, if it has one.
+func withTTL(cmds [][]string, req MutateKeyRequest) ([][]string, error) {
+	switch {
+	case req.TTL == nil:
+		return cmds, nil
+	case *req.TTL < 0:
+		return append(cmds, []string{"PERSIST", req.Key}), nil
+	case *req.TTL == 0:
+		return nil, &BadRequestError{Message: "ttl must be -1 (persist) or > 0 seconds"}
+	}
+	return append(cmds, []string{"EXPIRE", req.Key, strconv.FormatInt(*req.TTL, 10)}), nil
 }
 
 // DeleteKeys deletes one or more keys with DEL.

@@ -505,9 +505,10 @@ Tüm `/api/redis/*` uç noktaları `AUTH_TOKEN` doğrulaması ve subpath (`/expl
 - `GET /api/redis/keys?pattern=*&cursor=0&count=200` — `SCAN` + pipeline `TYPE`/`TTL` (asla `KEYS *` değil).
 - `GET /api/redis/key?key=...` — Tipine göre anahtar detayı (`string`, `hash`, `list`, `set`, `zset`, `stream`).
 - `PUT /api/redis/key` — Anahtar oluşturma/güncelleme, TTL (`set_ttl`), yeniden adlandırma (`rename`) ve koleksiyon mutasyonları (`hset`, `hdel`, `rpush`, `lpush`, `lset`, `lrem_index`, `sadd`, `srem`, `zadd`, `zrem`).
+  - **Çakışma denetimi:** `expected` alanı, değiştirenin gördüğü durumu söyler: `type` (anahtarın tipi; `"none"` = anahtar yoktu), `value` (değişen ya da silinen metin, hash alanı, liste öğesi ya da zset puanı) ve `absent: true` (eklenen alan/üye yoktu). Denetim ve yazma tek `WATCH`/`MULTI`/`EXEC` işlemidir. Durum farklıysa hiçbir şey yazılmaz, `409 CONFLICT` döner: `"conflict": { "reason": "changed", "current": "..." }`. Nedenler: `key_gone`, `key_exists`, `type`, `changed`, `element_gone`, `element_exists`, `busy`. Böylece süresi dolmuş ya da silinmiş anahtar geri gelmez. `expected` yoksa denetim yapılmaz; arayüz her zaman gönderir.
 - `DELETE /api/redis/key` — Tek veya çoklu anahtar silme (`?key=...` veya JSON gövdede `{ "keys": [...] }`).
 - `POST /api/redis/command` — Ham Redis komutu çalıştırma (`{ "command": "PING" }` veya `{ "args": ["GET", "foo"] }`).
-- Hata kodları: `NOT_CONNECTED` (`503`), `KEY_NOT_FOUND` (`404`), `BAD_REQUEST` (`400`), `REDIS_ERROR` (`400`).
+- Hata kodları: `NOT_CONNECTED` (`503`), `KEY_NOT_FOUND` (`404`), `BAD_REQUEST` (`400`), `REDIS_ERROR` (`400`), `CONFLICT` (`409`).
 - **Faz 4 Eklemeleri (PostgreSQL + Redis):**
   - `GET /api/table/ddl?schema=...&table=...` — Tablo/view/materialized view için `CREATE TABLE` / `CREATE VIEW` / kısıt ve ikincil indeks DDL üretimi.
   - `GET /api/redis/info` — Ayrıştırılmış Redis `INFO` bölümleri ve ham çıktı.
