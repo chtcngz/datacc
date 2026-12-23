@@ -3,6 +3,25 @@
 All notable changes to **datacc** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0](https://github.com/chtcngz/datacc/compare/v0.10.0...v0.11.0) (2026-12-22)
+
+
+### Features
+
+* add a live database mode ([#23](https://github.com/chtcngz/datacc/issues/23)) ([8c50a7f](https://github.com/chtcngz/datacc/commit/8c50a7f490714b4ae9a42460a0d71665f9482a02))
+* give way when a query slows others down ([#26](https://github.com/chtcngz/datacc/issues/26)) ([b703fbc](https://github.com/chtcngz/datacc/commit/b703fbc73c3d23985a49732e36131ed8681bde1c))
+* keep queries from being a burden on the database ([#21](https://github.com/chtcngz/datacc/issues/21)) ([14a899e](https://github.com/chtcngz/datacc/commit/14a899eb4c9f8169213ef8dd78b16da4a7627579))
+
+
+### Bug Fixes
+
+* a cut-off export no longer looks complete ([#24](https://github.com/chtcngz/datacc/issues/24)) ([9060485](https://github.com/chtcngz/datacc/commit/906048588bee56041dcf2acb665a4309a115a18d))
+* many short queries give way to others too ([#29](https://github.com/chtcngz/datacc/issues/29)) ([5c476d4](https://github.com/chtcngz/datacc/commit/5c476d446e30b006d0fe0f5097318b77035a58c9))
+* pages no longer repeat or skip rows, and windows keep their own tabs ([#27](https://github.com/chtcngz/datacc/issues/27)) ([307456b](https://github.com/chtcngz/datacc/commit/307456b971952fc33309fd1563e4ecb3d08835d9))
+* queries start one by one on a full server ([#31](https://github.com/chtcngz/datacc/issues/31)) ([1e05bef](https://github.com/chtcngz/datacc/commit/1e05beface5dd3c419cfb3b574fc7adda11d1892))
+* Redis windows no longer share their database and connection ([#25](https://github.com/chtcngz/datacc/issues/25)) ([f211223](https://github.com/chtcngz/datacc/commit/f211223c293fd74f5ee67a2998bc9db402c049f6))
+* wide results and large diagrams no longer make the page stutter ([#28](https://github.com/chtcngz/datacc/issues/28)) ([4895877](https://github.com/chtcngz/datacc/commit/4895877d89ec7a48622e5e7b9dcc04c87175009a))
+
 ## [0.10.0](https://github.com/chtcngz/datacc/compare/v0.9.0...v0.10.0) (2026-12-22)
 
 
