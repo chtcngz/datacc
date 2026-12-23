@@ -151,7 +151,40 @@ type MutateKeyRequest struct {
 	HashEntries []HashEntry `json:"hashEntries,omitempty"`
 	ZSetEntries []ZSetEntry `json:"zsetEntries,omitempty"`
 	ListItems   []string    `json:"listItems,omitempty"`
+	Expected    *Expected   `json:"expected,omitempty"`
 }
+
+// Expected is what the caller saw before it changed something. A field, element or member that a change
+// replaces or deletes must still be there; one that it adds needs Absent.
+type Expected struct {
+	// Type is the key's type; "none" means that there was no such key.
+	Type string `json:"type"`
+	// Value is what the change replaces or deletes: the string, the hash field's or list element's
+	// value, or the score of the member.
+	Value *string `json:"value,omitempty"`
+	// Absent means that the hash field or the member did not exist.
+	Absent bool `json:"absent,omitempty"`
+}
+
+// Reasons of a ConflictError.
+const (
+	ConflictKeyGone       = "key_gone"       // the key was deleted or has expired
+	ConflictKeyExists     = "key_exists"     // somebody else created the key
+	ConflictType          = "type"           // the key is of another type now
+	ConflictChanged       = "changed"        // the value is another one now
+	ConflictElementGone   = "element_gone"   // the field, element, member or entry was deleted
+	ConflictElementExists = "element_exists" // the field or member exists already
+	ConflictBusy          = "busy"           // the key changes too often to be checked
+)
+
+// ConflictError says that nothing was written because the key is not as expected (mapped to HTTP 409 CONFLICT).
+type ConflictError struct {
+	Reason  string
+	Current *string // the value that is there now, if it can be shown whole
+	Message string
+}
+
+func (e *ConflictError) Error() string { return e.Message }
 
 // CommandResponse is returned by POST /api/redis/command.
 type CommandResponse struct {

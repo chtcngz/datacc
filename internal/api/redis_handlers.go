@@ -280,6 +280,15 @@ func (s *Server) writeRedisError(w http.ResponseWriter, err error) {
 		})
 		return
 	}
+	var conflict *redis.ConflictError
+	if errors.As(err, &conflict) {
+		writeError(w, http.StatusConflict, ErrorDetail{
+			Code:     "CONFLICT",
+			Message:  conflict.Message,
+			Conflict: &RedisConflict{Reason: conflict.Reason, Current: conflict.Current},
+		})
+		return
+	}
 	var badReq *redis.BadRequestError
 	if errors.As(err, &badReq) {
 		writeError(w, http.StatusBadRequest, ErrorDetail{

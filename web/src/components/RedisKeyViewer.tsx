@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { RedisKeyDetail, RedisMutateKeyPayload } from '../types';
+import { draftAfterRead, insistOn, valuePreview, type RefusedChange, type StringDraft } from '../redisEdit';
+import type { RedisExpected, RedisKeyDetail, RedisMutateKeyPayload } from '../types';
 import {
   CheckIcon,
   ClockIcon,
@@ -18,9 +19,13 @@ interface RedisKeyViewerProps {
   saving: boolean;
   error: string | null;
   notice: string | null;
+  refused: RefusedChange | null;
   onRefresh: () => void;
-  onMutate: (payload: RedisMutateKeyPayload) => Promise<void>;
+  /** Tells whether it was saved. */
+  onMutate: (payload: RedisMutateKeyPayload) => Promise<boolean>;
   onDelete: (key: string) => Promise<void>;
+  onCloseKey: (key: string) => void;
+  onDismissRefused: () => void;
   onDismissNotice: () => void;
   onDismissError: () => void;
 }
@@ -74,13 +79,18 @@ export function RedisKeyViewer({
   saving,
   error,
   notice,
+  refused,
   onRefresh,
   onMutate,
   onDelete,
+  onCloseKey,
+  onDismissRefused,
   onDismissNotice,
   onDismissError,
 }: RedisKeyViewerProps) {
-  const [strDraft, setStrDraft] = useState('');
+  const [draft, setDraft] = useState<StringDraft>({ key: null, base: '', text: '' });
+  const strDraft = draft.text;
+  const setStrDraft = (text: string) => setDraft((d) => ({ ...d, text }));
   const [strViewMode, setStrViewMode] = useState<'raw' | 'pretty' | 'hex'>('raw');
   const [ttlDraft, setTtlDraft] = useState('');
   const [showTTLPopover, setShowTTLPopover] = useState(false);
@@ -88,6 +98,7 @@ export function RedisKeyViewer({
   const [renameDraft, setRenameDraft] = useState('');
   const [collFilter, setCollFilter] = useState('');
   const ttlRef = useRef<HTMLDivElement | null>(null);
+  const onSavedRef = useRef<() => void>(() => {}); // of the last change, for when the user insists on it
 
   // Stream XADD state
   const [streamField, setStreamField] = useState('');
@@ -98,6 +109,7 @@ export function RedisKeyViewer({
   const [newHashValue, setNewHashValue] = useState('');
   const [editHashField, setEditHashField] = useState<string | null>(null);
   const [editHashValue, setEditHashValue] = useState('');
+  const [editBase, setEditBase] = useState(''); // what the hash field or list element was when its editor opened
 
   // List add/edit state
   const [newListValue, setNewListValue] = useState('');
@@ -112,17 +124,19 @@ export function RedisKeyViewer({
   const [newZScore, setNewZScore] = useState('0');
 
   useEffect(() => {
-    const raw = detail?.stringValue ?? '';
-    setStrDraft(raw);
-    setStrViewMode(detail?.isBinary ? 'hex' : 'raw');
+    setDraft((d) => draftAfterRead(d, detail?.key ?? null, detail?.stringValue ?? ''));
     setTtlDraft(detail && detail.ttl >= 0 ? String(detail.ttl) : '');
     setShowTTLPopover(false);
+  }, [detail?.key, detail?.stringValue, detail?.ttl]);
+
+  useEffect(() => {
+    setStrViewMode(detail?.isBinary ? 'hex' : 'raw');
     setRenaming(false);
     setRenameDraft(detail?.key ?? '');
     setCollFilter('');
     setEditHashField(null);
     setEditListIdx(null);
-  }, [detail?.key, detail?.stringValue, detail?.ttl, detail?.isBinary]);
+  }, [detail?.key, detail?.isBinary]);
 
   useEffect(() => {
     if (!showTTLPopover) return;
@@ -178,10 +192,25 @@ export function RedisKeyViewer({
     );
   }
 
-  const handleApplyTTL = async (ttl: number) => {
-    await onMutate({ key: detail.key, op: 'set_ttl', ttl });
-    setShowTTLPopover(false);
+  /** Saves a change of this key, unless someone else changed what it replaces. */
+  const change = async (
+    payload: Omit<RedisMutateKeyPayload, 'key'>,
+    expected: Omit<RedisExpected, 'type'> = {},
+    onSaved: () => void = () => {},
+  ) => {
+    onSavedRef.current = onSaved;
+    if (await onMutate({ key: detail.key, ...payload, expected: { type: detail.type, ...expected } })) onSaved();
   };
+
+  /** Shows the key as it is now. Unsaved edits are given up. */
+  const reload = () => {
+    setStrDraft(draft.base);
+    setEditHashField(null);
+    setEditListIdx(null);
+    onRefresh();
+  };
+
+  const handleApplyTTL = (ttl: number) => change({ op: 'set_ttl', ttl }, {}, () => setShowTTLPopover(false));
 
   const handleSaveCustomTTL = async () => {
     const trimmed = ttlDraft.trim();
@@ -195,9 +224,13 @@ export function RedisKeyViewer({
 
   const handleSaveString = () => {
     if (readOnlyValue || saving) return;
-    void onMutate({ key: detail.key, type: 'string', op: 'set', value: strDraft });
+    const text = strDraft;
+    void change({ type: 'string', op: 'set', value: text }, { value: draft.base }, () =>
+      setDraft((d) => ({ ...d, base: text })),
+    );
   };
 
+  const insist = refused && insistOn(refused);
   const keyParts = detail.key.split(':');
   const needle = collFilter.trim().toLowerCase();
   const isCollection =
@@ -240,9 +273,7 @@ export function RedisKeyViewer({
                   setRenaming(false);
                   return;
                 }
-                void onMutate({ key: detail.key, op: 'rename', newKey: next }).then(() =>
-                  setRenaming(false),
-                );
+                void change({ op: 'rename', newKey: next }, {}, () => setRenaming(false));
               }}
             >
               <input
@@ -361,7 +392,7 @@ export function RedisKeyViewer({
           <button
             type="button"
             className="btn btn-icon btn-ghost dg-tb-btn"
-            onClick={onRefresh}
+            onClick={reload}
             disabled={loading}
             title="Refresh key"
           >
@@ -383,6 +414,43 @@ export function RedisKeyViewer({
         <div className="inline-banner error">
           <span style={{ flex: 1 }}>{error}</span>
           <button type="button" className="btn btn-icon btn-ghost" onClick={onDismissError}>
+            <CloseIcon size={11} />
+          </button>
+        </div>
+      )}
+      {refused && (
+        <div className="inline-banner warning" role="alert">
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div>{refused.message}</div>
+            {refused.conflict.current !== undefined && (
+              <div className="redis-conflict-current">
+                Now: <span className="status-mono">{valuePreview(refused.conflict.current)}</span>
+              </div>
+            )}
+          </div>
+          {insist && (
+            <button
+              type="button"
+              className="btn"
+              disabled={saving}
+              onClick={() => {
+                const onSaved = onSavedRef.current;
+                void onMutate(insist.payload).then((saved) => saved && onSaved());
+              }}
+            >
+              {insist.label}
+            </button>
+          )}
+          {refused.conflict.reason === 'key_gone' ? (
+            <button type="button" className="btn" onClick={() => onCloseKey(refused.payload.key)}>
+              Close key
+            </button>
+          ) : (
+            <button type="button" className="btn" onClick={reload} title="Unsaved edits are given up">
+              Load current
+            </button>
+          )}
+          <button type="button" className="btn btn-icon btn-ghost" onClick={onDismissRefused} aria-label="Dismiss">
             <CloseIcon size={11} />
           </button>
         </div>
@@ -529,7 +597,7 @@ export function RedisKeyViewer({
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!newHashField) return;
-                void onMutate({ key: detail.key, op: 'hset', field: newHashField, value: newHashValue }).then(() => {
+                void change({ op: 'hset', field: newHashField, value: newHashValue }, { absent: true }, () => {
                   setNewHashField('');
                   setNewHashValue('');
                 });
@@ -571,7 +639,8 @@ export function RedisKeyViewer({
                               type="button"
                               className="btn btn-execute"
                               style={{ height: 20, padding: '0 6px', fontSize: 11 }}
-                              onClick={() => void onMutate({ key: detail.key, op: 'hset', field: entry.field, value: editHashValue }).then(() => setEditHashField(null))}
+                              disabled={saving}
+                              onClick={() => void change({ op: 'hset', field: entry.field, value: editHashValue }, { value: editBase }, () => setEditHashField(null))}
                             >
                               Save
                             </button>
@@ -583,6 +652,7 @@ export function RedisKeyViewer({
                               onClick={() => {
                                 setEditHashField(entry.field);
                                 setEditHashValue(entry.value);
+                                setEditBase(entry.value);
                               }}
                             >
                               Edit
@@ -592,7 +662,7 @@ export function RedisKeyViewer({
                             type="button"
                             className="btn btn-icon btn-danger"
                             style={{ width: 20, height: 20 }}
-                            onClick={() => void onMutate({ key: detail.key, op: 'hdel', field: entry.field })}
+                            onClick={() => void change({ op: 'hdel', field: entry.field }, { value: entry.value })}
                             title="Delete field"
                           >
                             <TrashIcon size={10} />
@@ -614,8 +684,8 @@ export function RedisKeyViewer({
           <div className="redis-collection">
             <div className="redis-add-bar">
               <input className="input" style={{ flex: 1, height: 26, fontSize: 12.5 }} placeholder="New element value" value={newListValue} onChange={(e) => setNewListValue(e.target.value)} />
-              <button type="button" className="btn" style={{ height: 26 }} disabled={saving} onClick={() => void onMutate({ key: detail.key, op: 'lpush', value: newListValue }).then(() => setNewListValue(''))}>+ LPush</button>
-              <button type="button" className="btn btn-execute" style={{ height: 26 }} disabled={saving} onClick={() => void onMutate({ key: detail.key, op: 'rpush', value: newListValue }).then(() => setNewListValue(''))}>+ RPush</button>
+              <button type="button" className="btn" style={{ height: 26 }} disabled={saving} onClick={() => void change({ op: 'lpush', value: newListValue }, {}, () => setNewListValue(''))}>+ LPush</button>
+              <button type="button" className="btn btn-execute" style={{ height: 26 }} disabled={saving} onClick={() => void change({ op: 'rpush', value: newListValue }, {}, () => setNewListValue(''))}>+ RPush</button>
             </div>
             <div className="redis-table-wrap">
               <table className="redis-kv-table dg-redis-table">
@@ -640,11 +710,11 @@ export function RedisKeyViewer({
                       <td>
                         <div style={{ display: 'flex', gap: 4 }}>
                           {editListIdx === entry.index ? (
-                            <button type="button" className="btn btn-execute" style={{ height: 20, padding: '0 6px', fontSize: 11 }} onClick={() => void onMutate({ key: detail.key, op: 'lset', index: entry.index, value: editListValue }).then(() => setEditListIdx(null))}>Save</button>
+                            <button type="button" className="btn btn-execute" style={{ height: 20, padding: '0 6px', fontSize: 11 }} disabled={saving} onClick={() => void change({ op: 'lset', index: entry.index, value: editListValue }, { value: editBase }, () => setEditListIdx(null))}>Save</button>
                           ) : (
-                            <button type="button" className="btn" style={{ height: 20, padding: '0 6px', fontSize: 11 }} onClick={() => { setEditListIdx(entry.index); setEditListValue(entry.value); }}>Edit</button>
+                            <button type="button" className="btn" style={{ height: 20, padding: '0 6px', fontSize: 11 }} onClick={() => { setEditListIdx(entry.index); setEditListValue(entry.value); setEditBase(entry.value); }}>Edit</button>
                           )}
-                          <button type="button" className="btn btn-icon btn-danger" style={{ width: 20, height: 20 }} onClick={() => void onMutate({ key: detail.key, op: 'lrem_index', index: entry.index })} title="Remove element"><TrashIcon size={10} /></button>
+                          <button type="button" className="btn btn-icon btn-danger" style={{ width: 20, height: 20 }} onClick={() => void change({ op: 'lrem_index', index: entry.index }, { value: entry.value })} title="Remove element"><TrashIcon size={10} /></button>
                         </div>
                       </td>
                     </tr>
@@ -665,7 +735,7 @@ export function RedisKeyViewer({
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!newSetMember) return;
-                void onMutate({ key: detail.key, op: 'sadd', value: newSetMember }).then(() => setNewSetMember(''));
+                void change({ op: 'sadd', value: newSetMember }, {}, () => setNewSetMember(''));
               }}
             >
               <input className="input" style={{ flex: 1, height: 26, fontSize: 12.5 }} placeholder="New member" value={newSetMember} onChange={(e) => setNewSetMember(e.target.value)} />
@@ -686,7 +756,7 @@ export function RedisKeyViewer({
                       <td className="dg-rn">{idx + 1}</td>
                       <td className="status-mono">{member}</td>
                       <td>
-                        <button type="button" className="btn btn-icon btn-danger" style={{ width: 20, height: 20 }} onClick={() => void onMutate({ key: detail.key, op: 'srem', value: member })} title="Remove member"><TrashIcon size={10} /></button>
+                        <button type="button" className="btn btn-icon btn-danger" style={{ width: 20, height: 20 }} onClick={() => void change({ op: 'srem', value: member })} title="Remove member"><TrashIcon size={10} /></button>
                       </td>
                     </tr>
                   ))}
@@ -706,7 +776,7 @@ export function RedisKeyViewer({
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!newZMember) return;
-                void onMutate({ key: detail.key, op: 'zadd', score: newZScore || '0', value: newZMember }).then(() => {
+                void change({ op: 'zadd', score: newZScore || '0', value: newZMember }, { absent: true }, () => {
                   setNewZMember('');
                   setNewZScore('0');
                 });
@@ -733,7 +803,7 @@ export function RedisKeyViewer({
                       <td className="status-mono" style={{ color: 'var(--syntax-number)' }}>{entry.score}</td>
                       <td className="status-mono">{entry.member}</td>
                       <td>
-                        <button type="button" className="btn btn-icon btn-danger" style={{ width: 20, height: 20 }} onClick={() => void onMutate({ key: detail.key, op: 'zrem', value: entry.member })} title="Remove member"><TrashIcon size={10} /></button>
+                        <button type="button" className="btn btn-icon btn-danger" style={{ width: 20, height: 20 }} onClick={() => void change({ op: 'zrem', value: entry.member }, { value: entry.score })} title="Remove member"><TrashIcon size={10} /></button>
                       </td>
                     </tr>
                   ))}
@@ -753,7 +823,7 @@ export function RedisKeyViewer({
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!streamField.trim()) return;
-                void onMutate({ key: detail.key, op: 'xadd', hashEntries: [{ field: streamField.trim(), value: streamValue }] }).then(() => {
+                void change({ op: 'xadd', hashEntries: [{ field: streamField.trim(), value: streamValue }] }, {}, () => {
                   setStreamField('');
                   setStreamValue('');
                 });
@@ -780,7 +850,7 @@ export function RedisKeyViewer({
                       <td className="status-mono" style={{ color: 'var(--syntax-type)' }}>{entry.id}</td>
                       <td className="status-mono" style={{ color: 'var(--syntax-string)' }}>{JSON.stringify(entry.fields)}</td>
                       <td>
-                        <button type="button" className="btn btn-icon btn-danger" style={{ width: 20, height: 20 }} title="Delete stream entry (XDEL)" onClick={() => void onMutate({ key: detail.key, op: 'xdel', field: entry.id })}><TrashIcon size={10} /></button>
+                        <button type="button" className="btn btn-icon btn-danger" style={{ width: 20, height: 20 }} title="Delete stream entry (XDEL)" onClick={() => void change({ op: 'xdel', field: entry.id })}><TrashIcon size={10} /></button>
                       </td>
                     </tr>
                   ))}

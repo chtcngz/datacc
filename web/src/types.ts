@@ -21,6 +21,7 @@ export interface ApiErrorInfo {
   detail?: string;
   hint?: string;
   position?: number;
+  conflict?: RedisConflict;
 }
 
 export interface HealthResponse {
@@ -504,6 +505,20 @@ export interface RedisKeyDetail {
   streamEntries?: RedisStreamEntry[];
 }
 
+/** What the user saw before a change; see SPEC.md 5.8. */
+export interface RedisExpected {
+  type: string;
+  value?: string;
+  absent?: boolean;
+}
+
+/** Why a change was not written. */
+export interface RedisConflict {
+  reason: 'key_gone' | 'key_exists' | 'type' | 'changed' | 'element_gone' | 'element_exists' | 'busy';
+  /** The value that is there now, if it can be shown. */
+  current?: string;
+}
+
 export interface RedisMutateKeyPayload {
   key: string;
   type?: string;
@@ -533,6 +548,7 @@ export interface RedisMutateKeyPayload {
   hashEntries?: RedisHashEntry[];
   zsetEntries?: RedisZSetEntry[];
   listItems?: string[];
+  expected?: RedisExpected;
 }
 
 export interface RedisCommandResponse {

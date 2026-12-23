@@ -601,6 +601,10 @@ func (f *fakeRedis) GetKey(_ context.Context, _ string) (redis.KeyDetailResponse
 	return f.keyDetail, nil
 }
 func (f *fakeRedis) MutateKey(_ context.Context, req redis.MutateKeyRequest) (redis.KeyDetailResponse, error) {
+	if req.Expected != nil && req.Expected.Value != nil && *req.Expected.Value == "old" {
+		now := ""
+		return redis.KeyDetailResponse{}, &redis.ConflictError{Reason: redis.ConflictChanged, Current: &now, Message: "changed"}
+	}
 	return redis.KeyDetailResponse{Key: req.Key, Type: req.Type, TTL: -1}, nil
 }
 func (f *fakeRedis) DeleteKeys(_ context.Context, keys []string) (int64, error) {
@@ -675,6 +679,15 @@ func TestRedisEndpointsAndSubpathAuth(t *testing.T) {
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("put key failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// A value that someone else changed -> 409 CONFLICT with the value, even if that is empty
+	req = httptest.NewRequest(http.MethodPut, "/api/redis/key", bytes.NewBufferString(`{"key":"app:k","op":"set","value":"v3","expected":{"type":"string","value":"old"}}`))
+	req.Header.Set("X-Auth-Token", "sec")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"conflict":{"reason":"changed","current":""}`) {
+		t.Fatalf("expected 409 CONFLICT, got %d %s", rec.Code, rec.Body.String())
 	}
 
 	// DELETE /api/redis/key

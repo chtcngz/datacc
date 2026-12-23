@@ -86,6 +86,14 @@ type ErrorDetail struct {
 	Hint     string `json:"hint,omitempty"`
 	Position int32  `json:"position,omitempty"`
 	TxStatus string `json:"txStatus,omitempty"` // of the console, see db.QueryResponse
+
+	Conflict *RedisConflict `json:"conflict,omitempty"`
+}
+
+// RedisConflict says why a Redis change was not written; see redis.ConflictError.
+type RedisConflict struct {
+	Reason  string  `json:"reason"`
+	Current *string `json:"current,omitempty"`
 }
 
 // NewServer constructs a Server. If cfg.DistFS is nil, the embedded dist/ FS is used.
