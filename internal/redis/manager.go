@@ -44,6 +44,8 @@ type Manager struct {
 	state    atomic.Pointer[SessionInfo] // for those who must not wait for a running command
 	live     atomic.Pointer[conn]        // the same connection, for closing it under a running command
 	consoles consoles
+
+	memoryPace pace
 }
 
 // unlock publishes the state and lets the next command run.

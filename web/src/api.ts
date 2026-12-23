@@ -19,6 +19,7 @@ import type {
   RedisInfoResponse,
   RedisKeyDetail,
   RedisKeysResponse,
+  RedisMemoryPage,
   RedisMutateKeyPayload,
   RedisSessionResponse,
   RedisSlowLogResponse,
@@ -497,6 +498,12 @@ export function executeRedisCommand(command: string): Promise<RedisCommandRespon
 
 export function fetchRedisInfo(): Promise<RedisInfoResponse> {
   return redisFetch<RedisInfoResponse>('./api/redis/info');
+}
+
+/** The next page of the memory analysis. The server makes it wait so that Redis is not kept busy. */
+export function fetchRedisMemory(pattern: string, cursor: string, signal: AbortSignal): Promise<RedisMemoryPage> {
+  const qs = new URLSearchParams({ pattern, cursor });
+  return redisFetch<RedisMemoryPage>(`./api/redis/memory?${qs.toString()}`, { signal });
 }
 
 export function fetchRedisSlowLog(): Promise<RedisSlowLogResponse> {

@@ -592,6 +592,32 @@ export interface RedisSlowLogResponse {
   maxLen: number | null;
 }
 
+export interface RedisKeyMemory {
+  key: string;
+  type: RedisKeyType;
+  ttl: number;
+  bytes: number;
+}
+
+export interface RedisServerMemory {
+  used: number;
+  peak: number;
+  rss: number;
+  /** 0 means no limit. */
+  max: number;
+  policy: string;
+  fragmentation: number;
+}
+
+export interface RedisMemoryPage {
+  /** "0" after the last page. */
+  cursor: string;
+  dbSize: number;
+  scanned: number;
+  keys: RedisKeyMemory[];
+  server?: RedisServerMemory;
+}
+
 export interface RedisInfoResponse {
   sections: Record<string, Record<string, string>>;
   raw: string;

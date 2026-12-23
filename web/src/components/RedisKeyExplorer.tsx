@@ -450,7 +450,7 @@ export function RedisKeyExplorer({
             type="button"
             className="btn btn-ghost dg-text-btn"
             onClick={onOpenInfo}
-            title="Server info and slow log"
+            title="Server info, slow log and memory analysis"
           >
             Server
           </button>
