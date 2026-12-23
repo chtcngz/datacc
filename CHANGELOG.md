@@ -3,6 +3,21 @@
 All notable changes to **datacc** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.0](https://github.com/chtcngz/datacc/compare/v0.11.0...v0.12.0) (2026-12-23)
+
+
+### Features
+
+* a screen for the slow commands of Redis ([#34](https://github.com/chtcngz/datacc/issues/34)) ([ea795d9](https://github.com/chtcngz/datacc/commit/ea795d9b9bb8e5e8a511e38a1acb8fe152557583))
+* listen to Redis Pub/Sub on a connection of its own ([#37](https://github.com/chtcngz/datacc/issues/37)) ([364bb30](https://github.com/chtcngz/datacc/commit/364bb30ee80127d1cee3f64e4049677141734640))
+* Redis connections with a custom CA and client certificate ([#35](https://github.com/chtcngz/datacc/issues/35)) ([94f6f3f](https://github.com/chtcngz/datacc/commit/94f6f3f7a3ec28a8a0a5bc02c029fc433b259adb))
+* show what takes the memory of a Redis database ([#36](https://github.com/chtcngz/datacc/issues/36)) ([ebf8108](https://github.com/chtcngz/datacc/commit/ebf810889cac55b8b29f2123d6872953383a7c5e))
+
+
+### Bug Fixes
+
+* saving a Redis key no longer overwrites other people's changes ([#32](https://github.com/chtcngz/datacc/issues/32)) ([d479ce4](https://github.com/chtcngz/datacc/commit/d479ce43028117f80ace07946b8e038bb1f9b53f))
+
 ## [0.11.0](https://github.com/chtcngz/datacc/compare/v0.10.0...v0.11.0) (2026-12-22)
 
 
