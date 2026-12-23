@@ -3,6 +3,7 @@ import {
   buildRedisUrl,
   generateQueryId,
   parseRedisUrl,
+  redisConnectPayload,
   testRedisConnection,
 } from '../api';
 import type { DataSourceColor, RedisDataSourceConfig } from '../types';
@@ -15,6 +16,7 @@ import {
   RedisLogoIcon,
   SettingsGearIcon,
 } from './Icons';
+import { RedisTlsForm } from './RedisTlsForm';
 
 interface RedisPropertiesModalProps {
   dataSources: RedisDataSourceConfig[];
@@ -171,15 +173,7 @@ export function RedisPropertiesModal({
     setTesting(true);
     setTestResult(null);
     try {
-      const res = await testRedisConnection({
-        host: selected.host,
-        port: Number(selected.port) || 6379,
-        username: selected.username || '',
-        password: selected.password,
-        useCurrentPassword: Boolean(!selected.password && selected.useCurrentPassword),
-        db: Number(selected.db) || 0,
-        tls: selected.tls,
-      });
+      const res = await testRedisConnection(redisConnectPayload(selected));
       setTestResult({
         ok: true,
         message: `Redis ${res.serverVersion || 'connected'} · ${res.durationMs.toFixed(1)} ms`,
@@ -459,10 +453,11 @@ export function RedisPropertiesModal({
                     />
                     <span>Enable TLS encryption (<code>rediss://</code>)</span>
                   </label>
-                  <p className="ds-help-copy">
-                    Uses the container&apos;s root CA certificates from <code>/etc/ssl/certs</code>.
-                    Leave disabled for local unencrypted Redis instances.
-                  </p>
+{selected.tls ? (
+                    <RedisTlsForm key={selected.id} value={selected} onChange={(patch) => patchSelected(patch, false)} />
+                  ) : (
+                    <p className="ds-help-copy">Leave disabled for local unencrypted Redis instances.</p>
+                  )}
                 </div>
               )}
 

@@ -35,6 +35,7 @@ type Manager struct {
 	conn          *conn
 	connected     bool
 	autoConnected bool
+	known         map[string]secrets // of the servers that were connected to, by serverKey
 	serverVersion string
 	dbSize        int64
 	usedMemory    string
@@ -85,6 +86,8 @@ func normalizeParams(p ConnectParams) ConnectParams {
 		p.Port = 6379
 	}
 	p.Username = strings.TrimSpace(p.Username)
+	p.TLSServerName = strings.TrimSpace(p.TLSServerName)
+	p.TLSCA, p.TLSCert, p.TLSKey = strings.TrimSpace(p.TLSCA), strings.TrimSpace(p.TLSCert), strings.TrimSpace(p.TLSKey)
 	if p.DB < 0 {
 		p.DB = 0
 	}
@@ -102,6 +105,10 @@ func (m *Manager) connectLocked(ctx context.Context, p ConnectParams) error {
 	m.conn = c
 	m.live.Store(c)
 	m.params = p
+	if m.known == nil {
+		m.known = make(map[string]secrets)
+	}
+	m.known[serverKey(p)] = secretsOf(p)
 	m.connected = true
 	m.refreshStatsLocked(ctx)
 	return nil
@@ -232,6 +239,9 @@ func (m *Manager) sessionInfoLocked() SessionInfo {
 		DB:              m.params.DB,
 		Username:        m.params.Username,
 		TLS:             m.params.TLS,
+		TLSServerName:   m.params.TLSServerName,
+		TLSCustomCA:     m.params.TLSCA != "",
+		TLSClientCert:   m.params.TLSCert != "",
 		ServerVersion:   m.serverVersion,
 		DBSize:          m.dbSize,
 		UsedMemoryHuman: m.usedMemory,
@@ -240,11 +250,24 @@ func (m *Manager) sessionInfoLocked() SessionInfo {
 }
 
 func (m *Manager) resolveParamsLocked(p ConnectParams) ConnectParams {
-	if p.Password == "" && p.UseCurrentPassword {
-		p.Password = m.params.Password
+	p = normalizeParams(p)
+	saved, ok := m.known[serverKey(p)]
+	if !ok {
+		saved = secretsOf(m.params)
 	}
-	p.UseCurrentPassword = false
-	return normalizeParams(p)
+	if p.Password == "" && p.UseCurrentPassword {
+		p.Password = saved.password
+	}
+	if p.UseCurrentTLS {
+		if p.TLSCA == "" {
+			p.TLSCA = saved.tlsCA
+		}
+		if p.TLSCert == "" && p.TLSKey == "" {
+			p.TLSCert, p.TLSKey = saved.tlsCert, saved.tlsKey
+		}
+	}
+	p.UseCurrentPassword, p.UseCurrentTLS = false, false
+	return p
 }
 
 // TestConnection verifies Redis connectivity with a temporary connection without changing the active session.

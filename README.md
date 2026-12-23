@@ -195,6 +195,7 @@ On first load, `datacc` reads `?token=` into **in-memory JS state**, strips it f
   - Inline **TTL editor** (`EXPIRE` / `PERSIST`), inline **Key Rename** (`RENAMENX`), and `+ New Key` modal.
   - **No silent overwrites:** a change is saved only if what it replaces is still as you saw it (`WATCH`/`MULTI`). Otherwise datacc shows the current value and lets you overwrite or reload, and a key that expired or was deleted does not come back by itself.
 - **CLI Console & Server `INFO`:** Interactive `redis:db0>` console with command history (`ArrowUp`/`ArrowDown`), quick chips (`PING`, `DBSIZE`, `INFO server`), latency readout, and a `Server` dialog with sectioned live `INFO` stats.
+- **TLS:** custom CA, client certificate (mTLS) and server name, as PEM text or files in the connection dialog, or from the environment.
 - **Slow Log:** the commands the server found slow (`SLOWLOG`), with duration, client, filter and sorting. The threshold can be changed and the log cleared there.
 
 ---
@@ -223,6 +224,9 @@ On first load, `datacc` reads `?token=` into **in-memory JS state**, strips it f
 | `REDIS_PASSWORD` | `""` | Redis password (optional) |
 | `REDIS_DB` | `0` | Initial Redis logical DB index |
 | `REDIS_TLS` | `false` | Set `true` or `1` to enable TLS |
+| `REDIS_TLS_CA_FILE` | `""` | PEM file of the CA that signed the server's certificate (default: the system's CAs) |
+| `REDIS_TLS_CERT_FILE` / `REDIS_TLS_KEY_FILE` | `""` | PEM files of the client certificate and its key, for servers that ask for one |
+| `REDIS_TLS_SERVER_NAME` | `""` | Name to expect in the server's certificate, if it is not `REDIS_HOST` |
 | `PORT` | `8080` | HTTP listen port |
 | `LISTEN_ADDR` | `:<PORT>` | Explicit bind address (overrides `PORT` if set) |
 | `AUTH_TOKEN` | `""` | Optional token enforced via `X-Auth-Token` header or `?token=` query param |

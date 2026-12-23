@@ -82,6 +82,9 @@ datacc/
 | `REDIS_PASSWORD` | `""` | Redis parolası (opsiyonel). |
 | `REDIS_DB` | `0` | Başlangıç Redis mantıksal veritabanı indeksi. |
 | `REDIS_TLS` | `false` | `true` / `1` ise TLS bağlantısı kullanılır. |
+| `REDIS_TLS_CA_FILE` | `""` | Sunucu sertifikasını imzalayan CA'nın PEM dosyası. Verilirse yalnızca ona güvenilir; boşsa sistemin CA'ları kullanılır. |
+| `REDIS_TLS_CERT_FILE`, `REDIS_TLS_KEY_FILE` | `""` | İstemci sertifikası ve özel anahtarının PEM dosyaları (parolasız anahtar). |
+| `REDIS_TLS_SERVER_NAME` | `""` | Sunucu sertifikasında beklenen ad, `REDIS_HOST`'tan farklıysa. |
 
 ### `AUTH_TOKEN` Kuralları (Cookie'siz)
 - **`Set-Cookie` / `document.cookie` / `localStorage` / `sessionStorage` kesinlikle kullanılmaz.**
@@ -498,7 +501,7 @@ datacc, bağlandığı sunucuya yük olmamalıdır:
 ### 5.8 Faz 3 — Redis API Uç Noktaları (`/api/redis/*`)
 Tüm `/api/redis/*` uç noktaları `AUTH_TOKEN` doğrulaması ve subpath (`/explorer/<id>/api/redis/...`) kurallarına tabidir.
 - `GET /api/redis/session` — Mevcut Redis bağlantı durumu, sürüm, `dbSize`, `usedMemoryHuman`, `databases`.
-- `POST /api/redis/session/connect` — Bellek-içi Redis bağlantısı (`host`, `port`, `username`, `password`, `db`, `tls`).
+- `POST /api/redis/session/connect` — Bellek-içi Redis bağlantısı (`host`, `port`, `username`, `password`, `db`, `tls`; TLS için PEM metni olarak `tlsCa`, `tlsCert`, `tlsKey` ve `tlsServerName`). `useCurrentPassword` / `useCurrentTls`, eksik gizli değerleri aynı sunucu ve kullanıcıyla kurulmuş önceki bağlantıdan, yoksa şu ankinden alır. Oturum yanıtı sertifikaları göstermez, yalnızca verilip verilmediklerini söyler (`tlsCustomCa`, `tlsClientCert`).
 - `POST /api/redis/db` — Bir mantıksal veritabanını doğrular ve oradan görünen oturumu döner (`{ "db": 1 }`). Sunucuda seçim tutulmaz.
 - **Pencereler:** İstekler `X-Redis-DB` başlığıyla mantıksal veritabanını, `X-Window-Id` ile pencereyi söyler; bir pencerenin seçimi diğerlerini etkilemez. Başlık yoksa bağlantının veritabanı geçerlidir. Her pencerenin konsolu kendi bağlantısını kullanır (en çok 8, 5 dakika boşta kalınca kapanır), bu yüzden bekleyen bir komut (`BLPOP`) ya da `MULTI` başkasını etkilemez.
 - **Boyut sınırları:** Metin değerinin ilk 1 MB'ı okunur (`truncated: true`, `size` tam boyut; arayüzde salt okunur). 32 MB'tan büyük yanıt okunmaz, `REDIS_ERROR` döner. 100.000'den çok anahtar varken `KEYS` çalıştırılmaz.

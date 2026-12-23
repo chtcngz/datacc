@@ -13,6 +13,7 @@ import type {
   QueryStatus,
   RedisCommandResponse,
   RedisConnectPayload,
+  RedisDataSourceConfig,
   RedisDeleteByRegexPayload,
   RedisDeleteByRegexResponse,
   RedisInfoResponse,
@@ -26,6 +27,7 @@ import type {
   TableDDLResponse,
   TestConnectionResponse,
 } from './types';
+import { redisTlsOf } from './redisTls.ts';
 
 let inMemoryAuthToken = '';
 
@@ -392,6 +394,20 @@ export function deleteRedisKeysByRegex(
     method: 'POST',
     body: JSON.stringify(payload),
   });
+}
+
+/** The connect request of a data source. */
+export function redisConnectPayload(ds: RedisDataSourceConfig): RedisConnectPayload {
+  return {
+    host: ds.host,
+    port: Number(ds.port) || 6379,
+    username: ds.username || '',
+    password: ds.password,
+    useCurrentPassword: Boolean(!ds.password && ds.useCurrentPassword),
+    db: Number(ds.db) || 0,
+    tls: Boolean(ds.tls),
+    ...(ds.tls ? redisTlsOf(ds) : {}),
+  };
 }
 
 export function buildRedisUrl(ds: {

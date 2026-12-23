@@ -402,13 +402,26 @@ export interface RedisSessionResponse {
   db: number;
   username: string;
   tls: boolean;
+  tlsServerName?: string;
+  tlsCustomCa?: boolean;
+  tlsClientCert?: boolean;
   serverVersion: string;
   dbSize: number;
   usedMemoryHuman: string;
   databases: number;
 }
 
-export interface RedisConnectPayload {
+/** Certificates of a TLS connection, as PEM texts. */
+export interface RedisTlsFields {
+  tlsCa?: string;
+  tlsCert?: string;
+  tlsKey?: string;
+  tlsServerName?: string;
+  /** The server fills in the texts that are missing from an earlier connection. */
+  useCurrentTls?: boolean;
+}
+
+export interface RedisConnectPayload extends RedisTlsFields {
   host: string;
   port: number;
   username: string;
@@ -418,7 +431,7 @@ export interface RedisConnectPayload {
   tls: boolean;
 }
 
-export interface RedisDataSourceConfig {
+export interface RedisDataSourceConfig extends RedisTlsFields {
   id: string;
   name: string;
   comment?: string;

@@ -30,11 +30,14 @@ func dialRedis(ctx context.Context, p ConnectParams) (*conn, error) {
 	var nc net.Conn
 	var err error
 	if p.TLS {
-		tlsDialer := &tls.Dialer{
-			NetDialer: dialer,
-			Config:    &tls.Config{ServerName: p.Host, MinVersion: tls.VersionTLS12},
+		cfg, cfgErr := tlsConfig(p)
+		if cfgErr != nil {
+			return nil, cfgErr
 		}
-		nc, err = tlsDialer.DialContext(ctx, "tcp", addr)
+		tlsDialer := &tls.Dialer{NetDialer: dialer, Config: cfg}
+		if nc, err = tlsDialer.DialContext(ctx, "tcp", addr); err != nil {
+			err = explainTLS(err)
+		}
 	} else {
 		nc, err = dialer.DialContext(ctx, "tcp", addr)
 	}
@@ -45,6 +48,14 @@ func dialRedis(ctx context.Context, p ConnectParams) (*conn, error) {
 	c := &conn{
 		netConn: nc,
 		r:       bufio.NewReaderSize(nc, 64*1024),
+	}
+
+	if p.TLS {
+		// With TLS 1.3 a server that wants another client certificate says so only now.
+		if _, err := c.do(ctx, "PING"); isTransportError(err) {
+			_ = c.close()
+			return nil, explainTLS(err)
+		}
 	}
 
 	if p.Password != "" {
