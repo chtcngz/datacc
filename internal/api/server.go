@@ -50,6 +50,7 @@ type RedisDB interface {
 	ExecuteCommand(ctx context.Context, rawCommand string, explicitArgs []string) (redis.CommandResponse, error)
 	GetInfo(ctx context.Context) (redis.InfoResponse, error)
 	SlowLog(ctx context.Context, count int) (redis.SlowLogResponse, error)
+	MemoryUsage(ctx context.Context, pattern, cursor string) (redis.MemoryPage, error)
 	ResetSlowLog(ctx context.Context) error
 	SetSlowLogThreshold(ctx context.Context, us int64) error
 }
@@ -294,6 +295,12 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, apiPath string
 			return
 		}
 		s.handleRedisInfo(w, r)
+	case "/api/redis/memory":
+		if r.Method != http.MethodGet {
+			writeMethodNotAllowed(w)
+			return
+		}
+		s.handleRedisMemory(w, r)
 	case "/api/redis/slowlog":
 		switch r.Method {
 		case http.MethodGet, http.MethodPut, http.MethodDelete:

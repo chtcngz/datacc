@@ -194,6 +194,7 @@ On first load, `datacc` reads `?token=` into **in-memory JS state**, strips it f
   - `STREAM`: Inspect entries, add entries (`XADD`), and delete entries (`XDEL`).
   - Inline **TTL editor** (`EXPIRE` / `PERSIST`), inline **Key Rename** (`RENAMENX`), and `+ New Key` modal.
   - **No silent overwrites:** a change is saved only if what it replaces is still as you saw it (`WATCH`/`MULTI`). Otherwise datacc shows the current value and lets you overwrite or reload, and a key that expired or was deleted does not come back by itself.
+- **Memory Analysis:** which kinds of keys (`user:*:profile`) take the memory, the largest keys, types, and keys that never expire. Small paced steps that slow down when Redis is busy; stops after 50,000 keys with an estimate for the rest.
 - **CLI Console & Server `INFO`:** Interactive `redis:db0>` console with command history (`ArrowUp`/`ArrowDown`), quick chips (`PING`, `DBSIZE`, `INFO server`), latency readout, and a `Server` dialog with sectioned live `INFO` stats.
 - **TLS:** custom CA, client certificate (mTLS) and server name, as PEM text or files in the connection dialog, or from the environment.
 - **Slow Log:** the commands the server found slow (`SLOWLOG`), with duration, client, filter and sorting. The threshold can be changed and the log cleared there.
@@ -254,6 +255,7 @@ On first load, `datacc` reads `?token=` into **in-memory JS state**, strips it f
 | `GET` / `PUT` / `DELETE` | `/api/redis/key` | Token | Inspect, create/update/rename/TTL/mutate (`xadd`/`xdel`), or delete keys |
 | `POST` | `/api/redis/command` | Token | Execute arbitrary Redis command |
 | `GET` | `/api/redis/info` | Token | Parsed live Redis `INFO` metrics |
+| `GET` | `/api/redis/memory` | Token | One page of the memory analysis (`pattern`, `cursor`) |
 | `GET` / `PUT` / `DELETE` | `/api/redis/slowlog` | Token | Read the slow log, set its threshold (`slowerThanUs`), or clear it |
 
 For the full request/response schema, see [SPEC.md](SPEC.md).

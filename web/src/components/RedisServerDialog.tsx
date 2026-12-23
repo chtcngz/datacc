@@ -3,9 +3,12 @@ import { ApiError, fetchRedisInfo } from '../api';
 import type { RedisInfoResponse } from '../types';
 import { useReturnFocus } from '../useReturnFocus';
 import { CloseIcon } from './Icons';
+import { RedisMemory } from './RedisMemory';
 import { RedisSlowLog } from './RedisSlowLog';
 
 interface RedisServerDialogProps {
+  db: number;
+  onOpenKey: (key: string) => void;
   onAuthError: () => void;
   onClose: () => void;
 }
@@ -13,9 +16,10 @@ interface RedisServerDialogProps {
 const VIEWS = [
   { id: 'info', label: 'Info' },
   { id: 'slowlog', label: 'Slow log' },
+  { id: 'memory', label: 'Memory' },
 ] as const;
 
-export function RedisServerDialog({ onAuthError, onClose }: RedisServerDialogProps) {
+export function RedisServerDialog({ db, onOpenKey, onAuthError, onClose }: RedisServerDialogProps) {
   const [view, setView] = useState<(typeof VIEWS)[number]['id']>('info');
   useReturnFocus();
 
@@ -53,6 +57,7 @@ export function RedisServerDialog({ onAuthError, onClose }: RedisServerDialogPro
           </button>
         </div>
         {view === 'info' && <ServerInfo onAuthError={onAuthError} />}
+        {view === 'memory' && <RedisMemory db={db} onOpenKey={onOpenKey} onAuthError={onAuthError} />}
         {view === 'slowlog' && <RedisSlowLog onAuthError={onAuthError} />}
       </div>
     </div>

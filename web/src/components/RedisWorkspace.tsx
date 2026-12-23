@@ -638,7 +638,17 @@ export function RedisWorkspace({
         />
       )}
 
-      {showServer && <RedisServerDialog onAuthError={onAuthError} onClose={() => setShowServer(false)} />}
+      {showServer && (
+        <RedisServerDialog
+          db={activeDB}
+          onOpenKey={(key) => {
+            setShowServer(false);
+            void loadKey(key);
+          }}
+          onAuthError={onAuthError}
+          onClose={() => setShowServer(false)}
+        />
+      )}
 
       {showNewModal && (
         <div className="modal-backdrop" onClick={() => setShowNewModal(false)}>

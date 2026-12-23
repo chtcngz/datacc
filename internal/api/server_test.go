@@ -631,6 +631,27 @@ func (f *fakeRedis) SetSlowLogThreshold(_ context.Context, us int64) error {
 	return nil
 }
 
+func (f *fakeRedis) MemoryUsage(_ context.Context, pattern, cursor string) (redis.MemoryPage, error) {
+	return redis.MemoryPage{Cursor: cursor + "1", Keys: []redis.KeyMemory{{Key: pattern, Bytes: 7}}}, nil
+}
+
+func TestRedisMemoryEndpoint(t *testing.T) {
+	srv, err := NewServer(&fakeDB{}, Config{DistFS: fstest.MapFS{"index.html": {Data: []byte("x")}}, Redis: &fakeRedis{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for method, want := range map[string]int{http.MethodGet: http.StatusOK, http.MethodPost: http.StatusMethodNotAllowed} {
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest(method, "/explorer/r1/api/redis/memory?pattern=user:*&cursor=4", nil))
+		if rec.Code != want {
+			t.Errorf("%s: %d", method, rec.Code)
+		}
+		if want == http.StatusOK && !strings.Contains(rec.Body.String(), `"cursor":"41"`) || want == http.StatusOK && !strings.Contains(rec.Body.String(), `"key":"user:*"`) {
+			t.Errorf("%s", rec.Body)
+		}
+	}
+}
+
 func TestRedisSlowLogEndpoint(t *testing.T) {
 	fr := &fakeRedis{slowerThan: 10000}
 	srv, err := NewServer(&fakeDB{}, Config{DistFS: fstest.MapFS{"index.html": {Data: []byte("x")}}, Redis: fr})

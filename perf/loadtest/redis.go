@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -103,6 +104,16 @@ func groupMainRedis() {
 			load(ctx, 3, 0, func(ctx context.Context, w, i int) reply {
 				r, _, next := scan(ctx, "rare:*", cursors[w], 500)
 				cursors[w] = next
+				return r
+			})
+		}},
+		{"memory analysis: 3 users", func(ctx context.Context) {
+			cursors := []string{"0", "0", "0"}
+			load(ctx, 3, 0, func(ctx context.Context, w, i int) reply {
+				r := call(ctx, "GET", "/redis/memory?cursor="+cursors[w], nil)
+				var out struct{ Cursor string }
+				r.into(&out)
+				cursors[w] = cmp.Or(out.Cursor, "0")
 				return r
 			})
 		}},
