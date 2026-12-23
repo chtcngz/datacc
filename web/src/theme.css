@@ -5293,3 +5293,47 @@ button.col-sort-icon:hover {
 .chart-tip-row span {
   color: var(--text-secondary);
 }
+
+/* Redis server dialog */
+.modal-card.redis-server-modal {
+  max-width: 980px;
+  height: 80vh;
+}
+.redis-server-tools {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  background: var(--bg-panel-alt);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.redis-server-tools .input {
+  height: 24px;
+  font-size: 12px;
+}
+.redis-server-btn {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.redis-server-foot {
+  flex-shrink: 0;
+  padding: 5px 12px;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+.redis-sort-btn {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.redis-slow-command {
+  white-space: pre-wrap;
+  word-break: break-all;
+}

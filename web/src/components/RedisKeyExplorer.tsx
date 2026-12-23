@@ -450,9 +450,9 @@ export function RedisKeyExplorer({
             type="button"
             className="btn btn-ghost dg-text-btn"
             onClick={onOpenInfo}
-            title="View live Redis server INFO"
+            title="Server info and slow log"
           >
-            INFO
+            Server
           </button>
         )}
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 3 }}>
