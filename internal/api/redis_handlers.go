@@ -248,6 +248,43 @@ func (s *Server) handleRedisInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+// handleRedisSlowLog changes the slow log, if the method says so, and answers with how it is then.
+func (s *Server) handleRedisSlowLog(w http.ResponseWriter, r *http.Request) {
+	if !s.requireRedis(w) {
+		return
+	}
+	ctx := redisContext(r)
+	var err error
+	switch r.Method {
+	case http.MethodPut:
+		r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
+		var req struct {
+			SlowerThanUs *int64 `json:"slowerThanUs"`
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil || req.SlowerThanUs == nil {
+			writeError(w, http.StatusBadRequest, ErrorDetail{
+				Code:    "BAD_REQUEST",
+				Message: "slowerThanUs is required",
+			})
+			return
+		}
+		err = s.redis.SetSlowLogThreshold(ctx, *req.SlowerThanUs)
+	case http.MethodDelete:
+		err = s.redis.ResetSlowLog(ctx)
+	}
+	if err != nil {
+		s.writeRedisError(w, err)
+		return
+	}
+	count, _ := strconv.Atoi(r.URL.Query().Get("count"))
+	resp, err := s.redis.SlowLog(ctx, count)
+	if err != nil {
+		s.writeRedisError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
 // redisContext adds the window and the logical database that a request is for.
 func redisContext(r *http.Request) context.Context {
 	scope := redis.Scope{Window: r.Header.Get("X-Window-Id")}

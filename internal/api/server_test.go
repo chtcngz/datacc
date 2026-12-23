@@ -550,6 +550,8 @@ func TestExportEndpoint(t *testing.T) {
 }
 
 type fakeRedis struct {
+	slowerThan    int64
+	slowLogResets int
 	connected     bool
 	autoConnected bool
 	session       redis.SessionInfo
@@ -618,6 +620,43 @@ func (f *fakeRedis) GetInfo(_ context.Context) (redis.InfoResponse, error) {
 		Sections: map[string]map[string]string{"server": {"redis_version": "7.2.4"}},
 		Raw:      "# Server\r\nredis_version:7.2.4\r\n",
 	}, nil
+}
+
+func (f *fakeRedis) SlowLog(_ context.Context, _ int) (redis.SlowLogResponse, error) {
+	return redis.SlowLogResponse{Entries: []redis.SlowLogEntry{}, SlowerThanUs: &f.slowerThan}, nil
+}
+func (f *fakeRedis) ResetSlowLog(_ context.Context) error { f.slowLogResets++; return nil }
+func (f *fakeRedis) SetSlowLogThreshold(_ context.Context, us int64) error {
+	f.slowerThan = us
+	return nil
+}
+
+func TestRedisSlowLogEndpoint(t *testing.T) {
+	fr := &fakeRedis{slowerThan: 10000}
+	srv, err := NewServer(&fakeDB{}, Config{DistFS: fstest.MapFS{"index.html": {Data: []byte("x")}}, Redis: fr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(method, body string) (int, string) {
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest(method, "/explorer/r1/api/redis/slowlog", strings.NewReader(body)))
+		return rec.Code, rec.Body.String()
+	}
+	if code, body := call(http.MethodGet, ""); code != http.StatusOK || !strings.Contains(body, `"slowerThanUs":10000`) || fr.slowLogResets != 0 {
+		t.Errorf("GET: %d %s", code, body)
+	}
+	if code, body := call(http.MethodPut, `{"slowerThanUs":0}`); code != http.StatusOK || !strings.Contains(body, `"slowerThanUs":0`) {
+		t.Errorf("PUT: %d %s", code, body)
+	}
+	if code, _ := call(http.MethodPut, `{}`); code != http.StatusBadRequest {
+		t.Errorf("PUT without a value: %d", code)
+	}
+	if code, _ := call(http.MethodDelete, ""); code != http.StatusOK || fr.slowLogResets != 1 {
+		t.Errorf("DELETE: %d", code)
+	}
+	if code, _ := call(http.MethodPost, ""); code != http.StatusMethodNotAllowed {
+		t.Errorf("POST: %d", code)
+	}
 }
 
 func TestRedisEndpointsAndSubpathAuth(t *testing.T) {

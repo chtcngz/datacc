@@ -561,6 +561,24 @@ export interface RedisCommandResponse {
   db: number;
 }
 
+export interface RedisSlowLogEntry {
+  id: number;
+  /** Unix seconds. */
+  time: number;
+  durationUs: number;
+  args: string[];
+  client?: string;
+  clientName?: string;
+}
+
+export interface RedisSlowLogResponse {
+  entries: RedisSlowLogEntry[];
+  total: number;
+  /** Null if the server does not tell. Below 0 nothing is logged. */
+  slowerThanUs: number | null;
+  maxLen: number | null;
+}
+
 export interface RedisInfoResponse {
   sections: Record<string, Record<string, string>>;
   raw: string;

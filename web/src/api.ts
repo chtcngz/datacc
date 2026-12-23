@@ -20,6 +20,7 @@ import type {
   RedisKeysResponse,
   RedisMutateKeyPayload,
   RedisSessionResponse,
+  RedisSlowLogResponse,
   SchemaResponse,
   SessionResponse,
   TableDDLResponse,
@@ -480,4 +481,19 @@ export function executeRedisCommand(command: string): Promise<RedisCommandRespon
 
 export function fetchRedisInfo(): Promise<RedisInfoResponse> {
   return redisFetch<RedisInfoResponse>('./api/redis/info');
+}
+
+export function fetchRedisSlowLog(): Promise<RedisSlowLogResponse> {
+  return redisFetch<RedisSlowLogResponse>('./api/redis/slowlog');
+}
+
+export function clearRedisSlowLog(): Promise<RedisSlowLogResponse> {
+  return redisFetch<RedisSlowLogResponse>('./api/redis/slowlog', { method: 'DELETE' });
+}
+
+export function setRedisSlowLogThreshold(slowerThanUs: number): Promise<RedisSlowLogResponse> {
+  return redisFetch<RedisSlowLogResponse>('./api/redis/slowlog', {
+    method: 'PUT',
+    body: JSON.stringify({ slowerThanUs }),
+  });
 }

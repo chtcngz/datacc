@@ -49,6 +49,9 @@ type RedisDB interface {
 	DeleteByRegex(ctx context.Context, req redis.DeleteByRegexRequest) (redis.DeleteByRegexResponse, error)
 	ExecuteCommand(ctx context.Context, rawCommand string, explicitArgs []string) (redis.CommandResponse, error)
 	GetInfo(ctx context.Context) (redis.InfoResponse, error)
+	SlowLog(ctx context.Context, count int) (redis.SlowLogResponse, error)
+	ResetSlowLog(ctx context.Context) error
+	SetSlowLogThreshold(ctx context.Context, us int64) error
 }
 
 // Config configures the HTTP API server.
@@ -291,6 +294,13 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, apiPath string
 			return
 		}
 		s.handleRedisInfo(w, r)
+	case "/api/redis/slowlog":
+		switch r.Method {
+		case http.MethodGet, http.MethodPut, http.MethodDelete:
+			s.handleRedisSlowLog(w, r)
+		default:
+			writeMethodNotAllowed(w)
+		}
 	default:
 		if queryID, ok := matchCancelPath(apiPath); ok {
 			if r.Method != http.MethodPost {
