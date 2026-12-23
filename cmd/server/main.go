@@ -96,8 +96,9 @@ func main() {
 		log.Printf("server: received signal %s, shutting down gracefully", sig)
 	}
 
-	// 1. Cancel all active running queries.
+	// 1. Cancel all active running queries, and the subscriptions, which would not end by themselves.
 	dbMgr.CancelAll()
+	redisMgr.EndSubscriptions()
 
 	// 2. Gracefully shut down HTTP server (max 5s timeout).
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

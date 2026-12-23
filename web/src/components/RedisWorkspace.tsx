@@ -27,6 +27,7 @@ import { RedisConsole } from './RedisConsole';
 import { RedisKeyExplorer } from './RedisKeyExplorer';
 import { RedisKeyViewer } from './RedisKeyViewer';
 import { RedisPropertiesModal, makeRedisCopyName } from './RedisPropertiesModal';
+import { RedisPubSub } from './RedisPubSub';
 import { RedisServerDialog } from './RedisServerDialog';
 
 interface RedisWorkspaceProps {
@@ -110,6 +111,7 @@ export function RedisWorkspace({
   const [nkScore, setNkScore] = useState('0');
   const [nkError, setNkError] = useState('');
 
+  const [bottom, setBottom] = useState<'console' | 'pubsub'>('console');
   const [showServer, setShowServer] = useState(false);
 
   const sessionRef = useRef(session);
@@ -425,6 +427,23 @@ export function RedisWorkspace({
 
   const activeDB = session?.db ?? 0;
 
+  const bottomTabs = (
+    <div role="tablist" style={{ display: 'flex', gap: 4 }}>
+      {(['console', 'pubsub'] as const).map((id) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          aria-selected={bottom === id}
+          className={`redis-info-tab${bottom === id ? ' active' : ''}`}
+          onClick={() => setBottom(id)}
+        >
+          {id === 'console' ? 'Console' : 'Pub/Sub'}
+        </button>
+      ))}
+    </div>
+  );
+
   const renderExplorer = () => (
     <RedisKeyExplorer
       db={activeDB}
@@ -591,17 +610,23 @@ export function RedisWorkspace({
 
           <Panel defaultSize={36} minSize={18}>
             <div className="island-panel">
-              <RedisConsole
-                db={activeDB}
-                onCommandExecuted={(db) => {
-                  if (db !== activeDB) {
-                    void handleSelectDB(db);
-                    return;
-                  }
-                  void handleScan(pattern, '0', false);
-                  if (selectedKey) void loadKey(selectedKey);
-                }}
-              />
+              <div className="redis-bottom" hidden={bottom !== 'console'}>
+                <RedisConsole
+                  tabs={bottomTabs}
+                  db={activeDB}
+                  onCommandExecuted={(db) => {
+                    if (db !== activeDB) {
+                      void handleSelectDB(db);
+                      return;
+                    }
+                    void handleScan(pattern, '0', false);
+                    if (selectedKey) void loadKey(selectedKey);
+                  }}
+                />
+              </div>
+              <div className="redis-bottom" hidden={bottom !== 'pubsub'}>
+                <RedisPubSub tabs={bottomTabs} onAuthError={onAuthError} />
+              </div>
             </div>
           </Panel>
         </PanelGroup>

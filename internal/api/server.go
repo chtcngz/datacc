@@ -51,6 +51,9 @@ type RedisDB interface {
 	GetInfo(ctx context.Context) (redis.InfoResponse, error)
 	SlowLog(ctx context.Context, count int) (redis.SlowLogResponse, error)
 	MemoryUsage(ctx context.Context, pattern, cursor string) (redis.MemoryPage, error)
+	Subscribe(ctx context.Context, req redis.SubscribeRequest, emit func(redis.PubSubBatch) error) error
+	Publish(ctx context.Context, channel, message string) (int64, error)
+	PubSubChannels(ctx context.Context) (redis.PubSubChannelsResponse, error)
 	ResetSlowLog(ctx context.Context) error
 	SetSlowLogThreshold(ctx context.Context, us int64) error
 }
@@ -301,6 +304,24 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, apiPath string
 			return
 		}
 		s.handleRedisMemory(w, r)
+	case "/api/redis/pubsub/subscribe":
+		if r.Method != http.MethodPost {
+			writeMethodNotAllowed(w)
+			return
+		}
+		s.handleRedisSubscribe(w, r)
+	case "/api/redis/pubsub/publish":
+		if r.Method != http.MethodPost {
+			writeMethodNotAllowed(w)
+			return
+		}
+		s.handleRedisPublish(w, r)
+	case "/api/redis/pubsub/channels":
+		if r.Method != http.MethodGet {
+			writeMethodNotAllowed(w)
+			return
+		}
+		s.handleRedisPubSubChannels(w, r)
 	case "/api/redis/slowlog":
 		switch r.Method {
 		case http.MethodGet, http.MethodPut, http.MethodDelete:

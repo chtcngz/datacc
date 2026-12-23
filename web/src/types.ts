@@ -618,6 +618,29 @@ export interface RedisMemoryPage {
   server?: RedisServerMemory;
 }
 
+export interface RedisPubSubMessage {
+  /** When it arrived, in Unix milliseconds. */
+  time: number;
+  channel: string;
+  pattern?: string;
+  message: string;
+  size: number;
+  truncated?: boolean;
+  /** The message is in hexadecimal. */
+  binary?: boolean;
+}
+
+export interface RedisPubSubBatch {
+  messages: RedisPubSubMessage[];
+  dropped?: number;
+}
+
+export interface RedisChannelsResponse {
+  channels: Array<{ name: string; subscribers: number }>;
+  total: number;
+  patterns: number;
+}
+
 export interface RedisInfoResponse {
   sections: Record<string, Record<string, string>>;
   raw: string;

@@ -652,6 +652,52 @@ func TestRedisMemoryEndpoint(t *testing.T) {
 	}
 }
 
+func (f *fakeRedis) Subscribe(_ context.Context, req redis.SubscribeRequest, emit func(redis.PubSubBatch) error) error {
+	if len(req.Channels) == 0 {
+		return &redis.BadRequestError{Message: "no channels"}
+	}
+	_ = emit(redis.PubSubBatch{Messages: []redis.PubSubMessage{}})
+	_ = emit(redis.PubSubBatch{Messages: []redis.PubSubMessage{{Channel: req.Channels[0], Message: "a\nb"}}})
+	return &redis.RedisCommandError{Message: "too much"}
+}
+func (f *fakeRedis) Publish(_ context.Context, _, _ string) (int64, error) { return 3, nil }
+func (f *fakeRedis) PubSubChannels(_ context.Context) (redis.PubSubChannelsResponse, error) {
+	return redis.PubSubChannelsResponse{Channels: []redis.PubSubChannel{{Name: "news", Subscribers: 2}}, Total: 1}, nil
+}
+
+func TestRedisPubSubEndpoints(t *testing.T) {
+	srv, err := NewServer(&fakeDB{}, Config{DistFS: fstest.MapFS{"index.html": {Data: []byte("x")}}, Redis: &fakeRedis{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(method, path, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest(method, "/explorer/r1/api/redis/pubsub/"+path, strings.NewReader(body)))
+		return rec
+	}
+	rec := call(http.MethodPost, "subscribe", `{"channels":["news"]}`)
+	want := "data: {\"messages\":[]}\n\n" +
+		"data: {\"messages\":[{\"time\":0,\"channel\":\"news\",\"message\":\"a\\nb\",\"size\":0}]}\n\n" +
+		"data: {\"error\":{\"code\":\"REDIS_ERROR\",\"message\":\"too much\"}}\n\n"
+	if rec.Header().Get("Content-Type") != "text/event-stream" || rec.Body.String() != want || !rec.Flushed {
+		t.Errorf("%v\n%s", rec.Header(), rec.Body)
+	}
+	if rec := call(http.MethodPost, "subscribe", `{}`); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "BAD_REQUEST") {
+		t.Errorf("refused: %d %s", rec.Code, rec.Body)
+	}
+	if rec := call(http.MethodPost, "publish", `{"channel":"news","message":"x"}`); !strings.Contains(rec.Body.String(), `"receivers":3`) {
+		t.Errorf("publish: %d %s", rec.Code, rec.Body)
+	}
+	if rec := call(http.MethodGet, "channels", ""); !strings.Contains(rec.Body.String(), `"name":"news","subscribers":2`) {
+		t.Errorf("channels: %d %s", rec.Code, rec.Body)
+	}
+	for _, path := range []string{"subscribe", "publish"} {
+		if rec := call(http.MethodGet, path, ""); rec.Code != http.StatusMethodNotAllowed {
+			t.Errorf("GET %s: %d", path, rec.Code)
+		}
+	}
+}
+
 func TestRedisSlowLogEndpoint(t *testing.T) {
 	fr := &fakeRedis{slowerThan: 10000}
 	srv, err := NewServer(&fakeDB{}, Config{DistFS: fstest.MapFS{"index.html": {Data: []byte("x")}}, Redis: fr})
