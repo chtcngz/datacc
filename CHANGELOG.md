@@ -3,6 +3,13 @@
 All notable changes to **datacc** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0](https://github.com/chtcngz/datacc/compare/v0.12.0...v0.13.0) (2026-12-23)
+
+
+### Features
+
+* DEFAULT_ENGINE names the screen to open with ([#38](https://github.com/chtcngz/datacc/issues/38)) ([8967749](https://github.com/chtcngz/datacc/commit/8967749b39c9e3f915ca5c0fd8939b203fc8ad92))
+
 ## [0.12.0](https://github.com/chtcngz/datacc/compare/v0.11.0...v0.12.0) (2026-12-23)
 
 
