@@ -233,6 +233,7 @@ On first load, `datacc` reads `?token=` into **in-memory JS state**, strips it f
 | `LISTEN_ADDR` | `:<PORT>` | Explicit bind address (overrides `PORT` if set) |
 | `AUTH_TOKEN` | `""` | Optional token enforced via `X-Auth-Token` header or `?token=` query param |
 | `DEFAULT_THEME` | `dark` | `dark` or `light` (`?theme=` URL parameter overrides) |
+| `DEFAULT_ENGINE` | `""` | `postgres` or `redis`: the screen to open with when both are connected (default: PostgreSQL) |
 
 ---
 

@@ -5,6 +5,7 @@ import { CloseIcon, DataccLogoIcon, PostgresLogoIcon, RedisLogoIcon } from './Ic
 import { RedisTlsForm } from './RedisTlsForm';
 
 interface ConnectScreenProps {
+  initialEngine?: EngineMode;
   onConnect: (payload: ConnectPayload) => Promise<void>;
   onConnectRedis: (payload: RedisConnectPayload) => Promise<void>;
   onClose?: () => void;
@@ -12,8 +13,8 @@ interface ConnectScreenProps {
 
 const SSL_MODES = ['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'] as const;
 
-export function ConnectScreen({ onConnect, onConnectRedis, onClose }: ConnectScreenProps) {
-  const [engine, setEngine] = useState<EngineMode>('postgres');
+export function ConnectScreen({ initialEngine = 'postgres', onConnect, onConnectRedis, onClose }: ConnectScreenProps) {
+  const [engine, setEngine] = useState<EngineMode>(initialEngine);
 
   // PostgreSQL fields
   const [host, setHost] = useState('127.0.0.1');

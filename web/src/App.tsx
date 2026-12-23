@@ -75,6 +75,7 @@ import { sourceTables } from './resultSource';
 import { afterRun, resultTabsOf, withAppliedChanges } from './resultTabs';
 import { lastConsoleNumber, readWorkspace, saveWorkspace, type SavedTab } from './savedWorkspace';
 import { pagedOrderBy } from './sortClause';
+import { startEngine } from './startEngine';
 import { heavyStatements, isReadOnlySql, unboundedStatements, type HeavyStatement } from './sqlStatement';
 import { describeLoss, lossOf } from './tabLoss';
 import type {
@@ -436,16 +437,15 @@ export default function App() {
         }
       }
       const redisReady = Boolean(rSess && (rSess.autoConnected || rSess.connected));
-      if (pgReady) {
-        setActiveEngine('postgres');
-        setStage('ide');
-        void loadSchema(false);
-      } else if (redisReady) {
-        setActiveEngine('redis');
-        setStage('ide');
-      } else {
+      const engine = startEngine(pgReady, redisReady, pgSess?.defaultEngine);
+      if (!engine) {
         setStage('connect');
+        return;
       }
+      setActiveEngine(engine);
+      setStage('ide');
+      // Opened with Redis, the schema is read on the switch to PostgreSQL.
+      if (engine === 'postgres') void loadSchema(false);
     },
     [applyDefaultTheme, loadSchema, seedInitialDataSource],
   );
@@ -2111,7 +2111,13 @@ export default function App() {
   }
 
   if (stage === 'connect') {
-    return <ConnectScreen onConnect={handleConnect} onConnectRedis={handleConnectRedis} />;
+    return (
+      <ConnectScreen
+        initialEngine={session?.defaultEngine}
+        onConnect={handleConnect}
+        onConnectRedis={handleConnectRedis}
+      />
+    );
   }
 
   const pgReady = Boolean(session && (session.autoConnected || session.connected));

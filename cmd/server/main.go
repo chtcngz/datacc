@@ -30,6 +30,8 @@ type appConfig struct {
 	port         string
 	authToken    string
 	defaultTheme string
+	// defaultEngine is the engine shown first where both are connected.
+	defaultEngine string
 }
 
 func main() {
@@ -53,10 +55,11 @@ func main() {
 	redisMgr := redis.NewManager(rootCtx, cfg.redis)
 
 	apiSrv, err := api.NewServer(dbMgr, api.Config{
-		AuthToken:    cfg.authToken,
-		DefaultTheme: cfg.defaultTheme,
-		Version:      Version,
-		Redis:        redisMgr,
+		AuthToken:     cfg.authToken,
+		DefaultTheme:  cfg.defaultTheme,
+		DefaultEngine: cfg.defaultEngine,
+		Version:       Version,
+		Redis:         redisMgr,
 	})
 	if err != nil {
 		dbMgr.Close()
@@ -202,10 +205,11 @@ func loadConfig() appConfig {
 			TLSKey:        envFile("REDIS_TLS_KEY_FILE"),
 			TLSServerName: os.Getenv("REDIS_TLS_SERVER_NAME"),
 		},
-		listenAddr:   listenAddr,
-		port:         port,
-		authToken:    os.Getenv("AUTH_TOKEN"),
-		defaultTheme: normalizeTheme(envOrDefault("DEFAULT_THEME", "dark")),
+		listenAddr:    listenAddr,
+		port:          port,
+		authToken:     os.Getenv("AUTH_TOKEN"),
+		defaultTheme:  normalizeTheme(envOrDefault("DEFAULT_THEME", "dark")),
+		defaultEngine: os.Getenv("DEFAULT_ENGINE"),
 	}
 }
 

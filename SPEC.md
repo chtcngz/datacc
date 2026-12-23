@@ -76,6 +76,7 @@ datacc/
 | `PORT` | `8080` | HTTP dinleme portu. `LISTEN_ADDR` tanımlıysa önceliklidir (varsayılan `:8080`). |
 | `AUTH_TOKEN` | `""` | Boşsa kimlik doğrulama kapalıdır. Tanımlıysa `/api/health` ve statik UI dosyaları (`/`, `/assets/*`) hariç tüm `/api/*` uç noktaları doğrulama zorunlu tutar. |
 | `DEFAULT_THEME` | `dark` | `dark` veya `light`. İstemcide `?theme=dark|light` URL query parametresi varsa `DEFAULT_THEME` değerini ezer. |
+| `DEFAULT_ENGINE` | `""` | `postgres` veya `redis`: ikisi de bağlıyken arayüzün hangisiyle açılacağı. Boşsa ya da seçilen bağlı değilse önce PostgreSQL, yoksa Redis açılır. |
 | `REDIS_HOST` | `""` | Boş değilse uygulama başlangıçta Redis'e otomatik bağlanmayı dener (`redisAutoConnected: true`). |
 | `REDIS_PORT` | `6379` | Redis port numarası (`1–65535`). |
 | `REDIS_USERNAME` | `""` | Redis 6+ ACL kullanıcı adı (opsiyonel). |
@@ -178,6 +179,7 @@ Tüm API yanıtları `Content-Type: application/json; charset=utf-8` döner.
 }
 ```
   `PG_HOST` verilmişse `autoConnected: true` döner ve frontend login ekranını atlar.
+  `DEFAULT_ENGINE` geçerli bir değerse yanıtta `"defaultEngine": "redis"` gibi yer alır, değilse alan hiç dönmez.
 - **`POST /api/session/connect`:**
   `PG_HOST` ENV ile verilmediği senaryoda yalnızca bellekte geçici bağlantı açmak içindir (diske kaydedilmez).
   İstek gövdesi:

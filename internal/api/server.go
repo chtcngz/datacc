@@ -62,21 +62,25 @@ type RedisDB interface {
 type Config struct {
 	AuthToken    string
 	DefaultTheme string
-	Version      string
-	DistFS       fs.FS
-	Redis        RedisDB
+	// DefaultEngine is the engine the UI opens with where both are connected: postgres or redis;
+	// anything else leaves the choice to the UI.
+	DefaultEngine string
+	Version       string
+	DistFS        fs.FS
+	Redis         RedisDB
 }
 
 // Server serves the datacc JSON API and embedded SPA assets.
 type Server struct {
-	db           DB
-	redis        RedisDB
-	authToken    string
-	defaultTheme string
-	version      string
-	distFS       fs.FS
-	indexHTML    []byte
-	workspace    workspaceStore
+	db            DB
+	redis         RedisDB
+	authToken     string
+	defaultTheme  string
+	defaultEngine string
+	version       string
+	distFS        fs.FS
+	indexHTML     []byte
+	workspace     workspaceStore
 }
 
 // ErrorResponse matches the standard API error envelope in SPEC.md Section 5.
@@ -123,13 +127,14 @@ func NewServer(database DB, cfg Config) (*Server, error) {
 		version = "dev"
 	}
 	return &Server{
-		db:           database,
-		redis:        cfg.Redis,
-		authToken:    cfg.AuthToken,
-		defaultTheme: theme,
-		version:      version,
-		distFS:       dist,
-		indexHTML:    indexHTML,
+		db:            database,
+		redis:         cfg.Redis,
+		authToken:     cfg.AuthToken,
+		defaultTheme:  theme,
+		defaultEngine: normalizeEngine(cfg.DefaultEngine),
+		version:       version,
+		distFS:        dist,
+		indexHTML:     indexHTML,
 	}, nil
 }
 
@@ -485,6 +490,16 @@ func normalizeTheme(t string) string {
 		return "light"
 	default:
 		return "dark"
+	}
+}
+
+// normalizeEngine is "" for a name that is no engine's.
+func normalizeEngine(e string) string {
+	switch e = strings.ToLower(strings.TrimSpace(e)); e {
+	case "postgres", "redis":
+		return e
+	default:
+		return ""
 	}
 }
 
