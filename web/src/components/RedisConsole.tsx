@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { executeRedisCommand } from '../api';
-import { PlayIcon, TerminalIcon, TrashIcon } from './Icons';
+import { PlayIcon, TrashIcon } from './Icons';
 
 interface RedisConsoleProps {
+  /** What to show at the start of the header. */
+  tabs: ReactNode;
   db: number;
   /** With the logical database the console is on after the command. */
   onCommandExecuted: (db: number) => void;
@@ -33,7 +35,7 @@ const MUTATING_CMDS = new Set([
   'SADD', 'SREM', 'ZADD', 'ZREM', 'XADD', 'XDEL', 'SELECT', 'FLUSHDB', 'FLUSHALL',
 ]);
 
-export function RedisConsole({ db, onCommandExecuted }: RedisConsoleProps) {
+export function RedisConsole({ tabs, db, onCommandExecuted }: RedisConsoleProps) {
   const [input, setInput] = useState('');
   const [running, setRunning] = useState(false);
   const [history, setHistory] = useState<string[]>([]);
@@ -104,8 +106,7 @@ export function RedisConsole({ db, onCommandExecuted }: RedisConsoleProps) {
     <section className="redis-cli" aria-label="Redis CLI Console">
       <div className="redis-cli-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <TerminalIcon size={13} />
-          <span style={{ fontWeight: 600, fontSize: 12 }}>Redis Console</span>
+          {tabs}
           <span className="db-context-chip">db{db}</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>

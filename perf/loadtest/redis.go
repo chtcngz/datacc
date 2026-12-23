@@ -117,6 +117,18 @@ func groupMainRedis() {
 				return r
 			})
 		}},
+		{"pub/sub: 3 users listen, 2000 messages a second", func(ctx context.Context) {
+			for range 3 {
+				go call(ctx, "POST", "/redis/pubsub/subscribe", obj{"channels": []string{"perf"}})
+			}
+			pub := dialRedis()
+			defer pub.c.Close()
+			load(ctx, 1, 10*time.Millisecond, func(context.Context, int, int) reply {
+				begin := time.Now()
+				_, err := pub.do("EVAL", "for i=1,20 do redis.call('PUBLISH','perf',string.rep('x',200)) end return 1", "0")
+				return reply{status: 200, err: err, ms: since(begin)}
+			})
+		}},
 		{"KEYS * in the console", func(ctx context.Context) {
 			load(ctx, 1, time.Second, func(ctx context.Context, w, i int) reply { return command(ctx, "KEYS *") })
 		}},

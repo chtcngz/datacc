@@ -45,7 +45,8 @@ type Manager struct {
 	live     atomic.Pointer[conn]        // the same connection, for closing it under a running command
 	consoles consoles
 
-	memoryPace pace
+	memoryPace    pace
+	subscriptions subscriptions
 }
 
 // unlock publishes the state and lets the next command run.
@@ -319,6 +320,7 @@ func (m *Manager) Connect(ctx context.Context, p ConnectParams) (SessionInfo, er
 		return SessionInfo{}, err
 	}
 	m.consoles.closeAll()
+	m.EndSubscriptions()
 	return m.sessionInfoLocked(), nil
 }
 
@@ -343,6 +345,7 @@ func (m *Manager) SelectDB(ctx context.Context, dbIndex int) (SessionInfo, error
 // Close closes the underlying Redis connection cleanly.
 func (m *Manager) Close() {
 	m.consoles.closeAll()
+	m.EndSubscriptions()
 	if c := m.live.Load(); c != nil {
 		_ = c.close() // ends a command that is running
 	}

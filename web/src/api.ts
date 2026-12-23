@@ -11,6 +11,7 @@ import type {
   MutateResponse,
   QueryResponse,
   QueryStatus,
+  RedisChannelsResponse,
   RedisCommandResponse,
   RedisConnectPayload,
   RedisDataSourceConfig,
@@ -21,6 +22,7 @@ import type {
   RedisKeysResponse,
   RedisMemoryPage,
   RedisMutateKeyPayload,
+  RedisPubSubBatch,
   RedisSessionResponse,
   RedisSlowLogResponse,
   SchemaResponse,
@@ -28,6 +30,7 @@ import type {
   TableDDLResponse,
   TestConnectionResponse,
 } from './types';
+import { eventReader } from './pubSub.ts';
 import { redisTlsOf } from './redisTls.ts';
 
 let inMemoryAuthToken = '';
@@ -504,6 +507,47 @@ export function fetchRedisInfo(): Promise<RedisInfoResponse> {
 export function fetchRedisMemory(pattern: string, cursor: string, signal: AbortSignal): Promise<RedisMemoryPage> {
   const qs = new URLSearchParams({ pattern, cursor });
   return redisFetch<RedisMemoryPage>(`./api/redis/memory?${qs.toString()}`, { signal });
+}
+
+/** Listens until the signal, and passes on what arrives. The first batch, an empty one, says that it began. */
+export async function subscribeRedis(
+  names: { channels: string[]; patterns: string[] },
+  signal: AbortSignal,
+  onBatch: (batch: RedisPubSubBatch) => void,
+): Promise<void> {
+  const headers = new Headers({ 'Content-Type': 'application/json' });
+  if (inMemoryAuthToken) headers.set('X-Auth-Token', inMemoryAuthToken);
+  const resp = await fetch('./api/redis/pubsub/subscribe', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(names),
+    credentials: 'omit',
+    signal,
+  });
+  if (!resp.ok || !resp.body) throw await parseErrorResponse(resp);
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  const events = eventReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    for (const data of events(decoder.decode(value, { stream: true }))) {
+      const event = JSON.parse(data) as RedisPubSubBatch & { error?: ApiErrorInfo };
+      if (event.error) throw new ApiError(resp.status, event.error);
+      onBatch(event);
+    }
+  }
+}
+
+export function publishRedisMessage(channel: string, message: string): Promise<{ receivers: number }> {
+  return redisFetch<{ receivers: number }>('./api/redis/pubsub/publish', {
+    method: 'POST',
+    body: JSON.stringify({ channel, message }),
+  });
+}
+
+export function fetchRedisChannels(): Promise<RedisChannelsResponse> {
+  return redisFetch<RedisChannelsResponse>('./api/redis/pubsub/channels');
 }
 
 export function fetchRedisSlowLog(): Promise<RedisSlowLogResponse> {
