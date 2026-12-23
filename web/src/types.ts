@@ -38,6 +38,8 @@ export interface SessionResponse {
   connected: boolean;
   autoConnected: boolean;
   defaultTheme: ThemeMode;
+  /** The engine to open with where both are connected (DEFAULT_ENGINE). */
+  defaultEngine?: EngineMode;
   host: string;
   port: number;
   database: string;

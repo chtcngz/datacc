@@ -188,6 +188,31 @@ func TestHealthBypassAuthAndSubpath(t *testing.T) {
 	}
 }
 
+// The session names the engine to open with; a name that is no engine's is left out.
+func TestSessionDefaultEngine(t *testing.T) {
+	cases := map[string]string{
+		"redis":     `"defaultEngine":"redis"`,
+		" Postgres": `"defaultEngine":"postgres"`,
+		"":          "",
+		"mysql":     "",
+	}
+	for in, want := range cases {
+		srv, err := NewServer(&fakeDB{}, Config{
+			DefaultEngine: in,
+			DistFS:        fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("ok")}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/session", nil))
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK || !strings.Contains(body, want) || (want == "" && strings.Contains(body, "defaultEngine")) {
+			t.Errorf("DefaultEngine %q: status %d, body %s; want %q", in, rec.Code, body, want)
+		}
+	}
+}
+
 func TestAuthTokenMiddleware(t *testing.T) {
 	f := &fakeDB{connected: true, session: db.SessionInfo{Connected: true, Host: "pg"}}
 	srv := newTestServer(t, f, "top-secret")
