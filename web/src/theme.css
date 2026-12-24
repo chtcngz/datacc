@@ -1,5 +1,5 @@
 :root {
-  --font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif;
+  --font-ui: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
   --toolbar-h: 36px;
@@ -8,58 +8,58 @@
   --tabbar-h: 32px;
   --editor-bar-h: 32px;
   --statusbar-h: 28px;
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-island: 7px;
+  --radius-sm: 6px;
+  --radius-md: 9px;
+  --radius-island: 14px;
 }
 
 /* JetBrains DataGrip New UI — Islands Dark */
 :root[data-theme='dark'] {
-  --bg-canvas: #191a1c;
-  --bg-root: #191a1c;
-  --bg-panel: #1e1f22;
-  --bg-panel-alt: #25272b;
-  --bg-editor: #1e1f22;
-  --bg-header: #26282c;
-  --bg-row-hover: #262a33;
-  --bg-selected: #2e436e;
-  --bg-input: #191a1c;
-  --bg-button: #2b2e33;
-  --bg-button-hover: #353941;
-  --bg-tab-inactive: #25272b;
-  --bg-tab-active: #1e1f22;
-  --bg-badge: #2b2e33;
-  --bg-header-active: #2c3548;
-  --bg-crosshair: #252b38;
-  --bg-rownum-active: #2c3548;
-  --bg-dirty: #332c1d;
-  --bg-inserted: #1f2e24;
-  --bg-deleted: #332225;
+  --bg-canvas: #0b0f14;
+  --bg-root: #0b0f14;
+  --bg-panel: #0f141b;
+  --bg-panel-alt: #131a23;
+  --bg-editor: #0f141b;
+  --bg-header: #131a23;
+  --bg-row-hover: #18212c;
+  --bg-selected: #26361f;
+  --bg-input: #0b0f14;
+  --bg-button: #18212c;
+  --bg-button-hover: #202b38;
+  --bg-tab-inactive: #131a23;
+  --bg-tab-active: #18212c;
+  --bg-badge: #18212c;
+  --bg-header-active: #1f2c20;
+  --bg-crosshair: #141e22;
+  --bg-rownum-active: #1f2c20;
+  --bg-dirty: #33290f;
+  --bg-inserted: #12291d;
+  --bg-deleted: #311b1f;
 
-  --border: #32343a;
-  --border-subtle: #2a2c31;
-  --border-focus: #3574f0;
+  --border: #222c38;
+  --border-subtle: #1b2430;
+  --border-focus: #b8f25c;
   --indent-guide: rgba(255, 255, 255, 0.08);
 
-  --text-primary: #dfe1e5;
-  --text-secondary: #9da0a8;
-  --text-muted: #6f737a;
-  --text-inverse: #ffffff;
+  --text-primary: #e7edf3;
+  --text-secondary: #9aa7b7;
+  --text-muted: #7a899d;
+  --text-inverse: #11200a;
 
-  --accent: #3574f0;
-  --accent-hover: #4682f5;
-  --accent-soft: rgba(53, 116, 240, 0.16);
+  --accent: #b8f25c;
+  --accent-hover: #c9f97a;
+  --accent-soft: #b8f25c1f;
 
-  --execute: #57965c;
-  --execute-hover: #66ab6c;
-  --execute-soft: rgba(87, 150, 92, 0.16);
+  --execute: #b8f25c;
+  --execute-hover: #c9f97a;
+  --execute-soft: #b8f25c1f;
 
-  --success: #57965c;
-  --success-soft: rgba(87, 150, 92, 0.15);
-  --warning: #e0a943;
-  --warning-soft: rgba(224, 169, 67, 0.16);
-  --danger: #db5860;
-  --danger-soft: rgba(219, 88, 96, 0.15);
+  --success: #3ddc84;
+  --success-soft: #3ddc8418;
+  --warning: #f5b93d;
+  --warning-soft: #f5b93d1c;
+  --danger: #ff6b6b;
+  --danger-soft: #ff6b6b1c;
 
   --type-num: #2aacb8;
   --type-text: #6aab73;
@@ -68,7 +68,7 @@
   --type-date: #c77dbb;
   --type-bool: #e0a943;
   --type-binary: #9da0a8;
-  --type-uuid: #6796e6;
+  --type-uuid: #7cbcff;
 
   --syntax-keyword: #cf8e6d;
   --syntax-type: #56a8f5;
@@ -79,7 +79,7 @@
   --syntax-operator: #bcbec4;
   --syntax-func: #56a8f5;
 
-  --scrollbar-thumb: rgba(157, 160, 168, 0.28);
+  --scrollbar-thumb: #2c3846;
   --scrollbar-thumb-hover: rgba(157, 160, 168, 0.45);
   --shadow-modal: 0 20px 52px rgba(0, 0, 0, 0.6);
   --shadow-menu: 0 10px 28px rgba(0, 0, 0, 0.52);
@@ -87,47 +87,47 @@
 
 /* JetBrains DataGrip New UI — Islands Light */
 :root[data-theme='light'] {
-  --bg-canvas: #ebecf0;
-  --bg-root: #ebecf0;
-  --bg-panel: #f7f8fa;
-  --bg-panel-alt: #f2f4f7;
+  --bg-canvas: #f3f5f8;
+  --bg-root: #f3f5f8;
+  --bg-panel: #fff;
+  --bg-panel-alt: #f6f8fb;
   --bg-editor: #ffffff;
-  --bg-header: #f2f4f7;
-  --bg-row-hover: #eef3fc;
-  --bg-selected: #d4e2ff;
+  --bg-header: #fff;
+  --bg-row-hover: #f0f5f2;
+  --bg-selected: #d5efdf;
   --bg-input: #ffffff;
-  --bg-button: #e9ecf0;
+  --bg-button: #f3f5f8;
   --bg-button-hover: #dce1e8;
   --bg-tab-inactive: #f2f4f7;
-  --bg-tab-active: #ffffff;
+  --bg-tab-active: #eef2f6;
   --bg-badge: #e6e9ef;
-  --bg-header-active: #e2eafb;
-  --bg-crosshair: #eef3fc;
-  --bg-rownum-active: #e2eafb;
+  --bg-header-active: #e3f4ea;
+  --bg-crosshair: #f2f9f5;
+  --bg-rownum-active: #e3f4ea;
   --bg-dirty: #fef3d6;
   --bg-inserted: #e7f6ec;
   --bg-deleted: #fde8ea;
 
-  --border: #d8dce3;
-  --border-subtle: #e8eaee;
-  --border-focus: #2563eb;
+  --border: #e3e8ef;
+  --border-subtle: #e9edf2;
+  --border-focus: #1a8a4a;
   --indent-guide: rgba(31, 35, 40, 0.1);
 
-  --text-primary: #1f2328;
-  --text-secondary: #57606a;
+  --text-primary: #121821;
+  --text-secondary: #5b6878;
   --text-muted: #76808a;
   --text-inverse: #ffffff;
 
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
-  --accent-soft: rgba(37, 99, 235, 0.11);
+  --accent: #1a8a4a;
+  --accent-hover: #16763f;
+  --accent-soft: #1f9d551c;
 
-  --execute: #1f883d;
-  --execute-hover: #1a7f37;
-  --execute-soft: rgba(31, 136, 61, 0.12);
+  --execute: #1a8a4a;
+  --execute-hover: #16763f;
+  --execute-soft: #1f9d551c;
 
-  --success: #1f883d;
-  --success-soft: rgba(31, 136, 61, 0.1);
+  --success: #15803d;
+  --success-soft: rgba(21, 128, 61, 0.1);
   --warning: #9a6700;
   --warning-soft: rgba(212, 167, 44, 0.18);
   --danger: #cf222e;
@@ -919,7 +919,7 @@ textarea {
   font-size: 9px;
   font-weight: 700;
   padding: 0 3px;
-  border: 1px solid rgba(53, 116, 240, 0.35);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
   border-radius: 3px;
   background: var(--accent-soft);
   color: var(--accent);
@@ -2775,30 +2775,30 @@ textarea {
    ===================================================================== */
 
 :root[data-theme='dark'] {
-  --dg-popup-bg: #2b2d30;
-  --dg-popup-border: #43454a;
-  --dg-popup-hover: #2e436e;
-  --dg-stmt-border: #499c54;
+  --dg-popup-bg: #131a23;
+  --dg-popup-border: #2c3846;
+  --dg-popup-hover: #26361f;
+  --dg-stmt-border: #b8f25c80;
   --dg-ddl-col: #c77dbb;
   --dg-ddl-kw: #cf8e6d;
   --dg-ddl-comment: #7a7e85;
   --dg-ddl-string: #6aab73;
   --dg-ddl-number: #2aacb8;
-  --dg-match-blue: #56a8f5;
+  --dg-match-blue: #b8f25c;
   --dg-folder: #6c7988;
 }
 
 :root[data-theme='light'] {
   --dg-popup-bg: #ffffff;
   --dg-popup-border: #c9cdd4;
-  --dg-popup-hover: #d4e2ff;
+  --dg-popup-hover: #d5efdf;
   --dg-stmt-border: #3d8b46;
   --dg-ddl-col: #871094;
   --dg-ddl-kw: #0033b3;
   --dg-ddl-comment: #8c8c8c;
   --dg-ddl-string: #067d17;
   --dg-ddl-number: #1750eb;
-  --dg-match-blue: #1d5ed6;
+  --dg-match-blue: #1a8a4a;
   --dg-folder: #6b7280;
 }
 
@@ -5508,4 +5508,50 @@ button.col-sort-icon:hover {
 }
 .redis-bottom[hidden] {
   display: none;
+}
+
+/* The look's shapes: colors and corners only. Bars and rows keep their heights (grid rows must stay
+   exactly 26px for the virtual list). */
+.ide-shell {
+  background:
+    radial-gradient(900px 380px at 25% -8%, var(--accent-soft), transparent 62%),
+    var(--bg-canvas);
+}
+.ide-toolbar,
+.tool-rail,
+.ide-body,
+.ide-statusbar {
+  background: transparent;
+}
+.conn-breadcrumb {
+  border-radius: 99px;
+}
+.status-dot.ok {
+  background: var(--success);
+  box-shadow: 0 0 0 3px var(--success-soft);
+}
+.rail-btn {
+  border-radius: 9px;
+}
+.tab-item {
+  border-radius: 8px;
+}
+.tab-item.active,
+.dg-tab-bar .tab-item.active {
+  background: var(--bg-tab-active);
+  border-bottom-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.tab-item.active .tab-icon-table,
+.tab-item.active .tab-icon-console {
+  color: var(--accent);
+}
+.modal-card {
+  border-radius: 18px;
+}
+.context-menu {
+  border-radius: 12px;
+}
+.context-menu-item {
+  border-radius: 7px;
 }
