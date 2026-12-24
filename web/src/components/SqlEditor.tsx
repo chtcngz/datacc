@@ -294,10 +294,10 @@ function buildEditorTheme(mode: ThemeMode) {
         padding: '0 5px',
       },
       '.cm-activeLine': {
-        backgroundColor: mode === 'dark' ? 'rgba(255,255,255,0.025)' : 'rgba(37,99,235,0.04)',
+        backgroundColor: mode === 'dark' ? 'rgba(255,255,255,0.025)' : 'rgba(26,138,74,0.04)',
       },
       '.cm-activeLineGutter': {
-        backgroundColor: mode === 'dark' ? 'rgba(255,255,255,0.045)' : 'rgba(37,99,235,0.08)',
+        backgroundColor: mode === 'dark' ? 'rgba(255,255,255,0.045)' : 'rgba(26,138,74,0.08)',
         color: 'var(--text-primary)',
         fontWeight: '500',
       },

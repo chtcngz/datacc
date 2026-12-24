@@ -137,14 +137,14 @@ function buildDdlTheme(mode: ThemeMode) {
         fontSize: '12px',
       },
       '.cm-activeLine': {
-        backgroundColor: mode === 'dark' ? 'rgba(255,255,255,0.025)' : 'rgba(37,99,235,0.04)',
+        backgroundColor: mode === 'dark' ? 'rgba(255,255,255,0.025)' : 'rgba(26,138,74,0.04)',
       },
       '.cm-activeLineGutter': {
-        backgroundColor: mode === 'dark' ? 'rgba(255,255,255,0.045)' : 'rgba(37,99,235,0.08)',
+        backgroundColor: mode === 'dark' ? 'rgba(255,255,255,0.045)' : 'rgba(26,138,74,0.08)',
         color: 'var(--text-primary)',
       },
       '.cm-selectionBackground, ::selection': {
-        backgroundColor: mode === 'dark' ? '#214283 !important' : '#c9ddfb !important',
+        backgroundColor: mode === 'dark' ? '#2f431f !important' : '#c4e8d1 !important',
       },
     },
     { dark: mode === 'dark' },

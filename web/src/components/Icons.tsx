@@ -269,7 +269,7 @@ export function EyeIcon({ size = 12, ...props }: IconProps) {
 export function PostgresLogoIcon({ size = 16, ...props }: IconProps) {
   return (
     <svg {...baseProps(size, props)} strokeWidth={1.35}>
-      <rect x="1.5" y="1.5" width="13" height="13" rx="3.2" fill="var(--accent)" stroke="none" />
+      <rect x="1.5" y="1.5" width="13" height="13" rx="3.2" fill="#3d86e0" stroke="none" />
       <ellipse cx="8" cy="5.1" rx="3.7" ry="1.4" stroke="#fff" />
       <path d="M4.3 5.1v5.8c0 .77 1.66 1.4 3.7 1.4s3.7-.63 3.7-1.4V5.1" stroke="#fff" />
       <path d="M4.3 8c0 .77 1.66 1.4 3.7 1.4s3.7-.63 3.7-1.4" stroke="#fff" />
