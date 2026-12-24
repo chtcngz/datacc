@@ -3,6 +3,13 @@
 All notable changes to **datacc** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.1](https://github.com/chtcngz/datacc/compare/v0.13.0...v0.13.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **redis:** keep a hash field's own TTL when its value is edited ([#40](https://github.com/chtcngz/datacc/issues/40)) ([e8c4bd5](https://github.com/chtcngz/datacc/commit/e8c4bd5eda68e5a6e22fe4749470f4a1f011751e))
+
 ## [0.13.0](https://github.com/chtcngz/datacc/compare/v0.12.0...v0.13.0) (2026-12-23)
 
 
