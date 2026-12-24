@@ -68,3 +68,7 @@ jobs:
           SIZE=$(docker image inspect datacc:ci --format '{{.Size}}')
           echo "Image size: ${SIZE} bytes"
           test "${SIZE}" -lt 20971520
+      # The published image is for amd64 and arm64: each must hold a binary of its own architecture.
+      - uses: docker/setup-buildx-action@v3
+      - name: Each platform's image holds its own binary
+        run: sh scripts/check-platforms.sh

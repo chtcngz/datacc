@@ -11,8 +11,9 @@ RUN npx tsc --noEmit && npx vite build
 # Stage 2: Cross-compile static Go binary with embedded frontend (no QEMU needed)
 FROM --platform=$BUILDPLATFORM golang:1.24-alpine AS go-builder
 ARG VERSION=dev
-ARG TARGETOS=linux
-ARG TARGETARCH=amd64
+# No defaults: one would win over the platform being built, and every image would hold amd64's binary.
+ARG TARGETOS
+ARG TARGETARCH
 RUN apk add --no-cache ca-certificates
 
 WORKDIR /src
