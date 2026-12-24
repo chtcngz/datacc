@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"unicode/utf8"
 )
@@ -19,7 +20,12 @@ func (m *Manager) guardedLocked(ctx context.Context, req MutateKeyRequest, cmds 
 			if _, err := c.do(ctx, "WATCH", req.Key); err != nil {
 				return err
 			}
-			if err := checkExpected(ctx, c, req); err != nil {
+			var keep [][]string
+			err := checkExpected(ctx, c, req)
+			if err == nil {
+				keep, err = keepFieldTTLs(ctx, c, req)
+			}
+			if err != nil {
 				if !isTransportError(err) {
 					if _, unwatchErr := c.do(ctx, "UNWATCH"); isTransportError(unwatchErr) {
 						return unwatchErr
@@ -27,7 +33,7 @@ func (m *Manager) guardedLocked(ctx context.Context, req MutateKeyRequest, cmds 
 				}
 				return err
 			}
-			done, err := c.transaction(ctx, cmds)
+			done, err := c.transaction(ctx, slices.Concat(cmds, keep))
 			if err != nil {
 				return err
 			}
