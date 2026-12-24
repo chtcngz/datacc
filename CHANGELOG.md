@@ -3,6 +3,13 @@
 All notable changes to **datacc** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.2](https://github.com/chtcngz/datacc/compare/v0.13.1...v0.13.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **docker:** the arm64 image holds an arm64 binary ([#42](https://github.com/chtcngz/datacc/issues/42)) ([f8e91d3](https://github.com/chtcngz/datacc/commit/f8e91d3d000772016203731a21a9ca363f3281e3))
+
 ## [0.13.1](https://github.com/chtcngz/datacc/compare/v0.13.0...v0.13.1) (2026-12-24)
 
 
