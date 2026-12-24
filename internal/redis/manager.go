@@ -666,6 +666,8 @@ func (m *Manager) MutateKey(ctx context.Context, req MutateKeyRequest) (KeyDetai
 	var results []RESPValue
 	if req.Expected != nil {
 		results, err = m.guardedLocked(ctx, req, cmds)
+	} else if len(writtenHashFields(req)) > 0 {
+		results, err = m.hashWriteLocked(ctx, req, cmds)
 	} else {
 		for _, cmd := range cmds {
 			var res RESPValue
