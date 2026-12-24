@@ -3,6 +3,18 @@
 All notable changes to **datacc** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.0](https://github.com/chtcngz/datacc/compare/v0.13.2...v0.14.0) (2026-12-24)
+
+
+### Features
+
+* **web:** give datacc the ccaps look, lime accent on near-black ([#44](https://github.com/chtcngz/datacc/issues/44)) ([a02d8ea](https://github.com/chtcngz/datacc/commit/a02d8eabfb4359599df7d23f9ec6e9f7aa6e1fc7))
+
+
+### Bug Fixes
+
+* **web:** a softer lime accent in the dark theme ([#46](https://github.com/chtcngz/datacc/issues/46)) ([c6dde16](https://github.com/chtcngz/datacc/commit/c6dde162cf0ce0f8b3df7ed5201b84d490da6537))
+
 ## [0.13.2](https://github.com/chtcngz/datacc/compare/v0.13.1...v0.13.2) (2026-12-24)
 
 
