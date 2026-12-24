@@ -39,3 +39,11 @@ for (const theme of ['dark', 'light']) {
     }
   });
 }
+
+test('the dark theme has one accent, the softer lime Rıhtım has too', () => {
+  const t = tokens('dark');
+  for (const name of ['accent', 'execute', 'border-focus', 'dg-match-blue']) assert.equal(t[name], '#a3d65c', name);
+  for (const name of ['accent-soft', 'execute-soft', 'dg-stmt-border']) {
+    assert.match(css, new RegExp(`--${name}: #a3d65c[0-9a-f]{2};`), name);
+  }
+});
