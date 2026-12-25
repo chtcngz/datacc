@@ -34,6 +34,9 @@ Bu doküman, `FROM scratch` tabanlı, tek binary çalışan, DataGrip benzeri ID
 - `ENV` (`NATS_HOST` vb.) ile otomatik veya bellek-içi manuel NATS bağlantısı (`internal/natsstudio`, nats.go): kullanıcı, token, `.creds`, TLS, mTLS, JetStream alanı.
 - Stream, consumer, mesaj, KV, nesne, sunucu raporları, canlı örnek; önizleme ve onayla değişiklik, snapshot ve geri yükleme.
 
+**Faz 7 (API istemcisi) Dahil:**
+- Bağlantı gerektirmeyen hafif bir istek ekranı (`internal/httpclient`, `web/src/httpRequest.ts`, `httpStore.ts`): koleksiyon, ortam değişkenleri, geçmiş, curl ve Postman dosyası alıp verme. Betik çalıştırmaz.
+
 **Kapsam Dışı:**
 - Kullanıcı yönetimi veya kalıcı bağlantı kaydetme (diske hiçbir bağlantı bilgisi yazılmaz).
 
@@ -86,7 +89,8 @@ datacc/
 | `PORT` | `8080` | HTTP dinleme portu. `LISTEN_ADDR` tanımlıysa önceliklidir (varsayılan `:8080`). |
 | `AUTH_TOKEN` | `""` | Boşsa kimlik doğrulama kapalıdır. Tanımlıysa `/api/health` ve statik UI dosyaları (`/`, `/assets/*`) hariç tüm `/api/*` uç noktaları doğrulama zorunlu tutar. |
 | `DEFAULT_THEME` | `dark` | `dark` veya `light`. İstemcide `?theme=dark|light` URL query parametresi varsa `DEFAULT_THEME` değerini ezer. |
-| `DEFAULT_ENGINE` | `""` | `postgres`, `redis`, `kafka` veya `nats`: birden çoğu bağlıyken arayüzün hangisiyle açılacağı. Boşsa ya da seçilen bağlı değilse bu sıradaki ilk bağlı olan açılır. |
+| `DEFAULT_ENGINE` | `""` | `postgres`, `redis`, `kafka` veya `nats`: birden çoğu bağlıyken arayüzün hangisiyle açılacağı. Boşsa ya da seçilen bağlı değilse bu sıradaki ilk bağlı olan açılır. `http`: API istemcisi. |
+| `HTTP_CLIENT` | `true` | `false` ise API istemcisi kapalıdır: ekranda görünmez, `/api/http/*` 403 döner. |
 | `REDIS_HOST` | `""` | Boş değilse uygulama başlangıçta Redis'e otomatik bağlanmayı dener (`redisAutoConnected: true`). |
 | `REDIS_PORT` | `6379` | Redis port numarası (`1–65535`). |
 | `REDIS_USERNAME` | `""` | Redis 6+ ACL kullanıcı adı (opsiyonel). |
@@ -567,6 +571,12 @@ Aynı `AUTH_TOKEN` ve subpath kuralları geçerlidir. `GET session` dışındaki
 - `text`, `payload` — Ekrandaki yanıtın tamamı ve kaydın baytları. `archive` son snapshot'ı verir; sayfa hepsini alınca `archive/saved` der. Dosya tabanlı bir stream ancak bundan sonra silinebilir. `upload?id=` geri yüklenecek arşivi alır. Arşivler (en çok 64 MiB) bellektedir, bağlantı kapanınca silinir.
 - **Stream silme:** önce stream yazanlara kapatılır (`_RIHTIM_HOLD.<rastgele>` konusu), yeniden karşılaştırılır, sonra silinir ya da eski ayarı geri konur. NATS core yayınları saklamadan onayladığı için "bak, sonra sil" mesaj kaybettirir.
 - **Ekran:** `web/public/panels/nats`, Kafka'nınki gibi ayrı bir sayfa. datacc bir `iframe` içindeyse yapılan değişikliğin türü (`nats-done`) ve gizli değer içermeyen sunucu listesi (`nats-endpoints-load` / `-save`, yanıtı `nats-endpoints`) dıştaki sayfaya bildirilir.
+
+### 5.11 Faz 7 — API İstemcisi Uç Noktaları (`/api/http/*`)
+Aynı `AUTH_TOKEN` ve subpath kuralları geçerlidir; yalnızca `application/json` kabul edilir. `GET /api/session` yanıtındaki `httpClient` ekranın açık olup olmadığını söyler.
+- `POST send` — `{method, url, headers: [{name, value}], text | data (base64) | parts, timeoutMs, noRedirects, skipVerify}`. İsteği datacc'nin kendisi gönderir (CORS yok, Docker ağındaki adlar çalışır). Yanıt: `status`, `proto`, `url`, `redirects`, `headers`, `text` ya da `data`, `size`, `durationMs`, eksikse `cut` (`size`, `time`, `connection`). Cevabın en çok 10 MiB'ı alınır, süre en çok 300 sn'dir. Tarayıcı vazgeçerse istek de kesilir. Link-local adresler (bulut sunucularının kimlik servisi) reddedilir.
+- `GET | PUT store` — Koleksiyonlar, ortamlar, geçmiş ve açık sekmeler; yalnızca bellekte, en çok 8 MiB, son yazan geçerlidir. Dosya içerikleri buraya yazılmaz.
+- datacc bir `iframe` içindeyse dıştaki sayfaya `http-load` ve `http-save {store}` gönderir, yanıtı `http-store {store}`'dur (kayıt yoksa `store` `null`). Gönderilen kopyada parola, token ve gizli değişken yoktur; adresler ve gövdeler olduğu gibidir.
 
 ## 6. PostgreSQL Tip Dönüşüm Kuralları (Kayıpsız & Bozulmasız)
 

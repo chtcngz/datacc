@@ -2,12 +2,12 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/chtcngz/datacc/main/assets/brand/datacc-wordmark-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/chtcngz/datacc/main/assets/brand/datacc-wordmark-light.svg" />
-    <img alt="datacc — PostgreSQL, Redis, Kafka & NATS Web IDE Sidecar" src="https://raw.githubusercontent.com/chtcngz/datacc/main/assets/brand/datacc-wordmark-dark.svg" width="440" />
+    <img alt="datacc — PostgreSQL, Redis, Kafka & NATS Web IDE with an API client" src="https://raw.githubusercontent.com/chtcngz/datacc/main/assets/brand/datacc-wordmark-dark.svg" width="440" />
   </picture>
 </p>
 
 <p align="center">
-  <strong>Lightweight PostgreSQL, Redis, Kafka &amp; NATS Web IDE packaged as a single <code>FROM scratch</code> Docker sidecar (&lt; 20 MB).</strong><br />
+  <strong>Lightweight PostgreSQL, Redis, Kafka &amp; NATS Web IDE with a small API client, packaged as a single <code>FROM scratch</code> Docker sidecar (&lt; 20 MB).</strong><br />
   Built for standalone use, prefix-preserving subpath reverse proxies (<code>/explorer/&lt;id&gt;/</code>), and <code>iframe</code> embedding with cookie-less token authentication.
 </p>
 
@@ -27,6 +27,7 @@
 |---|---|
 | **Tiny footprint** | Static Go binary + embedded React SPA running `FROM scratch` as non-root `65532:65532` (CI-enforced `< 20 MB`). |
 | **PostgreSQL + Redis + Kafka + NATS** | One small tool for the databases and brokers of a project (pure-Go clients, no JVM). |
+| **API client** | Requests, collections, environments and history; reads curl commands and Postman files. |
 | **DataGrip-inspired UI** | Islands **Dark & Light** themes, resizable panels, virtualized grid, direct in-cell editing, visual `EXPLAIN` plan tree, and SQL generators. |
 | **Sidecar & iframe native** | Relative `./assets/` and `./api/` paths, subpath-tolerant router (`/explorer/<id>/`), no `X-Frame-Options` or `CSP frame-ancestors`. |
 | **Cookie-less & stateless** | Zero `Set-Cookie`, `localStorage`, or `sessionStorage`; credentials live strictly in memory and are never written to disk. |
@@ -216,6 +217,15 @@ On first load, `datacc` reads `?token=` into **in-memory JS state**, strips it f
 - **Deleting a stream** needs a current snapshot that you have downloaded. The stream is closed to its writers first and compared again, so that no confirmed message is lost. Snapshots (`.rnats`, up to 64 MiB) are restored from the same screen.
 - **Logins:** user and password, token, `.creds`, TLS and client certificates, JetStream domains.
 
+### API client
+- The last button of the rail, and a link on the connection dialog: it needs no connection.
+- Any method, params, headers, login (Bearer, Basic, API key), JSON, text, form, multipart with files and a file as the body.
+- The answer with its status, time, size and headers; JSON is formatted without rounding its numbers, images are shown, everything can be saved.
+- Paste a `curl` command into the address, or copy a request as one. Import Postman collections and environments, and export them (without passwords and tokens; addresses and bodies are exported as they are). Scripts of a collection are not run.
+- `{{name}}` takes its value from the chosen environment.
+- Requests go out from datacc, not from the browser: no CORS, and services of the same Docker network are reached by their names. `HTTP_CLIENT=false` turns it off where people who open datacc should not reach that network.
+- Collections and history are in memory, as everything else: export what you want to keep. Up to 10 MB of an answer, 20 MB of a file.
+
 ## Configuration (Environment Variables)
 
 | Variable | Default | Description |
@@ -258,7 +268,8 @@ On first load, `datacc` reads `?token=` into **in-memory JS state**, strips it f
 | `LISTEN_ADDR` | `:<PORT>` | Explicit bind address (overrides `PORT` if set) |
 | `AUTH_TOKEN` | `""` | Optional token enforced via `X-Auth-Token` header or `?token=` query param |
 | `DEFAULT_THEME` | `dark` | `dark` or `light` (`?theme=` URL parameter overrides) |
-| `DEFAULT_ENGINE` | `""` | `postgres`, `redis`, `kafka` or `nats`: the screen to open with when several are connected (default: the first of these) |
+| `DEFAULT_ENGINE` | `""` | `postgres`, `redis`, `kafka` or `nats`: the screen to open with when several are connected (default: the first of these). `http`: the API client |
+| `HTTP_CLIENT` | `true` | `false` turns the API client off |
 
 ---
 
@@ -295,6 +306,8 @@ On first load, `datacc` reads `?token=` into **in-memory JS state**, strips it f
 | `POST` | `/api/nats/session/connect`, `open`, `disconnect` | Token | Set, use and end the in-memory NATS connection |
 | `POST` | `/api/nats/run` | Token | One read, the preview of a change, or its confirmation |
 | `POST` | `/api/nats/text`, `payload`, `archive`, `archive/saved`, `upload` | Token | Whole answers, payloads and stream snapshots |
+| `POST` | `/api/http/send` | Token | Send a request of the API client |
+| `GET`, `PUT` | `/api/http/store` | Token | Its collections, environments and history, in memory |
 
 For the full request/response schema, see [SPEC.md](SPEC.md).
 

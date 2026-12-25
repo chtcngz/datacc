@@ -1,6 +1,6 @@
 ---
 name: Feature Request
-about: Suggest an enhancement for PostgreSQL, Redis, Kafka or NATS
+about: Suggest an enhancement for PostgreSQL, Redis, Kafka, NATS or the API client
 title: "feat: "
 labels: enhancement
 ---

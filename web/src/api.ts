@@ -1,3 +1,4 @@
+import type { HttpAnswer, HttpPayload } from './httpRequest';
 import { cutExportMessage } from './exportOutcome.ts';
 import type { SavedWorkspace } from './savedWorkspace';
 import type {
@@ -163,6 +164,21 @@ export function fetchNatsSession(): Promise<NatsSession> {
 
 export function connectNats(payload: NatsConnectPayload): Promise<NatsSession> {
   return apiFetch<NatsSession>('./api/nats/session/connect', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export function sendHttp(payload: HttpPayload, signal: AbortSignal): Promise<HttpAnswer> {
+  return apiFetch<HttpAnswer>('./api/http/send', { method: 'POST', body: JSON.stringify(payload), signal });
+}
+
+export function fetchHttpStore(): Promise<unknown> {
+  return apiFetch<unknown>('./api/http/store');
+}
+
+export async function saveHttpStore(store: unknown): Promise<void> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (inMemoryAuthToken) headers['X-Auth-Token'] = inMemoryAuthToken;
+  const resp = await fetch('./api/http/store', { method: 'PUT', headers, credentials: 'omit', body: JSON.stringify(store) });
+  if (!resp.ok) throw await parseErrorResponse(resp);
 }
 
 export function buildJdbcUrl(ds: { host: string; port: number; database: string }): string {

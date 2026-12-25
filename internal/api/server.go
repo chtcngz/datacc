@@ -82,7 +82,7 @@ type KafkaCluster interface {
 type Config struct {
 	AuthToken    string
 	DefaultTheme string
-	// DefaultEngine is the engine the UI opens with where several are connected: postgres, redis, kafka or nats;
+	// DefaultEngine is the engine the UI opens with where several are connected: postgres, redis, kafka, nats, or http for the API client;
 	// anything else leaves the choice to the UI.
 	DefaultEngine string
 	Version       string
@@ -90,6 +90,8 @@ type Config struct {
 	Redis         RedisDB
 	Kafka         KafkaCluster
 	NATS          NATSServer
+	// NoHTTPClient turns the API client off, with which datacc sends requests to any address.
+	NoHTTPClient bool
 }
 
 // Server serves the datacc JSON API and embedded SPA assets.
@@ -98,6 +100,8 @@ type Server struct {
 	redis         RedisDB
 	kafka         KafkaCluster
 	nats          NATSServer
+	noHTTPClient  bool
+	httpStore     httpStore
 	authToken     string
 	defaultTheme  string
 	defaultEngine string
@@ -155,6 +159,7 @@ func NewServer(database DB, cfg Config) (*Server, error) {
 		redis:         cfg.Redis,
 		kafka:         cfg.Kafka,
 		nats:          cfg.NATS,
+		noHTTPClient:  cfg.NoHTTPClient,
 		authToken:     cfg.AuthToken,
 		defaultTheme:  theme,
 		defaultEngine: normalizeEngine(cfg.DefaultEngine),
@@ -221,6 +226,10 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, apiPath string
 
 	if rest, ok := strings.CutPrefix(apiPath, "/api/kafka/"); ok {
 		s.serveKafka(w, r, rest)
+		return
+	}
+	if rest, ok := strings.CutPrefix(apiPath, "/api/http/"); ok {
+		s.serveHTTPClient(w, r, rest)
 		return
 	}
 	if rest, ok := strings.CutPrefix(apiPath, "/api/nats/"); ok {
@@ -559,7 +568,7 @@ func normalizeTheme(t string) string {
 // normalizeEngine is "" for a name that is no engine's.
 func normalizeEngine(e string) string {
 	switch e = strings.ToLower(strings.TrimSpace(e)); e {
-	case "postgres", "redis", "kafka", "nats":
+	case "postgres", "redis", "kafka", "nats", "http":
 		return e
 	default:
 		return ""
