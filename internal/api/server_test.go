@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"datacc/internal/db"
+	"datacc/internal/kafka"
 	"datacc/internal/redis"
 )
 
@@ -305,6 +306,52 @@ func TestStaticAssetsAndSPAFallbackNoRedirect(t *testing.T) {
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("traversal status = %d, want 404", rec.Code)
+	}
+}
+
+func TestKafkaRoutes(t *testing.T) {
+	k, err := kafka.NewManager(kafka.Params{Brokers: "127.0.0.1:1", Mechanism: "PLAIN", Username: "u", Password: "hunter2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer k.Close()
+	dist := fstest.MapFS{"index.html": {Data: []byte("app")}, "panels/kafka/index.html": {Data: []byte("panel")}, "panels/kafka/ui.js": {Data: []byte("js")}}
+	srv, err := NewServer(&fakeDB{}, Config{Kafka: k, DistFS: dist, AuthToken: "secret", DefaultEngine: "Kafka"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		method, path, token, kind, body string
+		status                          int
+		want                            string
+	}{
+		{"GET", "/x/api/kafka/session", "", "", "", 401, ""},
+		{"GET", "/x/api/kafka/cluster", "", "", "", 401, ""},
+		{"GET", "/x/api/kafka/session", "secret", "", "", 200, `"brokers":"127.0.0.1:1"`},
+		{"POST", "/api/kafka/session", "secret", "", "", 405, ""},
+		{"GET", "/api/kafka/cluster", "secret", "", "", 502, "refused"},
+		{"GET", "/api/kafka/nothing", "secret", "", "", 404, ""},
+		{"GET", "/api/kafka/session/connect", "secret", "", "", 405, ""},
+		{"POST", "/api/kafka/session/connect", "secret", "text/plain", `{"brokers":"127.0.0.1:1"}`, 415, ""},
+		{"POST", "/api/kafka/session/connect", "secret", "application/json", `{`, 400, "invalid request body"},
+		{"POST", "/api/kafka/session/connect", "secret", "application/json", `{"brokers":"http://a"}`, 400, "no broker address"},
+		{"GET", "/api/health", "", "", "", 200, `"kafkaAutoConnected":true`},
+		{"GET", "/api/session", "secret", "", "", 200, `"defaultEngine":"kafka"`},
+		{"GET", "/some/where/panels/kafka/index.html", "", "", "", 200, "panel"},
+		{"GET", "/panels/kafka/ui.js", "", "", "", 200, "js"},
+		{"GET", "/panels/../index.html", "", "", "", 404, ""},
+		{"GET", "/panels/kafka/missing.js", "", "", "", 404, ""},
+		{"POST", "/panels/kafka/ui.js", "", "", "", 405, ""},
+	} {
+		r := httptest.NewRequest(tc.method, "/", strings.NewReader(tc.body))
+		r.URL.Path = tc.path
+		r.Header.Set("X-Auth-Token", tc.token)
+		r.Header.Set("Content-Type", tc.kind)
+		w := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(w, r)
+		if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.want) || strings.Contains(w.Body.String(), "hunter2") {
+			t.Errorf("%s %s: %d %s", tc.method, tc.path, w.Code, w.Body)
+		}
 	}
 }
 

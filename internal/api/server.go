@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"datacc/internal/db"
+	"datacc/internal/kafka"
 	"datacc/internal/redis"
 )
 
@@ -58,22 +59,33 @@ type RedisDB interface {
 	SetSlowLogThreshold(ctx context.Context, us int64) error
 }
 
+// KafkaCluster is the connection to a Kafka and the answers its screen asks for.
+type KafkaCluster interface {
+	Info() kafka.Info
+	Connect(ctx context.Context, params kafka.Params) (kafka.Info, error)
+	Close()
+	// Serve answers a request for path, such as /records.
+	Serve(w http.ResponseWriter, r *http.Request, path string)
+}
+
 // Config configures the HTTP API server.
 type Config struct {
 	AuthToken    string
 	DefaultTheme string
-	// DefaultEngine is the engine the UI opens with where both are connected: postgres or redis;
+	// DefaultEngine is the engine the UI opens with where several are connected: postgres, redis or kafka;
 	// anything else leaves the choice to the UI.
 	DefaultEngine string
 	Version       string
 	DistFS        fs.FS
 	Redis         RedisDB
+	Kafka         KafkaCluster
 }
 
 // Server serves the datacc JSON API and embedded SPA assets.
 type Server struct {
 	db            DB
 	redis         RedisDB
+	kafka         KafkaCluster
 	authToken     string
 	defaultTheme  string
 	defaultEngine string
@@ -129,6 +141,7 @@ func NewServer(database DB, cfg Config) (*Server, error) {
 	return &Server{
 		db:            database,
 		redis:         cfg.Redis,
+		kafka:         cfg.Kafka,
 		authToken:     cfg.AuthToken,
 		defaultTheme:  theme,
 		defaultEngine: normalizeEngine(cfg.DefaultEngine),
@@ -160,7 +173,13 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 3. Static files or SPA index.html fallback (never 301 redirect via http.FileServer).
+	// 3. The Kafka screen is a page of its own, shown in a frame.
+	if idx := strings.LastIndex(rawPath, "/panels/"); idx >= 0 {
+		s.servePanel(w, r, rawPath[idx:])
+		return
+	}
+
+	// 4. Static files or SPA index.html fallback (never 301 redirect via http.FileServer).
 	s.serveStaticOrIndex(w, r, rawPath)
 }
 
@@ -184,6 +203,11 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, apiPath string
 			Code:    "UNAUTHORIZED",
 			Message: "missing or invalid authentication token",
 		})
+		return
+	}
+
+	if rest, ok := strings.CutPrefix(apiPath, "/api/kafka/"); ok {
+		s.serveKafka(w, r, rest)
 		return
 	}
 
@@ -424,6 +448,28 @@ func (s *Server) serveAsset(w http.ResponseWriter, r *http.Request, assetRel str
 	}
 }
 
+// servePanel serves a file of web/public/panels. Its names carry no hash, so browsers ask again.
+func (s *Server) servePanel(w http.ResponseWriter, r *http.Request, panelPath string) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	name := strings.TrimPrefix(path.Clean(panelPath), "/")
+	data, err := fs.ReadFile(s.distFS, name)
+	if err != nil || !strings.HasPrefix(name, "panels/") {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", contentTypeForPath(name))
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; object-src 'none'; base-uri 'none'")
+	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodGet {
+		_, _ = w.Write(data)
+	}
+}
+
 func (s *Server) serveStaticOrIndex(w http.ResponseWriter, r *http.Request, rawPath string) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -496,7 +542,7 @@ func normalizeTheme(t string) string {
 // normalizeEngine is "" for a name that is no engine's.
 func normalizeEngine(e string) string {
 	switch e = strings.ToLower(strings.TrimSpace(e)); e {
-	case "postgres", "redis":
+	case "postgres", "redis", "kafka":
 		return e
 	default:
 		return ""

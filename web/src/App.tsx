@@ -4,12 +4,14 @@ import {
   ApiError,
   cancelQuery,
   closeConsole,
+  connectKafka,
   connectRedisSession,
   connectSession,
   fetchQueryStatus,
   executeQuery,
   exportQueryBlob,
   fetchHealth,
+  fetchKafkaSession,
   fetchRedisSession,
   fetchSchema,
   fetchSession,
@@ -26,6 +28,7 @@ import {
 import { ConsolePane } from './components/ConsolePane';
 import { ConnectScreen } from './components/ConnectScreen';
 import { DataSourcesModal, makeCopyName } from './components/DataSourcesModal';
+import { EngineIcon } from './components/EngineIcon';
 import {
   ClockIcon,
   ConsoleIcon,
@@ -34,8 +37,6 @@ import {
   FunctionIcon,
   MoonIcon,
   PlusIcon,
-  PostgresLogoIcon,
-  RedisLogoIcon,
   RefreshIcon,
   SunIcon,
   TableIcon,
@@ -45,11 +46,13 @@ import {
 import { CompareDialog, type CompareSide } from './components/CompareDialog';
 import { DiagramView, type DiagramTarget } from './components/DiagramView';
 import { ImportDialog, type ImportTarget } from './components/ImportDialog';
+import { KafkaWorkspace } from './components/KafkaWorkspace';
 import { ParametersModal } from './components/ParametersModal';
 import { QuickDoc } from './components/QuickDoc';
 import { RedisWorkspace } from './components/RedisWorkspace';
 import { SchemaExplorer } from './components/SchemaExplorer';
 import { SearchEverywhere, type SearchItem } from './components/SearchEverywhere';
+import { ENGINE_LABEL, ENGINES } from './engines';
 import { truncatedExportNotice } from './exportOutcome';
 import { queuePositionOf } from './queueStatus';
 import type { CursorPosition } from './components/SqlEditor';
@@ -86,6 +89,8 @@ import type {
   DatabaseSchemaState,
   DataSourceConfig,
   EngineMode,
+  KafkaConnectPayload,
+  KafkaSession,
   QueryHistoryEntry,
   RedisConnectPayload,
   RedisSessionResponse,
@@ -232,6 +237,9 @@ export default function App() {
   const [activeEngine, setActiveEngine] = useState<EngineMode>('postgres');
   const [session, setSession] = useState<SessionResponse | null>(null);
   const [redisSession, setRedisSession] = useState<RedisSessionResponse | null>(null);
+  const [kafkaSession, setKafkaSession] = useState<KafkaSession | null>(null);
+  // Its screen is opened once it is looked at, and anew for each connection.
+  const [kafkaScreen, setKafkaScreen] = useState(0);
   const [schema, setSchema] = useState<SchemaResponse | null>(null);
   const [schemaLoading, setSchemaLoading] = useState(false);
   const [schemaError, setSchemaError] = useState<string | null>(null);
@@ -248,7 +256,8 @@ export default function App() {
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [queryHistory, setQueryHistory] = useState<QueryHistoryEntry[]>([]);
-  const [showConnectModal, setShowConnectModal] = useState(false);
+  /** The engine whose connection form is open. */
+  const [connectEngine, setConnectEngine] = useState<EngineMode | null>(null);
 
   // In-memory DataGrip Data Sources (multiple connections & Ctrl+C/Ctrl+V copies)
   const [dataSources, setDataSources] = useState<DataSourceConfig[]>([]);
@@ -305,7 +314,8 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    document.title = activeEngine === 'redis' ? 'datacc — Redis Explorer' : 'datacc — PostgreSQL Explorer';
+    document.title = `datacc — ${ENGINE_LABEL[activeEngine]} Explorer`;
+    if (activeEngine === 'kafka') setKafkaScreen((n) => n || 1);
   }, [activeEngine]);
 
   const loadSchema = useCallback(async (withSystem: boolean) => {
@@ -414,7 +424,7 @@ export default function App() {
   }, []);
 
   const enterSessions = useCallback(
-    async (pgSess: SessionResponse | null, rSess: RedisSessionResponse | null) => {
+    async (pgSess: SessionResponse | null, rSess: RedisSessionResponse | null, kSess: KafkaSession | null) => {
       if (pgSess) {
         setSession(pgSess);
         applyDefaultTheme(pgSess.defaultTheme);
@@ -425,6 +435,7 @@ export default function App() {
       if (rSess) {
         setRedisSession(rSess);
       }
+      setKafkaSession(kSess);
       const pgReady = Boolean(pgSess && (pgSess.autoConnected || pgSess.connected));
       if (!workspaceReadRef.current) {
         const saved = readWorkspace(await openWorkspace().catch(() => null));
@@ -437,7 +448,8 @@ export default function App() {
         }
       }
       const redisReady = Boolean(rSess && (rSess.autoConnected || rSess.connected));
-      const engine = startEngine(pgReady, redisReady, pgSess?.defaultEngine);
+      const connected = { postgres: pgReady, redis: redisReady, kafka: Boolean(kSess?.connected) };
+      const engine = startEngine(ENGINES.filter((e) => connected[e]), pgSess?.defaultEngine);
       if (!engine) {
         setStage('connect');
         return;
@@ -462,12 +474,13 @@ export default function App() {
       }
 
       try {
-        const [pgSess, rSess] = await Promise.all([
+        const [pgSess, rSess, kSess] = await Promise.all([
           fetchSession(),
           fetchRedisSession().catch(() => null),
+          fetchKafkaSession().catch(() => null),
         ]);
         if (cancelled) return;
-        await enterSessions(pgSess, rSess);
+        await enterSessions(pgSess, rSess, kSess);
       } catch (err) {
         if (cancelled) return;
         if (err instanceof ApiError && err.status === 401) {
@@ -524,11 +537,12 @@ export default function App() {
     setAuthToken(token);
     setAuthError('');
     try {
-      const [pgSess, rSess] = await Promise.all([
+      const [pgSess, rSess, kSess] = await Promise.all([
         fetchSession(),
         fetchRedisSession().catch(() => null),
+        fetchKafkaSession().catch(() => null),
       ]);
-      await enterSessions(pgSess, rSess);
+      await enterSessions(pgSess, rSess, kSess);
     } catch (err) {
       setAuthToken('');
       if (err instanceof ApiError && err.status === 401) {
@@ -563,7 +577,7 @@ export default function App() {
       ]);
       setActiveDataSourceId(id);
       setActiveEngine('postgres');
-      setShowConnectModal(false);
+      setConnectEngine(null);
       setStage('ide');
       void loadSchema(includeSystem);
     } catch (err) {
@@ -581,7 +595,24 @@ export default function App() {
       const sess = await connectRedisSession(payload);
       setRedisSession(sess);
       setActiveEngine('redis');
-      setShowConnectModal(false);
+      setConnectEngine(null);
+      setStage('ide');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setAuthError('Authentication token required.');
+        setStage('auth');
+        return;
+      }
+      throw err;
+    }
+  };
+
+  const handleConnectKafka = async (payload: KafkaConnectPayload) => {
+    try {
+      setKafkaSession(await connectKafka(payload));
+      setKafkaScreen((n) => n + 1);
+      setActiveEngine('kafka');
+      setConnectEngine(null);
       setStage('ide');
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -2116,12 +2147,17 @@ export default function App() {
         initialEngine={session?.defaultEngine}
         onConnect={handleConnect}
         onConnectRedis={handleConnectRedis}
+        onConnectKafka={handleConnectKafka}
+        kafkaSession={kafkaSession}
       />
     );
   }
 
-  const pgReady = Boolean(session && (session.autoConnected || session.connected));
-  const redisReady = Boolean(redisSession && (redisSession.autoConnected || redisSession.connected));
+  const ready: Record<EngineMode, boolean> = {
+    postgres: Boolean(session && (session.autoConnected || session.connected)),
+    redis: Boolean(redisSession && (redisSession.autoConnected || redisSession.connected)),
+    kafka: Boolean(kafkaSession?.connected),
+  };
 
   const hostPart = session?.host ? `${session.user}@${session.host}:${session.port}` : 'PostgreSQL';
   const connectionLabel = session?.host ? `${dbPart || session.user}@${session.host}` : dbPart;
@@ -2165,6 +2201,13 @@ export default function App() {
                 <span className="version-tag">PG {session.serverVersion}</span>
               )}
             </div>
+          ) : activeEngine === 'kafka' ? (
+            <div className="conn-breadcrumb" title={kafkaSession?.brokers}>
+              <span className={`status-dot ${kafkaSession?.connected ? 'ok' : 'err'}`} />
+              <span className="conn-breadcrumb-host">{kafkaSession?.brokers}</span>
+              {kafkaSession?.tls && <span className="version-tag">{kafkaSession.clientCert ? 'mTLS' : 'TLS'}</span>}
+              {kafkaSession?.username && <span className="version-tag">{kafkaSession.username}</span>}
+            </div>
           ) : (
             <div className="conn-breadcrumb" title={`${redisHostPart}/db${redisSession?.db ?? 0}`}>
               <span className={`status-dot ${redisSession?.connected ? 'ok' : 'err'}`} />
@@ -2179,6 +2222,11 @@ export default function App() {
         </div>
 
         <div className="toolbar-right">
+          {activeEngine === 'kafka' && (
+            <button type="button" className="btn" onClick={() => setConnectEngine('kafka')} title="Change the Kafka connection">
+              Connection settings
+            </button>
+          )}
           {activeEngine === 'postgres' && (
             <>
               <button
@@ -2219,8 +2267,9 @@ export default function App() {
         <nav className="tool-rail" aria-label="Tool Windows">
           <button
             type="button"
-            className={`rail-btn${showExplorer ? ' active' : ''}`}
+            className={`rail-btn${showExplorer && activeEngine !== 'kafka' ? ' active' : ''}`}
             onClick={() => setShowExplorer((v) => !v)}
+            disabled={activeEngine === 'kafka'}
             title={showExplorer ? 'Hide Explorer' : 'Show Explorer'}
             aria-label="Toggle Explorer"
             aria-pressed={showExplorer}
@@ -2228,43 +2277,38 @@ export default function App() {
             <DatabaseIcon size={15} />
           </button>
           <div className="rail-divider" />
-          <button
-            type="button"
-            className={`rail-btn${activeEngine === 'postgres' ? ' active' : ''}`}
-            onClick={() => {
-              if (!pgReady) {
-                setShowConnectModal(true);
-                return;
-              }
-              setActiveEngine('postgres');
-              if (!schema) void loadSchema(includeSystem);
-            }}
-            title={pgReady ? 'PostgreSQL IDE' : 'Connect PostgreSQL'}
-            aria-label="Switch to PostgreSQL"
-            aria-pressed={activeEngine === 'postgres'}
-          >
-            <PostgresLogoIcon size={16} />
-          </button>
-          <button
-            type="button"
-            className={`rail-btn${activeEngine === 'redis' ? ' active' : ''}`}
-            onClick={() => {
-              if (!redisReady) {
-                setShowConnectModal(true);
-                return;
-              }
-              setActiveEngine('redis');
-            }}
-            title={redisReady ? 'Redis Explorer' : 'Connect Redis'}
-            aria-label="Switch to Redis"
-            aria-pressed={activeEngine === 'redis'}
-          >
-            <RedisLogoIcon size={16} />
-          </button>
+          {ENGINES.map((engine) => (
+            <button
+              key={engine}
+              type="button"
+              className={`rail-btn${activeEngine === engine ? ' active' : ''}`}
+              onClick={() => {
+                if (!ready[engine]) {
+                  setConnectEngine(engine);
+                  return;
+                }
+                setActiveEngine(engine);
+                if (engine === 'postgres' && !schema) void loadSchema(includeSystem);
+              }}
+              title={ready[engine] ? ENGINE_LABEL[engine] : `Connect ${ENGINE_LABEL[engine]}`}
+              aria-label={`Switch to ${ENGINE_LABEL[engine]}`}
+              aria-pressed={activeEngine === engine}
+            >
+              <EngineIcon engine={engine} size={16} />
+            </button>
+          ))}
         </nav>
 
         <main className="ide-body">
-          {activeEngine === 'redis' ? (
+          {kafkaScreen > 0 && (
+            <KafkaWorkspace
+              key={kafkaScreen}
+              theme={theme}
+              hidden={activeEngine !== 'kafka'}
+              onEditConnection={() => setConnectEngine('kafka')}
+            />
+          )}
+          {activeEngine === 'kafka' ? null : activeEngine === 'redis' ? (
             <RedisWorkspace
               session={redisSession}
               showExplorer={showExplorer}
@@ -2426,6 +2470,15 @@ export default function App() {
               </span>
             </div>
           </>
+        ) : activeEngine === 'kafka' ? (
+          <div className="ide-statusbar-group">
+            <span className="ide-statusbar-item">
+              <span className={`status-dot ${kafkaSession?.connected ? 'ok' : 'err'}`} />
+              <span>
+                Kafka · {kafkaSession?.brokers} · {kafkaSession?.manage ? 'Changes allowed' : 'Read only'}
+              </span>
+            </span>
+          </div>
         ) : (
           <>
             <div className="ide-statusbar-group">
@@ -2568,12 +2621,15 @@ export default function App() {
         <UnsavedChangesModal prompt={unsavedPrompt} onCancel={dismissUnsavedPrompt} />
       )}
 
-      {showConnectModal && (
-        <div className="modal-backdrop" onClick={() => setShowConnectModal(false)}>
+      {connectEngine && (
+        <div className="modal-backdrop" onClick={() => setConnectEngine(null)}>
           <ConnectScreen
+            initialEngine={connectEngine}
             onConnect={handleConnect}
             onConnectRedis={handleConnectRedis}
-            onClose={() => setShowConnectModal(false)}
+            onConnectKafka={handleConnectKafka}
+            kafkaSession={kafkaSession}
+            onClose={() => setConnectEngine(null)}
           />
         </div>
       )}

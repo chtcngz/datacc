@@ -50,7 +50,7 @@ jobs:
           npm run build
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.24"
+          go-version: "1.26"
           cache: true
       - name: Vet & test Go backend
         run: |
@@ -134,7 +134,7 @@ jobs:
           tags: ${{ steps.ver.outputs.tags }}
           labels: |
             org.opencontainers.image.title=datacc
-            org.opencontainers.image.description=Lightweight PostgreSQL & Redis web IDE sidecar (< 20 MB)
+            org.opencontainers.image.description=Lightweight PostgreSQL, Redis & Kafka web IDE sidecar (< 20 MB)
             org.opencontainers.image.version=${{ steps.ver.outputs.version }}
             org.opencontainers.image.source=https://github.com/chtcngz/datacc
             org.opencontainers.image.licenses=MIT
@@ -146,7 +146,7 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME || 'getccapps' }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
           repository: ${{ env.IMAGE_NAME }}
-          short-description: "Lightweight PostgreSQL & Redis web IDE sidecar (FROM scratch, < 20 MB)"
+          short-description: "Lightweight PostgreSQL, Redis & Kafka web IDE sidecar (FROM scratch, < 20 MB)"
           readme-filepath: ./README.md
 
       - name: Create GitHub Release (manual tag pushes)

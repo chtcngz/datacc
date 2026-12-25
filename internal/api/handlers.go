@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"datacc/internal/db"
+	"datacc/internal/kafka"
 )
 
 type healthResponse struct {
@@ -22,6 +23,8 @@ type healthResponse struct {
 	AutoConnected      bool   `json:"autoConnected"`
 	RedisConnected     bool   `json:"redisConnected"`
 	RedisAutoConnected bool   `json:"redisAutoConnected"`
+	KafkaConnected     bool   `json:"kafkaConnected"`
+	KafkaAutoConnected bool   `json:"kafkaAutoConnected"`
 	AuthRequired       bool   `json:"authRequired"`
 	DefaultTheme       string `json:"defaultTheme"`
 }
@@ -52,6 +55,10 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 		redisConn = s.redis.IsConnected()
 		redisAuto = s.redis.IsAutoConnected()
 	}
+	var kafkaInfo kafka.Info
+	if s.kafka != nil {
+		kafkaInfo = s.kafka.Info()
+	}
 	writeJSON(w, http.StatusOK, healthResponse{
 		Status:             "ok",
 		Version:            s.version,
@@ -59,6 +66,8 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 		AutoConnected:      s.db.IsAutoConnected(),
 		RedisConnected:     redisConn,
 		RedisAutoConnected: redisAuto,
+		KafkaConnected:     kafkaInfo.Connected,
+		KafkaAutoConnected: kafkaInfo.AutoConnected,
 		AuthRequired:       s.authToken != "",
 		DefaultTheme:       s.defaultTheme,
 	})

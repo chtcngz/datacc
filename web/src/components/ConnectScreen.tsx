@@ -1,19 +1,40 @@
 import { useState, type FormEvent } from 'react';
+import { ENGINE_LABEL, ENGINES } from '../engines';
+import { kafkaFieldsOf, kafkaPayload } from '../kafkaForm';
 import { redisTlsOf } from '../redisTls';
-import type { ConnectPayload, EngineMode, RedisConnectPayload, RedisTlsFields } from '../types';
-import { CloseIcon, DataccLogoIcon, PostgresLogoIcon, RedisLogoIcon } from './Icons';
+import type {
+  ConnectPayload,
+  EngineMode,
+  KafkaConnectPayload,
+  KafkaFields,
+  KafkaSession,
+  RedisConnectPayload,
+  RedisTlsFields,
+} from '../types';
+import { EngineIcon } from './EngineIcon';
+import { CloseIcon, DataccLogoIcon } from './Icons';
+import { KafkaForm } from './KafkaForm';
 import { RedisTlsForm } from './RedisTlsForm';
 
 interface ConnectScreenProps {
   initialEngine?: EngineMode;
   onConnect: (payload: ConnectPayload) => Promise<void>;
   onConnectRedis: (payload: RedisConnectPayload) => Promise<void>;
+  onConnectKafka: (payload: KafkaConnectPayload) => Promise<void>;
+  kafkaSession: KafkaSession | null;
   onClose?: () => void;
 }
 
 const SSL_MODES = ['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'] as const;
 
-export function ConnectScreen({ initialEngine = 'postgres', onConnect, onConnectRedis, onClose }: ConnectScreenProps) {
+export function ConnectScreen({
+  initialEngine = 'postgres',
+  onConnect,
+  onConnectRedis,
+  onConnectKafka,
+  kafkaSession,
+  onClose,
+}: ConnectScreenProps) {
   const [engine, setEngine] = useState<EngineMode>(initialEngine);
 
   // PostgreSQL fields
@@ -32,6 +53,8 @@ export function ConnectScreen({ initialEngine = 'postgres', onConnect, onConnect
   const [rPassword, setRPassword] = useState('');
   const [rTLS, setRTLS] = useState(false);
   const [rCerts, setRCerts] = useState<RedisTlsFields>({});
+
+  const [kafka, setKafka] = useState<KafkaFields>(() => kafkaFieldsOf(kafkaSession));
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -61,6 +84,20 @@ export function ConnectScreen({ initialEngine = 'postgres', onConnect, onConnect
         });
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Connection failed.');
+      } finally {
+        setSubmitting(false);
+      }
+    } else if (engine === 'kafka') {
+      const payload = kafkaPayload(kafka, kafkaSession);
+      if (typeof payload === 'string') {
+        setError(payload);
+        return;
+      }
+      setSubmitting(true);
+      try {
+        await onConnectKafka(payload);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Kafka connection failed.');
       } finally {
         setSubmitting(false);
       }
@@ -104,7 +141,7 @@ export function ConnectScreen({ initialEngine = 'postgres', onConnect, onConnect
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <DataccLogoIcon size={24} />
             <h1 className="gate-title">
-              datacc — Connect to {engine === 'postgres' ? 'PostgreSQL' : 'Redis'}
+              datacc — Connect to {ENGINE_LABEL[engine]}
             </h1>
           </div>
           {onClose && (
@@ -118,32 +155,22 @@ export function ConnectScreen({ initialEngine = 'postgres', onConnect, onConnect
         </p>
 
         <div className="engine-tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={engine === 'postgres'}
-            className={`engine-tab${engine === 'postgres' ? ' active' : ''}`}
-            onClick={() => {
-              setEngine('postgres');
-              setError('');
-            }}
-          >
-            <PostgresLogoIcon size={14} />
-            <span>PostgreSQL</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={engine === 'redis'}
-            className={`engine-tab${engine === 'redis' ? ' active' : ''}`}
-            onClick={() => {
-              setEngine('redis');
-              setError('');
-            }}
-          >
-            <RedisLogoIcon size={14} />
-            <span>Redis</span>
-          </button>
+          {ENGINES.map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              role="tab"
+              aria-selected={engine === mode}
+              className={`engine-tab${engine === mode ? ' active' : ''}`}
+              onClick={() => {
+                setEngine(mode);
+                setError('');
+              }}
+            >
+              <EngineIcon engine={mode} size={14} />
+              <span>{ENGINE_LABEL[mode]}</span>
+            </button>
+          ))}
         </div>
 
         {engine === 'postgres' ? (
@@ -231,6 +258,16 @@ export function ConnectScreen({ initialEngine = 'postgres', onConnect, onConnect
 
             <button className="btn btn-primary" style={{ height: 32 }} type="submit" disabled={submitting}>
               {submitting ? 'Connecting…' : 'Connect'}
+            </button>
+          </div>
+        ) : engine === 'kafka' ? (
+          <div className="form-grid">
+            <KafkaForm value={kafka} session={kafkaSession} onChange={(patch) => setKafka((k) => ({ ...k, ...patch }))} />
+
+            {error && <div className="form-error">{error}</div>}
+
+            <button className="btn btn-primary" style={{ height: 32 }} type="submit" disabled={submitting}>
+              {submitting ? 'Connecting…' : 'Connect to Kafka'}
             </button>
           </div>
         ) : (

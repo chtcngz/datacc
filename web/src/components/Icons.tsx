@@ -417,6 +417,19 @@ export function RedisLogoIcon({ size = 16, ...props }: IconProps) {
   );
 }
 
+export function KafkaLogoIcon({ size = 16, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} strokeWidth={1.3}>
+      <circle cx="6" cy="8" r="2" />
+      <circle cx="6" cy="2.8" r="1.4" />
+      <circle cx="6" cy="13.2" r="1.4" />
+      <circle cx="11.6" cy="5" r="1.4" />
+      <circle cx="11.6" cy="11" r="1.4" />
+      <path d="M6 4.2V6M6 10v1.8M7.8 7l2.6-1.4M7.8 9l2.6 1.4" />
+    </svg>
+  );
+}
+
 export function TerminalIcon({ size = 13, ...props }: IconProps) {
   return (
     <svg {...baseProps(size, props)}>

@@ -17,6 +17,7 @@ import (
 
 	"datacc/internal/api"
 	"datacc/internal/db"
+	"datacc/internal/kafka"
 	"datacc/internal/redis"
 )
 
@@ -26,6 +27,7 @@ var Version = "dev"
 type appConfig struct {
 	pg           db.ConnectParams
 	redis        redis.ConnectParams
+	kafka        kafka.Params
 	listenAddr   string
 	port         string
 	authToken    string
@@ -54,12 +56,19 @@ func main() {
 	dbMgr := db.NewManager(rootCtx, cfg.pg)
 	redisMgr := redis.NewManager(rootCtx, cfg.redis)
 
+	kafkaMgr, err := kafka.NewManager(cfg.kafka)
+	if err != nil {
+		// The others still open, and the form can connect to Kafka.
+		log.Printf("config: Kafka cannot be opened: %v", err)
+	}
+
 	apiSrv, err := api.NewServer(dbMgr, api.Config{
 		AuthToken:     cfg.authToken,
 		DefaultTheme:  cfg.defaultTheme,
 		DefaultEngine: cfg.defaultEngine,
 		Version:       Version,
 		Redis:         redisMgr,
+		Kafka:         kafkaMgr,
 	})
 	if err != nil {
 		dbMgr.Close()
@@ -79,8 +88,8 @@ func main() {
 
 	errCh := make(chan error, 1)
 	go func() {
-		log.Printf("server: listening on %s (version=%s, authRequired=%t, pgAuto=%t, redisAuto=%t, defaultTheme=%s)",
-			cfg.listenAddr, Version, cfg.authToken != "", dbMgr.IsAutoConnected(), redisMgr.IsAutoConnected(), normalizeTheme(cfg.defaultTheme))
+		log.Printf("server: listening on %s (version=%s, authRequired=%t, pgAuto=%t, redisAuto=%t, kafkaAuto=%t, defaultTheme=%s)",
+			cfg.listenAddr, Version, cfg.authToken != "", dbMgr.IsAutoConnected(), redisMgr.IsAutoConnected(), kafkaMgr.Info().AutoConnected, normalizeTheme(cfg.defaultTheme))
 		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
@@ -110,9 +119,10 @@ func main() {
 		log.Printf("server: HTTP shutdown warning: %v", err)
 	}
 
-	// 3. Close database & Redis connections.
+	// 3. Close database, Redis & Kafka connections.
 	dbMgr.Close()
 	redisMgr.Close()
+	kafkaMgr.Close()
 
 	// 4. Clean exit log.
 	log.Printf("server: shutdown complete")
@@ -205,11 +215,44 @@ func loadConfig() appConfig {
 			TLSKey:        envFile("REDIS_TLS_KEY_FILE"),
 			TLSServerName: os.Getenv("REDIS_TLS_SERVER_NAME"),
 		},
+		kafka:         kafkaConfig(),
 		listenAddr:    listenAddr,
 		port:          port,
 		authToken:     os.Getenv("AUTH_TOKEN"),
 		defaultTheme:  normalizeTheme(envOrDefault("DEFAULT_THEME", "dark")),
 		defaultEngine: os.Getenv("DEFAULT_ENGINE"),
+	}
+}
+
+// kafkaConfig reads KAFKA_*. A PEM is given as a file (KAFKA_TLS_CA_FILE) or as its text (KAFKA_TLS_CA).
+func kafkaConfig() kafka.Params {
+	pem := func(key string) string {
+		if text := envFile(key + "_FILE"); text != "" {
+			return text
+		}
+		return os.Getenv(key)
+	}
+	on := func(key string) bool {
+		v := envBool(key)
+		return v != nil && *v
+	}
+	return kafka.Params{
+		Brokers:   strings.TrimSpace(os.Getenv("KAFKA_BROKERS")),
+		Own:       strings.TrimSpace(os.Getenv("KAFKA_OWN_BROKER")),
+		TLS:       on("KAFKA_TLS"),
+		CA:        pem("KAFKA_TLS_CA"),
+		Cert:      pem("KAFKA_TLS_CERT"),
+		Key:       pem("KAFKA_TLS_KEY"),
+		Mechanism: strings.ToUpper(strings.TrimSpace(os.Getenv("KAFKA_SASL_MECHANISM"))),
+		Username:  os.Getenv("KAFKA_SASL_USERNAME"),
+		Password:  os.Getenv("KAFKA_SASL_PASSWORD"),
+
+		Registry:         strings.TrimSpace(os.Getenv("KAFKA_REGISTRY_URL")),
+		RegistryUser:     os.Getenv("KAFKA_REGISTRY_USERNAME"),
+		RegistryPassword: os.Getenv("KAFKA_REGISTRY_PASSWORD"),
+		RegistryCA:       pem("KAFKA_REGISTRY_CA"),
+
+		Manage: on("KAFKA_MANAGE"),
 	}
 }
 

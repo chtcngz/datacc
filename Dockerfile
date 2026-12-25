@@ -9,7 +9,7 @@ COPY web/ ./
 RUN npx tsc --noEmit && npx vite build
 
 # Stage 2: Cross-compile static Go binary with embedded frontend (no QEMU needed)
-FROM --platform=$BUILDPLATFORM golang:1.24-alpine AS go-builder
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS go-builder
 ARG VERSION=dev
 # No defaults: one would win over the platform being built, and every image would hold amd64's binary.
 ARG TARGETOS
@@ -33,7 +33,7 @@ FROM scratch
 ARG VERSION=dev
 
 LABEL org.opencontainers.image.title="datacc" \
-      org.opencontainers.image.description="Lightweight PostgreSQL & Redis web IDE sidecar (< 20 MB)" \
+      org.opencontainers.image.description="Lightweight PostgreSQL, Redis & Kafka web IDE sidecar (< 20 MB)" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.source="https://github.com/chtcngz/datacc" \
       org.opencontainers.image.licenses="MIT"

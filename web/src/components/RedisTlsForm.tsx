@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { fieldsFromFile } from '../redisTls';
 import type { RedisTlsFields } from '../types';
+import { PemField } from './PemField';
 
 const PEM_FIELDS = [
   { key: 'tlsCa', label: 'CA certificate', empty: "Empty: the system's CAs" },
@@ -34,34 +35,15 @@ export function RedisTlsForm({ value, onChange }: RedisTlsFormProps) {
         </div>
       )}
       {PEM_FIELDS.map((f) => (
-        <div key={f.key} className="redis-tls-field">
-          <div className="redis-tls-label">
-            <label htmlFor={`redis-${f.key}`}>{f.label}</label>
-            <label className="btn redis-tls-file">
-              Choose file…
-              <input
-                type="file"
-                accept=".pem,.crt,.cer,.key,.txt"
-                aria-label={`${f.label} file`}
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = '';
-                  if (file) void choose(f.key, file);
-                }}
-              />
-            </label>
-          </div>
-          <textarea
-            id={`redis-${f.key}`}
-            className="input"
-            rows={2}
-            spellCheck={false}
-            autoComplete="off"
-            placeholder={value.useCurrentTls ? 'As before' : `${f.empty} (PEM)`}
-            value={value[f.key] ?? ''}
-            onChange={(e) => onChange({ [f.key]: e.target.value })}
-          />
-        </div>
+        <PemField
+          key={f.key}
+          id={`redis-${f.key}`}
+          label={f.label}
+          placeholder={value.useCurrentTls ? 'As before' : `${f.empty} (PEM)`}
+          value={value[f.key] ?? ''}
+          onChange={(text) => onChange({ [f.key]: text })}
+          onFile={(file) => void choose(f.key, file)}
+        />
       ))}
       <div className="redis-tls-field">
         <div className="redis-tls-label">

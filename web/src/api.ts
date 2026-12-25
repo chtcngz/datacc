@@ -7,6 +7,8 @@ import type {
   CancelResponse,
   ConnectPayload,
   HealthResponse,
+  KafkaConnectPayload,
+  KafkaSession,
   MutateRequest,
   MutateResponse,
   QueryResponse,
@@ -143,6 +145,14 @@ export function testConnection(payload: ConnectPayload): Promise<TestConnectionR
     method: 'POST',
     body: JSON.stringify(payload),
   });
+}
+
+export function fetchKafkaSession(): Promise<KafkaSession> {
+  return apiFetch<KafkaSession>('./api/kafka/session');
+}
+
+export function connectKafka(payload: KafkaConnectPayload): Promise<KafkaSession> {
+  return apiFetch<KafkaSession>('./api/kafka/session/connect', { method: 'POST', body: JSON.stringify(payload) });
 }
 
 export function buildJdbcUrl(ds: { host: string; port: number; database: string }): string {

@@ -3,8 +3,8 @@
 Thank you for your interest in contributing to **datacc**!
 
 ## Project Scope
-- **Supported engines:** PostgreSQL and Redis only. We intentionally avoid adding other database drivers to keep the binary compact and maintainable.
-- **Image budget:** The final `FROM scratch` Docker image **must stay strictly under 20 MB** (`20971520` bytes). Do not add heavy Go dependencies (the Redis client is pure Go RESP2 with zero external deps).
+- **Supported engines:** PostgreSQL, Redis and Kafka. datacc is meant to be enough on its own for the components of a project; each engine must fit the image budget below.
+- **Image budget:** The final `FROM scratch` Docker image **must stay strictly under 20 MB** (`20971520` bytes). Measure a new Go dependency before adding it (the Redis client and the Protobuf reader are our own for this reason).
 - **Sidecar & security invariants:**
   - Never use `Set-Cookie`, `document.cookie`, `localStorage`, or `sessionStorage`.
   - Keep all frontend asset and API paths strictly relative (`base: './'`, `./api/...`).
