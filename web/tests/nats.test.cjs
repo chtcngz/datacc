@@ -109,15 +109,13 @@ test("NATS keeps exact values next to rounded sizes and local times", () => {
 });
 
 // page.js without a browser: answers are given by the test, by path.
-function page(answers, hash = "") {
+function page(answers, hash = "", keeps = true) {
   const sent = [], told = [], saved = [], root = { dataset: {}, style: { setProperty() {}, removeProperty() {} } };
   const file = { name: "a.rnats", size: 3 };
-  const parent = { dataccToken: () => "secret", postMessage: m => told.push(m) };
+  const parent = { dataccToken: () => "secret", postMessage: m => told.push(m), dataccSave: async (blob, name) => (saved.push([name, blob]), keeps) };
   const c = vm.createContext({
     URLSearchParams, Blob, parent, window: { addEventListener() {} }, setTimeout() {}, location: { hash, origin: "http://a" },
-    URL: { createObjectURL: b => b, revokeObjectURL() {} },
-    document: { documentElement: root, createElement: tag => tag === "a"
-      ? { click() { saved.push([this.download, this.href]); } } : { files: [file], click() { this.onchange(); } } },
+    document: { documentElement: root, createElement: () => ({ files: [file], click() { this.onchange(); } }) },
     fetch: async (url, init) => {
       const name = url.replace("../../api/nats/", "");
       sent.push([name, init]);
@@ -142,6 +140,10 @@ test("a snapshot counts as had only after all of it arrived", async () => {
   const lost = page({ run: { file: "F" }, archive: new TypeError("network") });
   await assert.rejects(lost.api.NATSRun("1", { op: "snapshot", stream: "ORDERS" }), /offline/);
   assert.deepEqual(lost.names(), ["run", "archive"]);
+  // Not saved by the program around datacc: the stream may not be deleted.
+  const dropped = page({ run: { file: "F" }, archive: "bytes" }, "", false);
+  await assert.rejects(dropped.api.NATSRun("1", { op: "snapshot", stream: "ORDERS" }), /cancelled/);
+  assert.deepEqual(dropped.names(), ["run", "archive"]);
 });
 
 test("a restore uploads the chosen archive first, as no form of another page could", async () => {

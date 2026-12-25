@@ -129,8 +129,7 @@ function download(format) {
   const csv=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
   const body=format==="json"? JSON.stringify({cluster,topic:selected.Name,encoding:"base64",records:rows},null,2):
     ["Partition,Offset,UTC,KeyBase64,ValueBase64,KeyNull,ValueNull,HeadersJSON",...rows.map(r=>[r.Partition,r.Offset,r.Time,r.Key,r.Value,r.Key===null,r.Value===null,JSON.stringify(r.Headers)].map(csv).join(","))].join("\r\n");
-  const link=node("a","");link.href=URL.createObjectURL(new Blob([body],{type:format==="json"?"application/json":"text/csv"}));
-  link.download=selected.Name+"."+format;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+  parent.dataccSave(new Blob([body],{type:format==="json"?"application/json":"text/csv"}),selected.Name+"."+format);
 }
 
 // Preserve large JSON number tokens. Only the raw view and base64 are used for replay.

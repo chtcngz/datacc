@@ -1,3 +1,4 @@
+import { saveFile } from './saveFile.ts';
 import { quoteIdent } from './api.ts';
 import { columnsIn, sourceTables } from './resultSource.ts';
 import type {
@@ -397,13 +398,5 @@ export function buildJSONFromGrid(result: QueryResponse): string {
 }
 
 export function triggerBlobDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.style.display = 'none';
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  void saveFile(blob, filename);
 }

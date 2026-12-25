@@ -7,6 +7,7 @@ import {
   addPast,
   closeDraft,
   emptyStore,
+  fromHost,
   environmentToPostman,
   isDirty,
   openDraft,
@@ -48,20 +49,23 @@ export function HttpWorkspace({ hidden, showExplorer }: { hidden: boolean; showE
   storeRef.current = store;
   // Nothing is written over the page's copy before it was read.
   const hostRead = useRef(false);
+  // The store as the page gave it: not sent back to it.
+  const given = useRef<HttpStore | null>(null);
 
   // What datacc still has comes first; Rıhtım, which shows it in a frame, keeps a copy without secrets.
   useEffect(() => {
     let left = false;
-    let answered = false;
     const onMessage = (event: MessageEvent) => {
       const msg = event.data as { type?: string; store?: unknown } | null;
-      if (event.source !== host || msg?.type !== 'http-store' || answered) return;
-      answered = true;
+      if (event.source !== host || msg?.type !== 'http-store') return;
       hostRead.current = true;
       const kept = readStore(msg.store);
       if (!kept) return;
-      setStore((s) => ({ ...s, collections: kept.collections, environments: kept.environments, environment: kept.environment, history: kept.history }));
+      given.current = fromHost(storeRef.current, kept);
+      setStore(given.current);
     };
+    // Also later: the same requests may be open in another datacc of that page.
+    if (host) window.addEventListener('message', onMessage);
     void fetchHttpStore()
       .catch(() => null)
       .then((saved) => {
@@ -71,7 +75,6 @@ export function HttpWorkspace({ hidden, showExplorer }: { hidden: boolean; showE
           hostRead.current = true;
           setStore(own);
         } else if (host) {
-          window.addEventListener('message', onMessage);
           host.postMessage({ type: 'http-load' }, '*');
         }
         setReady(true);
@@ -91,7 +94,7 @@ export function HttpWorkspace({ hidden, showExplorer }: { hidden: boolean; showE
   const flush = useCallback(() => {
     const now = withoutFiles(storeRef.current);
     void saveHttpStore(now).catch(() => setNotice('The requests could not be kept in datacc. Export them before you reload the page.'));
-    if (host && hostRead.current) host.postMessage({ type: 'http-save', store: { ...withoutSecrets(now), open: [], active: '' } }, '*');
+    if (host && hostRead.current && storeRef.current !== given.current) host.postMessage({ type: 'http-save', store: { ...withoutSecrets(now), open: [], active: '' } }, '*');
   }, []);
   const first = useRef(true);
   useEffect(() => {

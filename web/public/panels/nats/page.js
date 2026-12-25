@@ -25,12 +25,9 @@ async function post(name, body, kind = "application/json") {
 }
 const read = async (name, body) => (await post(name, body)).json();
 
-function download(blob, name) {
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+// Throws where the file is known not to have been saved.
+async function download(blob, name) {
+  if (!(await parent.dataccSave(blob, name))) throw Error("cancelled");
 }
 function pickFile(accept) {
   return new Promise((done, fail) => {
@@ -60,7 +57,7 @@ const natsAPI = {
       const result = await read("run", { id, command });
       if (command.op === "snapshot") {
         const blob = await (await post("archive", { id, ref: result.file })).blob();
-        download(blob, command.stream + ".rnats");
+        await download(blob, command.stream + ".rnats");
         // The server lets the stream be deleted only from here on: the archive has left it.
         await post("archive/saved", { id, ref: result.file });
       }

@@ -208,6 +208,7 @@ On first load, `datacc` reads `?token=` into **in-memory JS state**, strips it f
 - **Consumer groups & cluster:** lag per partition with its history, members, broker health, missing replicas, message rate and disk use.
 - **Changes only if allowed:** create, expand, configure and delete topics, send messages, reset offsets, delete groups, ACLs. Off by default, and each change asks for its target to be typed.
 - **Security:** TLS, mTLS, SASL PLAIN and SCRAM.
+- Details and limits: [docs/kafka.md](docs/kafka.md).
 
 ---
 
@@ -216,6 +217,7 @@ On first load, `datacc` reads `?token=` into **in-memory JS state**, strips it f
 - **Changes in two steps:** off until allowed. Each one is previewed with the state it was planned on and confirmed by typing a code; if the target changed in between, nothing is done.
 - **Deleting a stream** needs a current snapshot that you have downloaded. The stream is closed to its writers first and compared again, so that no confirmed message is lost. Snapshots (`.rnats`, up to 64 MiB) are restored from the same screen.
 - **Logins:** user and password, token, `.creds`, TLS and client certificates, JetStream domains.
+- Details and limits: [docs/nats.md](docs/nats.md).
 
 ### API client
 - The last button of the rail, and a link on the connection dialog: it needs no connection.
