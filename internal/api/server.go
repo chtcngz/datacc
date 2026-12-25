@@ -13,6 +13,7 @@ import (
 
 	"datacc/internal/db"
 	"datacc/internal/kafka"
+	"datacc/internal/natsstudio"
 	"datacc/internal/redis"
 )
 
@@ -59,6 +60,15 @@ type RedisDB interface {
 	SetSlowLogThreshold(ctx context.Context, us int64) error
 }
 
+// NATSServer is the connection to a NATS and the operations of its screen.
+type NATSServer interface {
+	Info() natsstudio.Info
+	Connect(natsstudio.Params) (natsstudio.Info, error)
+	Open(write *bool) (natsstudio.Connection, error)
+	Disconnect() natsstudio.Info
+	Session() *natsstudio.Manager
+}
+
 // KafkaCluster is the connection to a Kafka and the answers its screen asks for.
 type KafkaCluster interface {
 	Info() kafka.Info
@@ -72,13 +82,14 @@ type KafkaCluster interface {
 type Config struct {
 	AuthToken    string
 	DefaultTheme string
-	// DefaultEngine is the engine the UI opens with where several are connected: postgres, redis or kafka;
+	// DefaultEngine is the engine the UI opens with where several are connected: postgres, redis, kafka or nats;
 	// anything else leaves the choice to the UI.
 	DefaultEngine string
 	Version       string
 	DistFS        fs.FS
 	Redis         RedisDB
 	Kafka         KafkaCluster
+	NATS          NATSServer
 }
 
 // Server serves the datacc JSON API and embedded SPA assets.
@@ -86,6 +97,7 @@ type Server struct {
 	db            DB
 	redis         RedisDB
 	kafka         KafkaCluster
+	nats          NATSServer
 	authToken     string
 	defaultTheme  string
 	defaultEngine string
@@ -142,6 +154,7 @@ func NewServer(database DB, cfg Config) (*Server, error) {
 		db:            database,
 		redis:         cfg.Redis,
 		kafka:         cfg.Kafka,
+		nats:          cfg.NATS,
 		authToken:     cfg.AuthToken,
 		defaultTheme:  theme,
 		defaultEngine: normalizeEngine(cfg.DefaultEngine),
@@ -173,7 +186,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 3. The Kafka screen is a page of its own, shown in a frame.
+	// 3. The Kafka and NATS screens are pages of their own, shown in a frame.
 	if idx := strings.LastIndex(rawPath, "/panels/"); idx >= 0 {
 		s.servePanel(w, r, rawPath[idx:])
 		return
@@ -208,6 +221,10 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, apiPath string
 
 	if rest, ok := strings.CutPrefix(apiPath, "/api/kafka/"); ok {
 		s.serveKafka(w, r, rest)
+		return
+	}
+	if rest, ok := strings.CutPrefix(apiPath, "/api/nats/"); ok {
+		s.serveNATS(w, r, rest)
 		return
 	}
 
@@ -542,7 +559,7 @@ func normalizeTheme(t string) string {
 // normalizeEngine is "" for a name that is no engine's.
 func normalizeEngine(e string) string {
 	switch e = strings.ToLower(strings.TrimSpace(e)); e {
-	case "postgres", "redis", "kafka":
+	case "postgres", "redis", "kafka", "nats":
 		return e
 	default:
 		return ""

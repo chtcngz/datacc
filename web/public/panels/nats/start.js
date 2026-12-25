@@ -1,0 +1,1 @@
+natsWorkspace($(".ns-workbench"));

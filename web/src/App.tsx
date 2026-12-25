@@ -5,6 +5,7 @@ import {
   cancelQuery,
   closeConsole,
   connectKafka,
+  connectNats,
   connectRedisSession,
   connectSession,
   fetchQueryStatus,
@@ -12,6 +13,7 @@ import {
   exportQueryBlob,
   fetchHealth,
   fetchKafkaSession,
+  fetchNatsSession,
   fetchRedisSession,
   fetchSchema,
   fetchSession,
@@ -47,11 +49,13 @@ import { CompareDialog, type CompareSide } from './components/CompareDialog';
 import { DiagramView, type DiagramTarget } from './components/DiagramView';
 import { ImportDialog, type ImportTarget } from './components/ImportDialog';
 import { KafkaWorkspace } from './components/KafkaWorkspace';
+import { NatsWorkspace } from './components/NatsWorkspace';
 import { ParametersModal } from './components/ParametersModal';
 import { QuickDoc } from './components/QuickDoc';
 import { RedisWorkspace } from './components/RedisWorkspace';
 import { SchemaExplorer } from './components/SchemaExplorer';
 import { SearchEverywhere, type SearchItem } from './components/SearchEverywhere';
+import { addEndpoint } from './natsEndpoints';
 import { ENGINE_LABEL, ENGINES } from './engines';
 import { truncatedExportNotice } from './exportOutcome';
 import { queuePositionOf } from './queueStatus';
@@ -91,6 +95,8 @@ import type {
   EngineMode,
   KafkaConnectPayload,
   KafkaSession,
+  NatsConnectPayload,
+  NatsSession,
   QueryHistoryEntry,
   RedisConnectPayload,
   RedisSessionResponse,
@@ -238,8 +244,10 @@ export default function App() {
   const [session, setSession] = useState<SessionResponse | null>(null);
   const [redisSession, setRedisSession] = useState<RedisSessionResponse | null>(null);
   const [kafkaSession, setKafkaSession] = useState<KafkaSession | null>(null);
-  // Its screen is opened once it is looked at, and anew for each connection.
+  const [natsSession, setNatsSession] = useState<NatsSession | null>(null);
+  // Their screens are opened once they are looked at, and anew for each connection.
   const [kafkaScreen, setKafkaScreen] = useState(0);
+  const [natsScreen, setNatsScreen] = useState(0);
   const [schema, setSchema] = useState<SchemaResponse | null>(null);
   const [schemaLoading, setSchemaLoading] = useState(false);
   const [schemaError, setSchemaError] = useState<string | null>(null);
@@ -316,6 +324,7 @@ export default function App() {
   useEffect(() => {
     document.title = `datacc — ${ENGINE_LABEL[activeEngine]} Explorer`;
     if (activeEngine === 'kafka') setKafkaScreen((n) => n || 1);
+    if (activeEngine === 'nats') setNatsScreen((n) => n || 1);
   }, [activeEngine]);
 
   const loadSchema = useCallback(async (withSystem: boolean) => {
@@ -424,7 +433,7 @@ export default function App() {
   }, []);
 
   const enterSessions = useCallback(
-    async (pgSess: SessionResponse | null, rSess: RedisSessionResponse | null, kSess: KafkaSession | null) => {
+    async (pgSess: SessionResponse | null, rSess: RedisSessionResponse | null, kSess: KafkaSession | null, nSess: NatsSession | null) => {
       if (pgSess) {
         setSession(pgSess);
         applyDefaultTheme(pgSess.defaultTheme);
@@ -436,6 +445,7 @@ export default function App() {
         setRedisSession(rSess);
       }
       setKafkaSession(kSess);
+      setNatsSession(nSess);
       const pgReady = Boolean(pgSess && (pgSess.autoConnected || pgSess.connected));
       if (!workspaceReadRef.current) {
         const saved = readWorkspace(await openWorkspace().catch(() => null));
@@ -448,7 +458,7 @@ export default function App() {
         }
       }
       const redisReady = Boolean(rSess && (rSess.autoConnected || rSess.connected));
-      const connected = { postgres: pgReady, redis: redisReady, kafka: Boolean(kSess?.connected) };
+      const connected = { postgres: pgReady, redis: redisReady, kafka: Boolean(kSess?.connected), nats: Boolean(nSess?.connected) };
       const engine = startEngine(ENGINES.filter((e) => connected[e]), pgSess?.defaultEngine);
       if (!engine) {
         setStage('connect');
@@ -474,13 +484,14 @@ export default function App() {
       }
 
       try {
-        const [pgSess, rSess, kSess] = await Promise.all([
+        const [pgSess, rSess, kSess, nSess] = await Promise.all([
           fetchSession(),
           fetchRedisSession().catch(() => null),
           fetchKafkaSession().catch(() => null),
+          fetchNatsSession().catch(() => null),
         ]);
         if (cancelled) return;
-        await enterSessions(pgSess, rSess, kSess);
+        await enterSessions(pgSess, rSess, kSess, nSess);
       } catch (err) {
         if (cancelled) return;
         if (err instanceof ApiError && err.status === 401) {
@@ -537,12 +548,13 @@ export default function App() {
     setAuthToken(token);
     setAuthError('');
     try {
-      const [pgSess, rSess, kSess] = await Promise.all([
+      const [pgSess, rSess, kSess, nSess] = await Promise.all([
         fetchSession(),
         fetchRedisSession().catch(() => null),
         fetchKafkaSession().catch(() => null),
+        fetchNatsSession().catch(() => null),
       ]);
-      await enterSessions(pgSess, rSess, kSess);
+      await enterSessions(pgSess, rSess, kSess, nSess);
     } catch (err) {
       setAuthToken('');
       if (err instanceof ApiError && err.status === 401) {
@@ -622,6 +634,30 @@ export default function App() {
       }
       throw err;
     }
+  };
+
+  const handleConnectNats = async (payload: NatsConnectPayload) => {
+    try {
+      const sess = await connectNats(payload);
+      setNatsSession(sess);
+      addEndpoint(sess);
+      setNatsScreen((n) => n + 1);
+      setActiveEngine('nats');
+      setConnectEngine(null);
+      setStage('ide');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setAuthError('Authentication token required.');
+        setStage('auth');
+        return;
+      }
+      throw err;
+    }
+  };
+
+  const handleNatsClosed = async () => {
+    setNatsSession(await fetchNatsSession().catch(() => null));
+    setNatsScreen(0);
   };
 
   const handleToggleSystem = (next: boolean) => {
@@ -2149,6 +2185,8 @@ export default function App() {
         onConnectRedis={handleConnectRedis}
         onConnectKafka={handleConnectKafka}
         kafkaSession={kafkaSession}
+        onConnectNats={handleConnectNats}
+        natsSession={natsSession}
       />
     );
   }
@@ -2157,7 +2195,11 @@ export default function App() {
     postgres: Boolean(session && (session.autoConnected || session.connected)),
     redis: Boolean(redisSession && (redisSession.autoConnected || redisSession.connected)),
     kafka: Boolean(kafkaSession?.connected),
+    nats: Boolean(natsSession?.connected),
   };
+  // Its screen is a page of its own, without the explorer.
+  const panelEngine = activeEngine === 'kafka' || activeEngine === 'nats';
+  const natsHostPart = natsSession?.connected ? `${natsSession.host}:${natsSession.port}` : 'Not connected';
 
   const hostPart = session?.host ? `${session.user}@${session.host}:${session.port}` : 'PostgreSQL';
   const connectionLabel = session?.host ? `${dbPart || session.user}@${session.host}` : dbPart;
@@ -2208,6 +2250,13 @@ export default function App() {
               {kafkaSession?.tls && <span className="version-tag">{kafkaSession.clientCert ? 'mTLS' : 'TLS'}</span>}
               {kafkaSession?.username && <span className="version-tag">{kafkaSession.username}</span>}
             </div>
+          ) : activeEngine === 'nats' ? (
+            <div className="conn-breadcrumb" title={natsHostPart}>
+              <span className={`status-dot ${natsSession?.connected ? 'ok' : 'err'}`} />
+              <span className="conn-breadcrumb-host">{natsHostPart}</span>
+              {natsSession?.connected && natsSession.tls && <span className="version-tag">{natsSession.clientCert ? 'mTLS' : 'TLS'}</span>}
+              {natsSession?.connected && natsSession.user && <span className="version-tag">{natsSession.user}</span>}
+            </div>
           ) : (
             <div className="conn-breadcrumb" title={`${redisHostPart}/db${redisSession?.db ?? 0}`}>
               <span className={`status-dot ${redisSession?.connected ? 'ok' : 'err'}`} />
@@ -2222,8 +2271,13 @@ export default function App() {
         </div>
 
         <div className="toolbar-right">
-          {activeEngine === 'kafka' && (
-            <button type="button" className="btn" onClick={() => setConnectEngine('kafka')} title="Change the Kafka connection">
+          {panelEngine && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setConnectEngine(activeEngine)}
+              title={`Change the ${ENGINE_LABEL[activeEngine]} connection`}
+            >
               Connection settings
             </button>
           )}
@@ -2267,9 +2321,9 @@ export default function App() {
         <nav className="tool-rail" aria-label="Tool Windows">
           <button
             type="button"
-            className={`rail-btn${showExplorer && activeEngine !== 'kafka' ? ' active' : ''}`}
+            className={`rail-btn${showExplorer && !panelEngine ? ' active' : ''}`}
             onClick={() => setShowExplorer((v) => !v)}
-            disabled={activeEngine === 'kafka'}
+            disabled={panelEngine}
             title={showExplorer ? 'Hide Explorer' : 'Show Explorer'}
             aria-label="Toggle Explorer"
             aria-pressed={showExplorer}
@@ -2302,13 +2356,29 @@ export default function App() {
         <main className="ide-body">
           {kafkaScreen > 0 && (
             <KafkaWorkspace
-              key={kafkaScreen}
+              key={`kafka-${kafkaScreen}`}
               theme={theme}
               hidden={activeEngine !== 'kafka'}
               onEditConnection={() => setConnectEngine('kafka')}
             />
           )}
-          {activeEngine === 'kafka' ? null : activeEngine === 'redis' ? (
+          {natsScreen > 0 && natsSession?.connected && (
+            <NatsWorkspace
+              key={`nats-${natsScreen}`}
+              theme={theme}
+              hidden={activeEngine !== 'nats'}
+              onEditConnection={() => setConnectEngine('nats')}
+              onDisconnected={() => void handleNatsClosed()}
+            />
+          )}
+          {activeEngine === 'nats' && !natsSession?.connected ? (
+            <div className="panel-closed">
+              <p>Not connected to NATS.</p>
+              <button type="button" className="btn btn-primary" onClick={() => setConnectEngine('nats')}>
+                Connect
+              </button>
+            </div>
+          ) : panelEngine ? null : activeEngine === 'redis' ? (
             <RedisWorkspace
               session={redisSession}
               showExplorer={showExplorer}
@@ -2479,6 +2549,13 @@ export default function App() {
               </span>
             </span>
           </div>
+        ) : activeEngine === 'nats' ? (
+          <div className="ide-statusbar-group">
+            <span className="ide-statusbar-item">
+              <span className={`status-dot ${natsSession?.connected ? 'ok' : 'err'}`} />
+              <span>NATS · {natsHostPart}</span>
+            </span>
+          </div>
         ) : (
           <>
             <div className="ide-statusbar-group">
@@ -2629,6 +2706,8 @@ export default function App() {
             onConnectRedis={handleConnectRedis}
             onConnectKafka={handleConnectKafka}
             kafkaSession={kafkaSession}
+            onConnectNats={handleConnectNats}
+            natsSession={natsSession}
             onClose={() => setConnectEngine(null)}
           />
         </div>

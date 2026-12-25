@@ -1,16 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { getAuthToken } from '../api';
-import { panelHash } from '../panelAddress';
 import type { ThemeMode } from '../types';
-
-declare global {
-  interface Window {
-    /** Asked by the page in the frame, which is of the same origin. The token is in memory only. */
-    dataccToken?: () => string;
-  }
-}
-
-window.dataccToken = getAuthToken;
+import { PanelFrame } from './PanelFrame';
 
 /** Favorites and saved filters, by cluster, until the page is loaded again. */
 const preferences = new Map<string, unknown>();
@@ -21,7 +11,7 @@ interface KafkaWorkspaceProps {
   onEditConnection: () => void;
 }
 
-/** The Kafka screen: a page of its own (public/panels/kafka), kept as it is while another engine is in view. */
+/** The Kafka screen (public/panels/kafka). */
 export function KafkaWorkspace({ theme, hidden, onEditConnection }: KafkaWorkspaceProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const editRef = useRef(onEditConnection);
@@ -54,13 +44,5 @@ export function KafkaWorkspace({ theme, hidden, onEditConnection }: KafkaWorkspa
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
-  return (
-    <iframe
-      ref={frameRef}
-      className="panel-frame"
-      title="Kafka"
-      hidden={hidden}
-      src={`./panels/kafka/index.html${panelHash(window.location.hash, theme)}`}
-    />
-  );
+  return <PanelFrame engine="kafka" theme={theme} hidden={hidden} frameRef={frameRef} />;
 }

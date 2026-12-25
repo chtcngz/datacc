@@ -12,6 +12,7 @@ test('with no preference, PostgreSQL opens before Redis, and Redis before Kafka'
   assert.equal(startEngine(['redis', 'postgres']), 'postgres');
   assert.equal(startEngine(['kafka', 'redis']), 'redis');
   assert.equal(startEngine(['kafka']), 'kafka');
+  assert.equal(startEngine(['nats', 'kafka']), 'kafka');
 });
 
 test('a preferred engine that is not connected gives way to another', () => {

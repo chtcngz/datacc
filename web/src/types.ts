@@ -1,7 +1,7 @@
 import type { ResultTab } from './resultTabs';
 
 export type ThemeMode = 'dark' | 'light';
-export type EngineMode = 'postgres' | 'redis' | 'kafka';
+export type EngineMode = 'postgres' | 'redis' | 'kafka' | 'nats';
 
 /** GET /api/kafka/session: no password, no certificate. */
 export interface KafkaSession {
@@ -54,6 +54,71 @@ export interface KafkaConnectPayload {
   manage: boolean;
   /** Passwords and certificates left empty stay as they are, for the same brokers and user. */
   keepSecrets: boolean;
+}
+
+/** GET /api/nats/session: no secret. */
+export interface NatsSession {
+  connected: boolean;
+  autoConnected: boolean;
+  host: string;
+  port: number;
+  domain: string;
+  tls: boolean;
+  first: boolean;
+  customCa: boolean;
+  clientCert: boolean;
+  login: NatsLogin;
+  user: string;
+  write: boolean;
+}
+
+export type NatsLogin = '' | 'user' | 'token' | 'creds';
+
+/** The fields of the NATS connection form. */
+export interface NatsFields {
+  host: string;
+  port: string;
+  domain: string;
+  login: NatsLogin;
+  user: string;
+  password: string;
+  token: string;
+  creds: string;
+  tls: boolean;
+  first: boolean;
+  ca: string;
+  cert: string;
+  key: string;
+  write: boolean;
+  /** Take what is left empty from the connection before. */
+  keep: boolean;
+}
+
+export interface NatsConnectPayload {
+  host: string;
+  port: number;
+  domain: string;
+  login: NatsLogin;
+  user?: string;
+  password?: string;
+  token?: string;
+  creds?: string;
+  tls: boolean;
+  first?: boolean;
+  ca?: string;
+  cert?: string;
+  key?: string;
+  write: boolean;
+  /** Secrets left empty stay as they are, for the same server and user. */
+  keepSecrets: boolean;
+}
+
+export interface NatsEndpoint {
+  host: string;
+  port: number;
+  domain: string;
+  tls: boolean;
+  first: boolean;
 }
 
 /** Transaction state of a console's connection. */
