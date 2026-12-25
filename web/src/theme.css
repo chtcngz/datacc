@@ -5632,6 +5632,9 @@ button.col-sort-icon:hover {
   gap: 8px;
   padding: 8px;
 }
+.http-list .http-line {
+  flex-wrap: wrap;
+}
 .http-list .input {
   flex-shrink: 0;
 }
