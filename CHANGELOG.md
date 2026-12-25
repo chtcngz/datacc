@@ -3,6 +3,21 @@
 All notable changes to **datacc** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.15.0](https://github.com/chtcngz/datacc/compare/v0.14.0...v0.15.0) (2026-12-25)
+
+
+### Features
+
+* a small API client: requests, collections, environments and history ([#50](https://github.com/chtcngz/datacc/issues/50)) ([baeff1b](https://github.com/chtcngz/datacc/commit/baeff1beb27d6132440c1417c34d13de6365e9e0))
+* Kafka: messages, consumer groups, cluster and Schema Registry ([#47](https://github.com/chtcngz/datacc/issues/47)) ([fa02dfd](https://github.com/chtcngz/datacc/commit/fa02dfdffdbdd726700118866d8f4aa69de28e23))
+* NATS: streams, messages, KV, objects and safe changes ([#49](https://github.com/chtcngz/datacc/issues/49)) ([95bc7c6](https://github.com/chtcngz/datacc/commit/95bc7c69bdcf28aa2d3f6d0cb28ceee77168fdc8))
+* work with the page around it: saved files, found .creds files, shared requests ([#51](https://github.com/chtcngz/datacc/issues/51)) ([db42a88](https://github.com/chtcngz/datacc/commit/db42a882b14113e2eccc95c0aa77b994c2b83040))
+
+
+### Bug Fixes
+
+* the API client's Import button is not cut off in a narrow window ([#52](https://github.com/chtcngz/datacc/issues/52)) ([06fbed2](https://github.com/chtcngz/datacc/commit/06fbed2077c14437345849e72c96cd5f4bc8a85b))
+
 ## [0.14.0](https://github.com/chtcngz/datacc/compare/v0.13.2...v0.14.0) (2026-12-24)
 
 
