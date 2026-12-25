@@ -2,12 +2,12 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/chtcngz/datacc/main/assets/brand/datacc-wordmark-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/chtcngz/datacc/main/assets/brand/datacc-wordmark-light.svg" />
-    <img alt="datacc — PostgreSQL, Redis & Kafka Web IDE Sidecar" src="https://raw.githubusercontent.com/chtcngz/datacc/main/assets/brand/datacc-wordmark-dark.svg" width="440" />
+    <img alt="datacc — PostgreSQL, Redis, Kafka & NATS Web IDE Sidecar" src="https://raw.githubusercontent.com/chtcngz/datacc/main/assets/brand/datacc-wordmark-dark.svg" width="440" />
   </picture>
 </p>
 
 <p align="center">
-  <strong>Lightweight PostgreSQL, Redis &amp; Kafka Web IDE packaged as a single <code>FROM scratch</code> Docker sidecar (&lt; 20 MB).</strong><br />
+  <strong>Lightweight PostgreSQL, Redis, Kafka &amp; NATS Web IDE packaged as a single <code>FROM scratch</code> Docker sidecar (&lt; 20 MB).</strong><br />
   Built for standalone use, prefix-preserving subpath reverse proxies (<code>/explorer/&lt;id&gt;/</code>), and <code>iframe</code> embedding with cookie-less token authentication.
 </p>
 
@@ -26,7 +26,7 @@
 | | |
 |---|---|
 | **Tiny footprint** | Static Go binary + embedded React SPA running `FROM scratch` as non-root `65532:65532` (CI-enforced `< 20 MB`). |
-| **PostgreSQL + Redis + Kafka** | One small tool for the databases and brokers of a project (pure-Go clients, no JVM). |
+| **PostgreSQL + Redis + Kafka + NATS** | One small tool for the databases and brokers of a project (pure-Go clients, no JVM). |
 | **DataGrip-inspired UI** | Islands **Dark & Light** themes, resizable panels, virtualized grid, direct in-cell editing, visual `EXPLAIN` plan tree, and SQL generators. |
 | **Sidecar & iframe native** | Relative `./assets/` and `./api/` paths, subpath-tolerant router (`/explorer/<id>/`), no `X-Frame-Options` or `CSP frame-ancestors`. |
 | **Cookie-less & stateless** | Zero `Set-Cookie`, `localStorage`, or `sessionStorage`; credentials live strictly in memory and are never written to disk. |
@@ -87,7 +87,7 @@ docker run --rm -p 8080:8080 \
 
 ### 4. Manual In-Memory Connection (No ENV Credentials)
 
-Start with no `PG_HOST`, `REDIS_HOST` or `KAFKA_BROKERS` and connect through the built-in connection dialog:
+Start with no `PG_HOST`, `REDIS_HOST`, `KAFKA_BROKERS` or `NATS_HOST` and connect through the built-in connection dialog:
 
 ```bash
 docker run --rm -p 8080:8080 getccapps/datacc:latest
@@ -210,6 +210,12 @@ On first load, `datacc` reads `?token=` into **in-memory JS state**, strips it f
 
 ---
 
+### NATS
+- **Reads without a trace:** streams, consumers, messages, KV buckets with their history, objects, server reports and a live sample. Browsing never consumes or acknowledges a message.
+- **Changes in two steps:** off until allowed. Each one is previewed with the state it was planned on and confirmed by typing a code; if the target changed in between, nothing is done.
+- **Deleting a stream** needs a current snapshot that you have downloaded. The stream is closed to its writers first and compared again, so that no confirmed message is lost. Snapshots (`.rnats`, up to 64 MiB) are restored from the same screen.
+- **Logins:** user and password, token, `.creds`, TLS and client certificates, JetStream domains.
+
 ## Configuration (Environment Variables)
 
 | Variable | Default | Description |
@@ -243,11 +249,16 @@ On first load, `datacc` reads `?token=` into **in-memory JS state**, strips it f
 | `KAFKA_REGISTRY_URL` | `""` | Schema Registry, with `KAFKA_REGISTRY_USERNAME`, `KAFKA_REGISTRY_PASSWORD` and `KAFKA_REGISTRY_CA_FILE` if it needs them |
 | `KAFKA_MANAGE` | `false` | `true`: changes are allowed. Otherwise Kafka is only read |
 | `KAFKA_OWN_BROKER` | `""` | `port=host:port`: where the broker that names itself `localhost:port` is reached from datacc |
+| `NATS_HOST` | `""` | NATS server (if set, opens on startup), with `NATS_PORT` (`4222`) and `NATS_DOMAIN` for a JetStream domain |
+| `NATS_USER`, `NATS_PASSWORD` | `""` | Login. Or `NATS_TOKEN`, or `NATS_CREDS_FILE` (`NATS_CREDS` holds the content of the `.creds` file) |
+| `NATS_LOGINS` | `""` | Several logins to try in turn, as JSON: `[{"user":"a","password":"b"},{"token":"t"},{"creds":"…"},{}]`, `{}` being none |
+| `NATS_TLS` | `false` | `true` for TLS, `NATS_TLS_FIRST` for a handshake before anything else. `NATS_TLS_CA_FILE`, `NATS_TLS_CERT_FILE`, `NATS_TLS_KEY_FILE` as for Kafka. `NATS_TLS_PINNED_CERT_FILE`: the server's own certificate, trusted alone and whatever name it has |
+| `NATS_MANAGE` | `false` | `true`: changes are allowed from the start. Otherwise NATS is only read until they are allowed on the screen |
 | `PORT` | `8080` | HTTP listen port |
 | `LISTEN_ADDR` | `:<PORT>` | Explicit bind address (overrides `PORT` if set) |
 | `AUTH_TOKEN` | `""` | Optional token enforced via `X-Auth-Token` header or `?token=` query param |
 | `DEFAULT_THEME` | `dark` | `dark` or `light` (`?theme=` URL parameter overrides) |
-| `DEFAULT_ENGINE` | `""` | `postgres`, `redis` or `kafka`: the screen to open with when several are connected (default: the first of these) |
+| `DEFAULT_ENGINE` | `""` | `postgres`, `redis`, `kafka` or `nats`: the screen to open with when several are connected (default: the first of these) |
 
 ---
 
@@ -255,7 +266,7 @@ On first load, `datacc` reads `?token=` into **in-memory JS state**, strips it f
 
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| `GET` | `/api/health` | Public | Fast non-blocking health probe (`dbConnected`, `redisConnected`, `kafkaConnected`, `authRequired`, `defaultTheme`) |
+| `GET` | `/api/health` | Public | Fast non-blocking health probe (`dbConnected`, `redisConnected`, `kafkaConnected`, `natsConnected`, `authRequired`, `defaultTheme`) |
 | `GET` | `/api/session` | Token | Current PostgreSQL session info |
 | `POST` | `/api/session/connect` | Token | Open in-memory PostgreSQL connection |
 | `GET` | `/api/schema` | Token | Bulk `pg_catalog` schema/table/column/index tree |
@@ -280,6 +291,10 @@ On first load, `datacc` reads `?token=` into **in-memory JS state**, strips it f
 | `POST` | `/api/kafka/session/connect` | Token | Open in-memory Kafka connection |
 | `GET` | `/api/kafka/cluster`, `groups`, `records`, `lag`, `members`, `stats`, `health` | Token | What the Kafka screen shows |
 | `POST` | `/api/kafka/manage` | Token | One confirmed change, if changes are allowed |
+| `GET` | `/api/nats/session` | Token | Current NATS connection, without its secrets |
+| `POST` | `/api/nats/session/connect`, `open`, `disconnect` | Token | Set, use and end the in-memory NATS connection |
+| `POST` | `/api/nats/run` | Token | One read, the preview of a change, or its confirmation |
+| `POST` | `/api/nats/text`, `payload`, `archive`, `archive/saved`, `upload` | Token | Whole answers, payloads and stream snapshots |
 
 For the full request/response schema, see [SPEC.md](SPEC.md).
 

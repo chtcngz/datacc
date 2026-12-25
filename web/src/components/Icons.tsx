@@ -430,6 +430,15 @@ export function KafkaLogoIcon({ size = 16, ...props }: IconProps) {
   );
 }
 
+export function NatsLogoIcon({ size = 16, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} strokeWidth={1.4}>
+      <path d="M2 2.6h12v8.6H9.2L6.4 13.8v-2.6H2z" />
+      <path d="M5.4 9V5l5 4V5" />
+    </svg>
+  );
+}
+
 export function TerminalIcon({ size = 13, ...props }: IconProps) {
   return (
     <svg {...baseProps(size, props)}>

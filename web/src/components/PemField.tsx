@@ -3,12 +3,13 @@ interface PemFieldProps {
   label: string;
   placeholder: string;
   value: string;
+  accept?: string;
   onChange: (text: string) => void;
   onFile: (file: File) => void;
 }
 
 /** A certificate or a key: pasted, or read from a file. */
-export function PemField({ id, label, placeholder, value, onChange, onFile }: PemFieldProps) {
+export function PemField({ id, label, placeholder, value, accept = '.pem,.crt,.cer,.key,.txt', onChange, onFile }: PemFieldProps) {
   return (
     <div className="redis-tls-field">
       <div className="redis-tls-label">
@@ -17,7 +18,7 @@ export function PemField({ id, label, placeholder, value, onChange, onFile }: Pe
           Choose file…
           <input
             type="file"
-            accept=".pem,.crt,.cer,.key,.txt"
+            accept={accept}
             aria-label={`${label} file`}
             onChange={(e) => {
               const file = e.target.files?.[0];

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { ENGINE_LABEL, ENGINES } from '../engines';
 import { kafkaFieldsOf, kafkaPayload } from '../kafkaForm';
+import { natsConnectProblem, natsFieldsOf, natsPayload } from '../natsForm';
 import { redisTlsOf } from '../redisTls';
 import type {
   ConnectPayload,
@@ -8,12 +9,16 @@ import type {
   KafkaConnectPayload,
   KafkaFields,
   KafkaSession,
+  NatsConnectPayload,
+  NatsFields,
+  NatsSession,
   RedisConnectPayload,
   RedisTlsFields,
 } from '../types';
 import { EngineIcon } from './EngineIcon';
 import { CloseIcon, DataccLogoIcon } from './Icons';
 import { KafkaForm } from './KafkaForm';
+import { NatsForm } from './NatsForm';
 import { RedisTlsForm } from './RedisTlsForm';
 
 interface ConnectScreenProps {
@@ -22,6 +27,8 @@ interface ConnectScreenProps {
   onConnectRedis: (payload: RedisConnectPayload) => Promise<void>;
   onConnectKafka: (payload: KafkaConnectPayload) => Promise<void>;
   kafkaSession: KafkaSession | null;
+  onConnectNats: (payload: NatsConnectPayload) => Promise<void>;
+  natsSession: NatsSession | null;
   onClose?: () => void;
 }
 
@@ -33,6 +40,8 @@ export function ConnectScreen({
   onConnectRedis,
   onConnectKafka,
   kafkaSession,
+  onConnectNats,
+  natsSession,
   onClose,
 }: ConnectScreenProps) {
   const [engine, setEngine] = useState<EngineMode>(initialEngine);
@@ -55,6 +64,7 @@ export function ConnectScreen({
   const [rCerts, setRCerts] = useState<RedisTlsFields>({});
 
   const [kafka, setKafka] = useState<KafkaFields>(() => kafkaFieldsOf(kafkaSession));
+  const [nats, setNats] = useState<NatsFields>(() => natsFieldsOf(natsSession));
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -98,6 +108,20 @@ export function ConnectScreen({
         await onConnectKafka(payload);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Kafka connection failed.');
+      } finally {
+        setSubmitting(false);
+      }
+    } else if (engine === 'nats') {
+      const payload = natsPayload(nats, natsSession);
+      if (typeof payload === 'string') {
+        setError(payload);
+        return;
+      }
+      setSubmitting(true);
+      try {
+        await onConnectNats(payload);
+      } catch (err) {
+        setError(natsConnectProblem(err instanceof Error ? err.message : '', nats));
       } finally {
         setSubmitting(false);
       }
@@ -268,6 +292,16 @@ export function ConnectScreen({
 
             <button className="btn btn-primary" style={{ height: 32 }} type="submit" disabled={submitting}>
               {submitting ? 'Connecting…' : 'Connect to Kafka'}
+            </button>
+          </div>
+        ) : engine === 'nats' ? (
+          <div className="form-grid">
+            <NatsForm value={nats} session={natsSession} onChange={setNats} />
+
+            {error && <div className="form-error">{error}</div>}
+
+            <button className="btn btn-primary" style={{ height: 32 }} type="submit" disabled={submitting}>
+              {submitting ? 'Connecting…' : 'Connect to NATS'}
             </button>
           </div>
         ) : (

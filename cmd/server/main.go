@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"flag"
 	"fmt"
@@ -18,6 +21,7 @@ import (
 	"datacc/internal/api"
 	"datacc/internal/db"
 	"datacc/internal/kafka"
+	"datacc/internal/natsstudio"
 	"datacc/internal/redis"
 )
 
@@ -28,6 +32,8 @@ type appConfig struct {
 	pg           db.ConnectParams
 	redis        redis.ConnectParams
 	kafka        kafka.Params
+	nats         natsstudio.Profile
+	natsLogins   []natsstudio.Login
 	listenAddr   string
 	port         string
 	authToken    string
@@ -62,6 +68,8 @@ func main() {
 		log.Printf("config: Kafka cannot be opened: %v", err)
 	}
 
+	natsSvc := natsstudio.NewService(rootCtx, cfg.nats, cfg.natsLogins)
+
 	apiSrv, err := api.NewServer(dbMgr, api.Config{
 		AuthToken:     cfg.authToken,
 		DefaultTheme:  cfg.defaultTheme,
@@ -69,6 +77,7 @@ func main() {
 		Version:       Version,
 		Redis:         redisMgr,
 		Kafka:         kafkaMgr,
+		NATS:          natsSvc,
 	})
 	if err != nil {
 		dbMgr.Close()
@@ -88,8 +97,8 @@ func main() {
 
 	errCh := make(chan error, 1)
 	go func() {
-		log.Printf("server: listening on %s (version=%s, authRequired=%t, pgAuto=%t, redisAuto=%t, kafkaAuto=%t, defaultTheme=%s)",
-			cfg.listenAddr, Version, cfg.authToken != "", dbMgr.IsAutoConnected(), redisMgr.IsAutoConnected(), kafkaMgr.Info().AutoConnected, normalizeTheme(cfg.defaultTheme))
+		log.Printf("server: listening on %s (version=%s, authRequired=%t, pgAuto=%t, redisAuto=%t, kafkaAuto=%t, natsAuto=%t, defaultTheme=%s)",
+			cfg.listenAddr, Version, cfg.authToken != "", dbMgr.IsAutoConnected(), redisMgr.IsAutoConnected(), kafkaMgr.Info().AutoConnected, natsSvc.Info().AutoConnected, normalizeTheme(cfg.defaultTheme))
 		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
@@ -119,10 +128,11 @@ func main() {
 		log.Printf("server: HTTP shutdown warning: %v", err)
 	}
 
-	// 3. Close database, Redis & Kafka connections.
+	// 3. Close database, Redis, Kafka & NATS connections.
 	dbMgr.Close()
 	redisMgr.Close()
 	kafkaMgr.Close()
+	natsSvc.Close()
 
 	// 4. Clean exit log.
 	log.Printf("server: shutdown complete")
@@ -183,6 +193,7 @@ func loadConfig() appConfig {
 	redisTLSRaw := strings.ToLower(strings.TrimSpace(os.Getenv("REDIS_TLS")))
 	redisTLS := redisTLSRaw == "true" || redisTLSRaw == "1"
 
+	natsProfile, natsLogins := natsConfig()
 	return appConfig{
 		pg: db.ConnectParams{
 			Host:     strings.TrimSpace(os.Getenv("PG_HOST")),
@@ -216,6 +227,8 @@ func loadConfig() appConfig {
 			TLSServerName: os.Getenv("REDIS_TLS_SERVER_NAME"),
 		},
 		kafka:         kafkaConfig(),
+		nats:          natsProfile,
+		natsLogins:    natsLogins,
 		listenAddr:    listenAddr,
 		port:          port,
 		authToken:     os.Getenv("AUTH_TOKEN"),
@@ -226,23 +239,13 @@ func loadConfig() appConfig {
 
 // kafkaConfig reads KAFKA_*. A PEM is given as a file (KAFKA_TLS_CA_FILE) or as its text (KAFKA_TLS_CA).
 func kafkaConfig() kafka.Params {
-	pem := func(key string) string {
-		if text := envFile(key + "_FILE"); text != "" {
-			return text
-		}
-		return os.Getenv(key)
-	}
-	on := func(key string) bool {
-		v := envBool(key)
-		return v != nil && *v
-	}
 	return kafka.Params{
 		Brokers:   strings.TrimSpace(os.Getenv("KAFKA_BROKERS")),
 		Own:       strings.TrimSpace(os.Getenv("KAFKA_OWN_BROKER")),
-		TLS:       on("KAFKA_TLS"),
-		CA:        pem("KAFKA_TLS_CA"),
-		Cert:      pem("KAFKA_TLS_CERT"),
-		Key:       pem("KAFKA_TLS_KEY"),
+		TLS:       envOn("KAFKA_TLS"),
+		CA:        envText("KAFKA_TLS_CA"),
+		Cert:      envText("KAFKA_TLS_CERT"),
+		Key:       envText("KAFKA_TLS_KEY"),
 		Mechanism: strings.ToUpper(strings.TrimSpace(os.Getenv("KAFKA_SASL_MECHANISM"))),
 		Username:  os.Getenv("KAFKA_SASL_USERNAME"),
 		Password:  os.Getenv("KAFKA_SASL_PASSWORD"),
@@ -250,10 +253,64 @@ func kafkaConfig() kafka.Params {
 		Registry:         strings.TrimSpace(os.Getenv("KAFKA_REGISTRY_URL")),
 		RegistryUser:     os.Getenv("KAFKA_REGISTRY_USERNAME"),
 		RegistryPassword: os.Getenv("KAFKA_REGISTRY_PASSWORD"),
-		RegistryCA:       pem("KAFKA_REGISTRY_CA"),
+		RegistryCA:       envText("KAFKA_REGISTRY_CA"),
 
-		Manage: on("KAFKA_MANAGE"),
+		Manage: envOn("KAFKA_MANAGE"),
 	}
+}
+
+// natsConfig reads NATS_*. As for Kafka, a certificate, a key or a .creds file is a file (NATS_CREDS_FILE)
+// or its text (NATS_CREDS). NATS_LOGINS are several, as JSON, to try in turn: [{"user":"a","password":"b"},
+// {"token":"t"},{"creds":"..."},{}], where {} is none.
+func natsConfig() (natsstudio.Profile, []natsstudio.Login) {
+	p := natsstudio.Profile{
+		Host:     strings.TrimSpace(os.Getenv("NATS_HOST")),
+		Port:     4222,
+		Domain:   strings.TrimSpace(os.Getenv("NATS_DOMAIN")),
+		TLS:      envOn("NATS_TLS"),
+		First:    envOn("NATS_TLS_FIRST"),
+		CA:       envText("NATS_TLS_CA"),
+		Cert:     envText("NATS_TLS_CERT"),
+		Key:      envText("NATS_TLS_KEY"),
+		User:     os.Getenv("NATS_USER"),
+		Password: os.Getenv("NATS_PASSWORD"),
+		Token:    os.Getenv("NATS_TOKEN"),
+		Creds:    envText("NATS_CREDS"),
+		Write:    envOn("NATS_MANAGE"),
+	}
+	if port := envInt("NATS_PORT"); port != nil {
+		p.Port = *port
+	}
+	// The very certificate the server has, trusted whoever signed it and whatever names it holds.
+	if text := envText("NATS_TLS_PINNED_CERT"); text != "" {
+		if block, _ := pem.Decode([]byte(text)); block != nil {
+			p.Pinned, _ = x509.ParseCertificate(block.Bytes)
+		}
+		if p.Pinned == nil {
+			log.Printf("config: NATS_TLS_PINNED_CERT is not a certificate, using the CAs")
+		}
+	}
+	var logins []natsstudio.Login
+	if text := os.Getenv("NATS_LOGINS"); text != "" {
+		if err := json.Unmarshal([]byte(text), &logins); err != nil {
+			log.Printf("config: NATS_LOGINS is not a JSON list of logins") // the error could quote a password
+			logins = nil
+		}
+	}
+	return p, logins
+}
+
+// envText is the content of the file that key_FILE names, else the text in key.
+func envText(key string) string {
+	if text := envFile(key + "_FILE"); text != "" {
+		return text
+	}
+	return os.Getenv(key)
+}
+
+func envOn(key string) bool {
+	v := envBool(key)
+	return v != nil && *v
 }
 
 // envInt is nil where the variable is not set or not a number.

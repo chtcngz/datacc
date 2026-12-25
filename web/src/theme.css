@@ -2238,6 +2238,30 @@ textarea {
 .panel-frame[hidden] {
   display: none;
 }
+.panel-closed {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  height: 100%;
+  color: var(--text-muted);
+}
+.endpoint-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.endpoint {
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+}
+.endpoint .btn:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
 
 .engine-tabs {
   display: grid;

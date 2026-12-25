@@ -14,6 +14,7 @@ import (
 
 	"datacc/internal/db"
 	"datacc/internal/kafka"
+	"datacc/internal/natsstudio"
 )
 
 type healthResponse struct {
@@ -25,6 +26,8 @@ type healthResponse struct {
 	RedisAutoConnected bool   `json:"redisAutoConnected"`
 	KafkaConnected     bool   `json:"kafkaConnected"`
 	KafkaAutoConnected bool   `json:"kafkaAutoConnected"`
+	NATSConnected      bool   `json:"natsConnected"`
+	NATSAutoConnected  bool   `json:"natsAutoConnected"`
 	AuthRequired       bool   `json:"authRequired"`
 	DefaultTheme       string `json:"defaultTheme"`
 }
@@ -59,6 +62,10 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	if s.kafka != nil {
 		kafkaInfo = s.kafka.Info()
 	}
+	var natsInfo natsstudio.Info
+	if s.nats != nil {
+		natsInfo = s.nats.Info()
+	}
 	writeJSON(w, http.StatusOK, healthResponse{
 		Status:             "ok",
 		Version:            s.version,
@@ -68,6 +75,8 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 		RedisAutoConnected: redisAuto,
 		KafkaConnected:     kafkaInfo.Connected,
 		KafkaAutoConnected: kafkaInfo.AutoConnected,
+		NATSConnected:      natsInfo.Connected,
+		NATSAutoConnected:  natsInfo.AutoConnected,
 		AuthRequired:       s.authToken != "",
 		DefaultTheme:       s.defaultTheme,
 	})

@@ -9,6 +9,8 @@ import type {
   HealthResponse,
   KafkaConnectPayload,
   KafkaSession,
+  NatsConnectPayload,
+  NatsSession,
   MutateRequest,
   MutateResponse,
   QueryResponse,
@@ -153,6 +155,14 @@ export function fetchKafkaSession(): Promise<KafkaSession> {
 
 export function connectKafka(payload: KafkaConnectPayload): Promise<KafkaSession> {
   return apiFetch<KafkaSession>('./api/kafka/session/connect', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export function fetchNatsSession(): Promise<NatsSession> {
+  return apiFetch<NatsSession>('./api/nats/session');
+}
+
+export function connectNats(payload: NatsConnectPayload): Promise<NatsSession> {
+  return apiFetch<NatsSession>('./api/nats/session/connect', { method: 'POST', body: JSON.stringify(payload) });
 }
 
 export function buildJdbcUrl(ds: { host: string; port: number; database: string }): string {

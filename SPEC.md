@@ -30,6 +30,10 @@ Bu doküman, `FROM scratch` tabanlı, tek binary çalışan, DataGrip benzeri ID
 - Schema Registry: Avro (goavro), Protobuf (`internal/protoschema`) ve JSON Schema. Protobuf çözümü kendi kodumuzdur: hazır kütüphaneler imajı yaklaşık 7,5 MB büyütürdü.
 - Hedef: datacc bir projenin bileşenlerine tek başına yeter, imaj `< 20 MB` kalır.
 
+**Faz 6 (NATS) Dahil:**
+- `ENV` (`NATS_HOST` vb.) ile otomatik veya bellek-içi manuel NATS bağlantısı (`internal/natsstudio`, nats.go): kullanıcı, token, `.creds`, TLS, mTLS, JetStream alanı.
+- Stream, consumer, mesaj, KV, nesne, sunucu raporları, canlı örnek; önizleme ve onayla değişiklik, snapshot ve geri yükleme.
+
 **Kapsam Dışı:**
 - Kullanıcı yönetimi veya kalıcı bağlantı kaydetme (diske hiçbir bağlantı bilgisi yazılmaz).
 
@@ -82,7 +86,7 @@ datacc/
 | `PORT` | `8080` | HTTP dinleme portu. `LISTEN_ADDR` tanımlıysa önceliklidir (varsayılan `:8080`). |
 | `AUTH_TOKEN` | `""` | Boşsa kimlik doğrulama kapalıdır. Tanımlıysa `/api/health` ve statik UI dosyaları (`/`, `/assets/*`) hariç tüm `/api/*` uç noktaları doğrulama zorunlu tutar. |
 | `DEFAULT_THEME` | `dark` | `dark` veya `light`. İstemcide `?theme=dark|light` URL query parametresi varsa `DEFAULT_THEME` değerini ezer. |
-| `DEFAULT_ENGINE` | `""` | `postgres`, `redis` veya `kafka`: birden çoğu bağlıyken arayüzün hangisiyle açılacağı. Boşsa ya da seçilen bağlı değilse bu sıradaki ilk bağlı olan açılır. |
+| `DEFAULT_ENGINE` | `""` | `postgres`, `redis`, `kafka` veya `nats`: birden çoğu bağlıyken arayüzün hangisiyle açılacağı. Boşsa ya da seçilen bağlı değilse bu sıradaki ilk bağlı olan açılır. |
 | `REDIS_HOST` | `""` | Boş değilse uygulama başlangıçta Redis'e otomatik bağlanmayı dener (`redisAutoConnected: true`). |
 | `REDIS_PORT` | `6379` | Redis port numarası (`1–65535`). |
 | `REDIS_USERNAME` | `""` | Redis 6+ ACL kullanıcı adı (opsiyonel). |
@@ -98,6 +102,11 @@ datacc/
 | `KAFKA_REGISTRY_URL` | `""` | Schema Registry; gerekirse `KAFKA_REGISTRY_USERNAME`, `KAFKA_REGISTRY_PASSWORD`, `KAFKA_REGISTRY_CA_FILE`. |
 | `KAFKA_MANAGE` | `false` | `true` ise değişikliklere izin verilir. |
 | `KAFKA_OWN_BROKER` | `""` | `port=host:port`: kendini `localhost:port` diye tanıtan broker'a datacc'nin ulaştığı adres. |
+| `NATS_HOST` | `""` | Boş değilse NATS başlangıçta açılır. `NATS_PORT` (`4222`), `NATS_DOMAIN` (JetStream alanı) ile. |
+| `NATS_USER`, `NATS_PASSWORD` | `""` | Giriş. Yerine `NATS_TOKEN` ya da `NATS_CREDS_FILE` (`NATS_CREDS`: `.creds` içeriği). |
+| `NATS_LOGINS` | `""` | Sırayla denenecek girişler, JSON: `[{"user","password"},{"token"},{"creds"},{}]`; `{}` girişsizdir. Yalnızca sunucunun reddettiği giriş sonrakine geçirir. |
+| `NATS_TLS`, `NATS_TLS_FIRST` | `false` | TLS ve önce el sıkışma. PEM'ler Kafka'daki gibi: `NATS_TLS_CA`, `NATS_TLS_CERT`, `NATS_TLS_KEY` (`_FILE` ile dosya). `NATS_TLS_PINNED_CERT`: yalnızca bu sertifikaya, adı ne olursa olsun güvenilir. |
+| `NATS_MANAGE` | `false` | `true` ise değişikliklere baştan izin verilir. |
 
 ### `AUTH_TOKEN` Kuralları (Cookie'siz)
 - **`Set-Cookie` / `document.cookie` / `localStorage` / `sessionStorage` kesinlikle kullanılmaz.**
@@ -168,6 +177,8 @@ Tüm API yanıtları `Content-Type: application/json; charset=utf-8` döner.
   "redisAutoConnected": true,
   "kafkaConnected": false,
   "kafkaAutoConnected": false,
+  "natsConnected": false,
+  "natsAutoConnected": false,
   "authRequired": false,
   "defaultTheme": "dark"
 }
@@ -546,6 +557,16 @@ Aynı `AUTH_TOKEN` ve subpath kuralları geçerlidir.
 - `POST /api/kafka/session/connect` — `brokers`, `tls`, `ca`, `cert`, `key` (PEM metni), `mechanism`, `username`, `password`, `registry`, `registryUser`, `registryPassword`, `registryCa`, `manage`. Yalnızca `application/json` kabul eder. Yeni bağlantı bir broker'dan yanıt almadan eskisinin yerine geçmez. `keepSecrets`, boş bırakılan gizli değerleri aynı broker (registry) ve kullanıcıyla kurulmuş şu anki bağlantıdan alır; `noClientCert` istemci sertifikasını bırakır.
 - `GET cluster | groups | records | lag | members | stats | health` ve `POST manage` — Kafka ekranının istekleri. Hatalar düz metindir. Aynı anda 2 okuma (`429`), istek başına 12 sn; bir sayfa en çok 50 kayıt. `manage`, `KAFKA_MANAGE`/`manage` açık değilse ve `X-Datacc-Change: confirm` başlığı yoksa `403` döner; değişiklikler tek tek uygulanır.
 - **Ekran:** `web/public/panels/kafka` altında paketleyicisiz ayrı bir sayfadır, `iframe` içinde açılır. Aynı kökenden olduğu için erişim anahtarını dıştaki sayfadan alır. Dil, tema ve renkler adresin `#` sonrasındadır (`lang=tr`, `theme`, `bg`, …); datacc kendi adresinde aldıklarını aktarır. Favoriler ve filtreler bellektedir; datacc bir `iframe` içindeyse `kafka-load` / `kafka-save` mesajlarıyla dıştaki sayfaya da bildirilir.
+
+### 5.10 Faz 6 — NATS API Uç Noktaları (`/api/nats/*`)
+Aynı `AUTH_TOKEN` ve subpath kuralları geçerlidir. `GET session` dışındakiler `POST`'tur ve yalnızca `application/json` (`upload`: `application/octet-stream`) kabul eder. Hatada `message` tek bir sözcüktür (`auth`, `timeout`, `changed`, `backup-required`, `uncertain` …); cümlesini ekran kurar.
+- `GET session` — `connected`, `autoConnected`, adres, TLS ve giriş biçimi. Gizli değer dönmez. Sunucuya bağlanmaz.
+- `session/connect` — Form: `host`, `port`, `domain`, `login` (`user`, `token`, `creds` ya da `""`) ve ona ait alanlar, `tls`, `first`, `ca`, `cert`, `key`, `write`, `keepSecrets` (boş gizli değerleri aynı sunucu ve kullanıcının önceki bağlantısından alır).
+- `session/open` — Açık bağlantıyı (`id`) döndürür; yoksa ya da `write` farklıysa yeniden kurar. `session/disconnect` yazılmış girişi unutur, ortam değişkenlerindekini unutmaz.
+- `run` — `{id, command}`. Okumalar hemen yanıtlanır; bir değişiklik önce `challenge` ile önizlenir, `op: "commit"` ile onaylanır. Plan 90 sn geçerlidir ve sunucudadır; hedef arada değiştiyse uygulanmaz. Aynı anda tek işlem (`busy`), 12 sn (snapshot ve onay 60 sn).
+- `text`, `payload` — Ekrandaki yanıtın tamamı ve kaydın baytları. `archive` son snapshot'ı verir; sayfa hepsini alınca `archive/saved` der. Dosya tabanlı bir stream ancak bundan sonra silinebilir. `upload?id=` geri yüklenecek arşivi alır. Arşivler (en çok 64 MiB) bellektedir, bağlantı kapanınca silinir.
+- **Stream silme:** önce stream yazanlara kapatılır (`_RIHTIM_HOLD.<rastgele>` konusu), yeniden karşılaştırılır, sonra silinir ya da eski ayarı geri konur. NATS core yayınları saklamadan onayladığı için "bak, sonra sil" mesaj kaybettirir.
+- **Ekran:** `web/public/panels/nats`, Kafka'nınki gibi ayrı bir sayfa. datacc bir `iframe` içindeyse yapılan değişikliğin türü (`nats-done`) ve gizli değer içermeyen sunucu listesi (`nats-endpoints-load` / `-save`, yanıtı `nats-endpoints`) dıştaki sayfaya bildirilir.
 
 ## 6. PostgreSQL Tip Dönüşüm Kuralları (Kayıpsız & Bozulmasız)
 
