@@ -2,21 +2,23 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { startEngine } from '../src/startEngine.ts';
 
-test('with both connected, the preferred engine opens', () => {
-  assert.equal(startEngine(true, true, 'redis'), 'redis');
-  assert.equal(startEngine(true, true, 'postgres'), 'postgres');
+test('with several connected, the preferred engine opens', () => {
+  assert.equal(startEngine(['postgres', 'redis'], 'redis'), 'redis');
+  assert.equal(startEngine(['postgres', 'redis'], 'postgres'), 'postgres');
+  assert.equal(startEngine(['postgres', 'redis', 'kafka'], 'kafka'), 'kafka');
 });
 
-test('with no preference, PostgreSQL opens before Redis', () => {
-  assert.equal(startEngine(true, true), 'postgres');
-  assert.equal(startEngine(false, true), 'redis');
+test('with no preference, PostgreSQL opens before Redis, and Redis before Kafka', () => {
+  assert.equal(startEngine(['redis', 'postgres']), 'postgres');
+  assert.equal(startEngine(['kafka', 'redis']), 'redis');
+  assert.equal(startEngine(['kafka']), 'kafka');
 });
 
-test('a preferred engine that is not connected gives way to the other', () => {
-  assert.equal(startEngine(true, false, 'redis'), 'postgres');
-  assert.equal(startEngine(false, true, 'postgres'), 'redis');
+test('a preferred engine that is not connected gives way to another', () => {
+  assert.equal(startEngine(['postgres'], 'redis'), 'postgres');
+  assert.equal(startEngine(['redis'], 'postgres'), 'redis');
 });
 
-test('with neither connected, there is none to open', () => {
-  assert.equal(startEngine(false, false, 'redis'), null);
+test('with none connected, there is none to open', () => {
+  assert.equal(startEngine([], 'redis'), null);
 });

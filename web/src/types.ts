@@ -1,7 +1,60 @@
 import type { ResultTab } from './resultTabs';
 
 export type ThemeMode = 'dark' | 'light';
-export type EngineMode = 'postgres' | 'redis';
+export type EngineMode = 'postgres' | 'redis' | 'kafka';
+
+/** GET /api/kafka/session: no password, no certificate. */
+export interface KafkaSession {
+  connected: boolean;
+  autoConnected: boolean;
+  brokers: string;
+  tls: boolean;
+  customCa: boolean;
+  clientCert: boolean;
+  mechanism: string;
+  username: string;
+  registry: string;
+  registryUser: string;
+  manage: boolean;
+}
+
+/** The fields of the Kafka connection form. */
+export interface KafkaFields {
+  brokers: string;
+  security: 'plain' | 'tls' | 'mtls';
+  ca: string;
+  cert: string;
+  key: string;
+  mechanism: string;
+  username: string;
+  password: string;
+  registry: string;
+  registryUser: string;
+  registryPassword: string;
+  registryCa: string;
+  manage: boolean;
+  /** Take what is left empty from the connection before. */
+  keep: boolean;
+}
+
+export interface KafkaConnectPayload {
+  brokers: string;
+  tls: boolean;
+  ca?: string;
+  cert?: string;
+  key?: string;
+  noClientCert?: boolean;
+  mechanism?: string;
+  username?: string;
+  password?: string;
+  registry?: string;
+  registryUser?: string;
+  registryPassword?: string;
+  registryCa?: string;
+  manage: boolean;
+  /** Passwords and certificates left empty stay as they are, for the same brokers and user. */
+  keepSecrets: boolean;
+}
 
 /** Transaction state of a console's connection. */
 export type TxStatus = 'idle' | 'active' | 'failed';

@@ -2,12 +2,12 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/chtcngz/datacc/main/assets/brand/datacc-wordmark-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/chtcngz/datacc/main/assets/brand/datacc-wordmark-light.svg" />
-    <img alt="datacc — PostgreSQL & Redis Web IDE Sidecar" src="https://raw.githubusercontent.com/chtcngz/datacc/main/assets/brand/datacc-wordmark-dark.svg" width="440" />
+    <img alt="datacc — PostgreSQL, Redis & Kafka Web IDE Sidecar" src="https://raw.githubusercontent.com/chtcngz/datacc/main/assets/brand/datacc-wordmark-dark.svg" width="440" />
   </picture>
 </p>
 
 <p align="center">
-  <strong>Lightweight PostgreSQL &amp; Redis Web IDE packaged as a single <code>FROM scratch</code> Docker sidecar (~11.5 MB).</strong><br />
+  <strong>Lightweight PostgreSQL, Redis &amp; Kafka Web IDE packaged as a single <code>FROM scratch</code> Docker sidecar (&lt; 20 MB).</strong><br />
   Built for standalone use, prefix-preserving subpath reverse proxies (<code>/explorer/&lt;id&gt;/</code>), and <code>iframe</code> embedding with cookie-less token authentication.
 </p>
 
@@ -25,8 +25,8 @@
 
 | | |
 |---|---|
-| **Tiny footprint** | Static Go binary + embedded React SPA running `FROM scratch` as non-root `65532:65532` (**~11.5 MB**, CI-enforced `< 20 MB`). |
-| **PostgreSQL + Redis** | Focused, fast web IDE for **PostgreSQL** and **Redis** only (zero extra database drivers; pure-Go RESP2 Redis client). |
+| **Tiny footprint** | Static Go binary + embedded React SPA running `FROM scratch` as non-root `65532:65532` (CI-enforced `< 20 MB`). |
+| **PostgreSQL + Redis + Kafka** | One small tool for the databases and brokers of a project (pure-Go clients, no JVM). |
 | **DataGrip-inspired UI** | Islands **Dark & Light** themes, resizable panels, virtualized grid, direct in-cell editing, visual `EXPLAIN` plan tree, and SQL generators. |
 | **Sidecar & iframe native** | Relative `./assets/` and `./api/` paths, subpath-tolerant router (`/explorer/<id>/`), no `X-Frame-Options` or `CSP frame-ancestors`. |
 | **Cookie-less & stateless** | Zero `Set-Cookie`, `localStorage`, or `sessionStorage`; credentials live strictly in memory and are never written to disk. |
@@ -87,7 +87,7 @@ docker run --rm -p 8080:8080 \
 
 ### 4. Manual In-Memory Connection (No ENV Credentials)
 
-Start with no `PG_HOST` or `REDIS_HOST` and connect through the built-in **PostgreSQL | Redis** connection dialog:
+Start with no `PG_HOST`, `REDIS_HOST` or `KAFKA_BROKERS` and connect through the built-in connection dialog:
 
 ```bash
 docker run --rm -p 8080:8080 getccapps/datacc:latest
@@ -200,6 +200,14 @@ On first load, `datacc` reads `?token=` into **in-memory JS state**, strips it f
 - **TLS:** custom CA, client certificate (mTLS) and server name, as PEM text or files in the connection dialog, or from the environment.
 - **Slow Log:** the commands the server found slow (`SLOWLOG`), with duration, client, filter and sorting. The threshold can be changed and the log cleared there.
 
+### Kafka
+- **Reads like a visitor:** never joins a consumer group, commits an offset or creates a topic, and shows only committed transactions (`read_committed`). Works with Apache Kafka and Redpanda.
+- **Messages:** topics with favorites, partitions as a scale to jump on, start by offset or time, live follow, scan of all partitions by text, regex or JSONPath, comparison of two records, JSON/CSV export.
+- **Schema Registry:** decodes Avro, Protobuf and JSON Schema (references included) without losing a digit; the raw bytes stay at hand.
+- **Consumer groups & cluster:** lag per partition with its history, members, broker health, missing replicas, message rate and disk use.
+- **Changes only if allowed:** create, expand, configure and delete topics, send messages, reset offsets, delete groups, ACLs. Off by default, and each change asks for its target to be typed.
+- **Security:** TLS, mTLS, SASL PLAIN and SCRAM.
+
 ---
 
 ## Configuration (Environment Variables)
@@ -229,11 +237,17 @@ On first load, `datacc` reads `?token=` into **in-memory JS state**, strips it f
 | `REDIS_TLS_CA_FILE` | `""` | PEM file of the CA that signed the server's certificate (default: the system's CAs) |
 | `REDIS_TLS_CERT_FILE` / `REDIS_TLS_KEY_FILE` | `""` | PEM files of the client certificate and its key, for servers that ask for one |
 | `REDIS_TLS_SERVER_NAME` | `""` | Name to expect in the server's certificate, if it is not `REDIS_HOST` |
+| `KAFKA_BROKERS` | `""` | Brokers, `host:port` separated by commas (if set, opens on startup) |
+| `KAFKA_TLS` | `false` | `true` for TLS. `KAFKA_TLS_CA_FILE`, `KAFKA_TLS_CERT_FILE` and `KAFKA_TLS_KEY_FILE` name PEM files; without `_FILE` the variables hold the PEM text |
+| `KAFKA_SASL_MECHANISM` | `""` | `PLAIN`, `SCRAM-SHA-256` or `SCRAM-SHA-512`, with `KAFKA_SASL_USERNAME` and `KAFKA_SASL_PASSWORD` |
+| `KAFKA_REGISTRY_URL` | `""` | Schema Registry, with `KAFKA_REGISTRY_USERNAME`, `KAFKA_REGISTRY_PASSWORD` and `KAFKA_REGISTRY_CA_FILE` if it needs them |
+| `KAFKA_MANAGE` | `false` | `true`: changes are allowed. Otherwise Kafka is only read |
+| `KAFKA_OWN_BROKER` | `""` | `port=host:port`: where the broker that names itself `localhost:port` is reached from datacc |
 | `PORT` | `8080` | HTTP listen port |
 | `LISTEN_ADDR` | `:<PORT>` | Explicit bind address (overrides `PORT` if set) |
 | `AUTH_TOKEN` | `""` | Optional token enforced via `X-Auth-Token` header or `?token=` query param |
 | `DEFAULT_THEME` | `dark` | `dark` or `light` (`?theme=` URL parameter overrides) |
-| `DEFAULT_ENGINE` | `""` | `postgres` or `redis`: the screen to open with when both are connected (default: PostgreSQL) |
+| `DEFAULT_ENGINE` | `""` | `postgres`, `redis` or `kafka`: the screen to open with when several are connected (default: the first of these) |
 
 ---
 
@@ -241,7 +255,7 @@ On first load, `datacc` reads `?token=` into **in-memory JS state**, strips it f
 
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| `GET` | `/api/health` | Public | Fast non-blocking health probe (`dbConnected`, `redisConnected`, `authRequired`, `defaultTheme`) |
+| `GET` | `/api/health` | Public | Fast non-blocking health probe (`dbConnected`, `redisConnected`, `kafkaConnected`, `authRequired`, `defaultTheme`) |
 | `GET` | `/api/session` | Token | Current PostgreSQL session info |
 | `POST` | `/api/session/connect` | Token | Open in-memory PostgreSQL connection |
 | `GET` | `/api/schema` | Token | Bulk `pg_catalog` schema/table/column/index tree |
@@ -262,6 +276,10 @@ On first load, `datacc` reads `?token=` into **in-memory JS state**, strips it f
 | `GET` | `/api/redis/pubsub/channels` | Token | Channels that somebody listens to |
 | `GET` | `/api/redis/memory` | Token | One page of the memory analysis (`pattern`, `cursor`) |
 | `GET` / `PUT` / `DELETE` | `/api/redis/slowlog` | Token | Read the slow log, set its threshold (`slowerThanUs`), or clear it |
+| `GET` | `/api/kafka/session` | Token | Current Kafka connection, without its secrets |
+| `POST` | `/api/kafka/session/connect` | Token | Open in-memory Kafka connection |
+| `GET` | `/api/kafka/cluster`, `groups`, `records`, `lag`, `members`, `stats`, `health` | Token | What the Kafka screen shows |
+| `POST` | `/api/kafka/manage` | Token | One confirmed change, if changes are allowed |
 
 For the full request/response schema, see [SPEC.md](SPEC.md).
 

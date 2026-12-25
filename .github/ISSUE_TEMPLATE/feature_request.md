@@ -1,11 +1,11 @@
 ---
 name: Feature Request
-about: Suggest an enhancement for PostgreSQL or Redis
+about: Suggest an enhancement for PostgreSQL, Redis or Kafka
 title: "feat: "
 labels: enhancement
 ---
 
-> Note: `datacc` supports **PostgreSQL and Redis** only to keep the sidecar image under 20 MB.
+> Note: `datacc` keeps the sidecar image under 20 MB, so not every engine can be added.
 
 ## Problem / Use Case
 Describe the workflow you want to improve.

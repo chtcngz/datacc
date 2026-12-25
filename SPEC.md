@@ -24,6 +24,12 @@ Bu doküman, `FROM scratch` tabanlı, tek binary çalışan, DataGrip benzeri ID
 - Etkileşimli Redis CLI konsolu (`POST /api/redis/command`, komut geçmişi, `redis-cli` biçimli çıktı).
 - Çoklu motor yan çubuk geçişi (**PostgreSQL** ↔ **Redis**) ve tek `< 20 MB` `FROM scratch` imaj.
 
+**Faz 5 (Kafka) Dahil:**
+- `ENV` (`KAFKA_BROKERS` vb.) ile otomatik veya bellek-içi manuel Kafka bağlantısı (`internal/kafka`, franz-go): TLS, mTLS, SASL PLAIN/SCRAM.
+- Mesajlar, tüketici grupları, küme durumu ve izin verilirse değişiklikler. Okuma hiçbir gruba katılmaz, offset kaydetmez, topic oluşturmaz.
+- Schema Registry: Avro (goavro), Protobuf (`internal/protoschema`) ve JSON Schema. Protobuf çözümü kendi kodumuzdur: hazır kütüphaneler imajı yaklaşık 7,5 MB büyütürdü.
+- Hedef: datacc bir projenin bileşenlerine tek başına yeter, imaj `< 20 MB` kalır.
+
 **Kapsam Dışı:**
 - Kullanıcı yönetimi veya kalıcı bağlantı kaydetme (diske hiçbir bağlantı bilgisi yazılmaz).
 
@@ -76,7 +82,7 @@ datacc/
 | `PORT` | `8080` | HTTP dinleme portu. `LISTEN_ADDR` tanımlıysa önceliklidir (varsayılan `:8080`). |
 | `AUTH_TOKEN` | `""` | Boşsa kimlik doğrulama kapalıdır. Tanımlıysa `/api/health` ve statik UI dosyaları (`/`, `/assets/*`) hariç tüm `/api/*` uç noktaları doğrulama zorunlu tutar. |
 | `DEFAULT_THEME` | `dark` | `dark` veya `light`. İstemcide `?theme=dark|light` URL query parametresi varsa `DEFAULT_THEME` değerini ezer. |
-| `DEFAULT_ENGINE` | `""` | `postgres` veya `redis`: ikisi de bağlıyken arayüzün hangisiyle açılacağı. Boşsa ya da seçilen bağlı değilse önce PostgreSQL, yoksa Redis açılır. |
+| `DEFAULT_ENGINE` | `""` | `postgres`, `redis` veya `kafka`: birden çoğu bağlıyken arayüzün hangisiyle açılacağı. Boşsa ya da seçilen bağlı değilse bu sıradaki ilk bağlı olan açılır. |
 | `REDIS_HOST` | `""` | Boş değilse uygulama başlangıçta Redis'e otomatik bağlanmayı dener (`redisAutoConnected: true`). |
 | `REDIS_PORT` | `6379` | Redis port numarası (`1–65535`). |
 | `REDIS_USERNAME` | `""` | Redis 6+ ACL kullanıcı adı (opsiyonel). |
@@ -86,6 +92,12 @@ datacc/
 | `REDIS_TLS_CA_FILE` | `""` | Sunucu sertifikasını imzalayan CA'nın PEM dosyası. Verilirse yalnızca ona güvenilir; boşsa sistemin CA'ları kullanılır. |
 | `REDIS_TLS_CERT_FILE`, `REDIS_TLS_KEY_FILE` | `""` | İstemci sertifikası ve özel anahtarının PEM dosyaları (parolasız anahtar). |
 | `REDIS_TLS_SERVER_NAME` | `""` | Sunucu sertifikasında beklenen ad, `REDIS_HOST`'tan farklıysa. |
+| `KAFKA_BROKERS` | `""` | Boş değilse Kafka başlangıçta açılır. Virgülle ayrılmış `host:port`. |
+| `KAFKA_TLS` | `false` | `true` ise TLS. `KAFKA_TLS_CA_FILE`, `KAFKA_TLS_CERT_FILE`, `KAFKA_TLS_KEY_FILE` PEM dosyalarıdır; `_FILE` olmadan değişken PEM metnini taşır. |
+| `KAFKA_SASL_MECHANISM` | `""` | `PLAIN`, `SCRAM-SHA-256`, `SCRAM-SHA-512`; `KAFKA_SASL_USERNAME`, `KAFKA_SASL_PASSWORD` ile. |
+| `KAFKA_REGISTRY_URL` | `""` | Schema Registry; gerekirse `KAFKA_REGISTRY_USERNAME`, `KAFKA_REGISTRY_PASSWORD`, `KAFKA_REGISTRY_CA_FILE`. |
+| `KAFKA_MANAGE` | `false` | `true` ise değişikliklere izin verilir. |
+| `KAFKA_OWN_BROKER` | `""` | `port=host:port`: kendini `localhost:port` diye tanıtan broker'a datacc'nin ulaştığı adres. |
 
 ### `AUTH_TOKEN` Kuralları (Cookie'siz)
 - **`Set-Cookie` / `document.cookie` / `localStorage` / `sessionStorage` kesinlikle kullanılmaz.**
@@ -154,6 +166,8 @@ Tüm API yanıtları `Content-Type: application/json; charset=utf-8` döner.
   "autoConnected": true,
   "redisConnected": true,
   "redisAutoConnected": true,
+  "kafkaConnected": false,
+  "kafkaAutoConnected": false,
   "authRequired": false,
   "defaultTheme": "dark"
 }
@@ -526,6 +540,13 @@ Tüm `/api/redis/*` uç noktaları `AUTH_TOKEN` doğrulaması ve subpath (`/expl
 
 ---
 
+### 5.9 Faz 5 — Kafka API Uç Noktaları (`/api/kafka/*`)
+Aynı `AUTH_TOKEN` ve subpath kuralları geçerlidir.
+- `GET /api/kafka/session` — Bağlantı (`connected`, `autoConnected`, `brokers`, `tls`, `customCa`, `clientCert`, `mechanism`, `username`, `registry`, `registryUser`, `manage`). Parola ve sertifika dönmez.
+- `POST /api/kafka/session/connect` — `brokers`, `tls`, `ca`, `cert`, `key` (PEM metni), `mechanism`, `username`, `password`, `registry`, `registryUser`, `registryPassword`, `registryCa`, `manage`. Yalnızca `application/json` kabul eder. Yeni bağlantı bir broker'dan yanıt almadan eskisinin yerine geçmez. `keepSecrets`, boş bırakılan gizli değerleri aynı broker (registry) ve kullanıcıyla kurulmuş şu anki bağlantıdan alır; `noClientCert` istemci sertifikasını bırakır.
+- `GET cluster | groups | records | lag | members | stats | health` ve `POST manage` — Kafka ekranının istekleri. Hatalar düz metindir. Aynı anda 2 okuma (`429`), istek başına 12 sn; bir sayfa en çok 50 kayıt. `manage`, `KAFKA_MANAGE`/`manage` açık değilse ve `X-Datacc-Change: confirm` başlığı yoksa `403` döner; değişiklikler tek tek uygulanır.
+- **Ekran:** `web/public/panels/kafka` altında paketleyicisiz ayrı bir sayfadır, `iframe` içinde açılır. Aynı kökenden olduğu için erişim anahtarını dıştaki sayfadan alır. Dil, tema ve renkler adresin `#` sonrasındadır (`lang=tr`, `theme`, `bg`, …); datacc kendi adresinde aldıklarını aktarır. Favoriler ve filtreler bellektedir; datacc bir `iframe` içindeyse `kafka-load` / `kafka-save` mesajlarıyla dıştaki sayfaya da bildirilir.
+
 ## 6. PostgreSQL Tip Dönüşüm Kuralları (Kayıpsız & Bozulmasız)
 
 Backend, her hücreyi `rows.RawValues()[i]` ve sütunun `pg_type` bilgisi (`OID`, `typname`, `typcategory`, `typelem`) üzerinden dönüştürür:
@@ -586,6 +607,6 @@ Backend, her hücreyi `rows.RawValues()[i]` ve sütunun `pg_type` bilgisi (`OID`
 
 - Multi-stage `Dockerfile`:
   1. `node:22-alpine`: `web/` bağımlılıkları + `npm run build`.
-  2. `golang:1.24-alpine`: `ca-certificates` + `web/dist` → `internal/api/dist` + `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/datacc ./cmd/server`.
+  2. `golang:1.26-alpine`: `ca-certificates` + `web/dist` → `internal/api/dist` + `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/datacc ./cmd/server`.
   3. `FROM scratch`: `/etc/ssl/certs/ca-certificates.crt`, `/datacc`, `USER 65532:65532`, `EXPOSE 8080`, `HEALTHCHECK CMD ["/datacc", "-healthcheck"]`, `ENTRYPOINT ["/datacc"]`.
 - Final imaj boyutu **20 MB (`20971520` bayt) altında** olmalıdır.

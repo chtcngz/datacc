@@ -577,6 +577,8 @@ textarea {
 .gate-card {
   width: 100%;
   max-width: 400px;
+  max-height: 100%;
+  overflow-y: auto;
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -611,6 +613,14 @@ textarea {
   display: grid;
   grid-template-columns: 1fr 96px;
   gap: 8px;
+}
+.form-row-even {
+  grid-template-columns: 1fr 1fr;
+}
+.form-hint {
+  margin: 0;
+  color: var(--warning);
+  font-size: 11.5px;
 }
 
 .form-field {
@@ -2219,9 +2229,20 @@ textarea {
   flex-shrink: 0;
 }
 
+.panel-frame {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.panel-frame[hidden] {
+  display: none;
+}
+
 .engine-tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   gap: 4px;
   padding: 3px;
   margin-bottom: 14px;
@@ -5379,7 +5400,8 @@ button.col-sort-icon:hover {
   font-family: var(--font-mono);
   font-size: 11px;
 }
-#redis-tlsKey:not(:placeholder-shown) {
+#redis-tlsKey:not(:placeholder-shown),
+#kafka-key:not(:placeholder-shown) {
   -webkit-text-security: disc;
 }
 .redis-tls-field input.input {
