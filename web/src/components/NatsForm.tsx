@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { askFoundCreds, readCreds, useFoundCreds } from '../natsCreds';
 import { forgetEndpoint, useEndpoints } from '../natsEndpoints';
 import { changeNats, EMPTY_NATS, endpointName, natsKept } from '../natsForm';
 import { fieldsFromFile } from '../redisTls';
@@ -16,6 +17,10 @@ interface NatsFormProps {
 /** How to connect to a NATS. The login and the certificates stay in the server's memory. */
 export function NatsForm({ value, session, onChange }: NatsFormProps) {
   const endpoints = useEndpoints();
+  const found = useFoundCreds();
+  useEffect(() => {
+    if (value.login === 'creds') askFoundCreds();
+  }, [value.login]);
   const [fileError, setFileError] = useState('');
   const kept = natsKept(value, session);
   const change = (patch: Partial<NatsFields>) => onChange(changeNats(value, patch));
@@ -118,6 +123,30 @@ export function NatsForm({ value, session, onChange }: NatsFormProps) {
         </div>
       )}
       {value.login === 'token' && input('token', 'Token', kept.login ? 'As before' : '')}
+      {value.login === 'creds' && found.length > 0 && (
+        <div className="form-field">
+          <label>Found in the workspace</label>
+          <div className="endpoint-list">
+            {found.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                className="btn"
+                title={f.user ? `User ${f.user}` : f.name}
+                onClick={() =>
+                  void readCreds(f.id).then((text) => {
+                    setFileError(text ? '' : `${f.name} could not be read.`);
+                    if (text) change({ creds: text });
+                  })
+                }
+              >
+                {f.name}
+                {(f.system || f.expired) && ` (${[f.system && 'system account', f.expired && 'expired'].filter(Boolean).join(', ')})`}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {value.login === 'creds' && pem('creds', 'Content of the .creds file', 'User JWT and NKEY seed', kept.login, '.creds,.txt')}
 
       <label className="system-toggle">

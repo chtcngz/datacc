@@ -135,6 +135,38 @@ export function withoutSecrets(store: HttpStore): HttpStore {
   return { ...mapDrafts(withoutFiles(store), draftWithoutSecrets), environments: store.environments.map((e) => ({ ...e, vars: hideRows(e.vars) })) };
 }
 
+/** What the page around datacc holds, taken over: with the secrets and files it was not given, as they are known here. */
+export function fromHost(store: HttpStore, kept: HttpStore): HttpStore {
+  const known = new Map([...store.history.map((h) => h.draft), ...store.collections.flatMap((c) => c.requests)].map((d) => [d.id, d]));
+  const past = new Map(store.history.map((h) => [h.id, h.draft]));
+  const file = (f: HttpFile, own?: HttpFile): HttpFile => (!f.data && own?.name === f.name ? own : f);
+  const rows = (now: HttpRow[], own: HttpRow[]) =>
+    now.map((r) => {
+      const same = own.find((o) => o.key === r.key);
+      if (!same) return r;
+      return { ...r, ...(!r.value && (r.secret || SECRET_NAME.test(r.key)) ? { value: same.value } : {}), ...(r.file ? { file: file(r.file, same.file) } : {}) };
+    });
+  const draft = (d: HttpDraft, own?: HttpDraft): HttpDraft => {
+    if (!own) return d;
+    const auth = d.auth.type === own.auth.type ? own.auth : NO_AUTH;
+    return {
+      ...d,
+      auth: { ...d.auth, token: d.auth.token || auth.token, password: d.auth.password || auth.password, keyValue: d.auth.keyValue || auth.keyValue },
+      headers: rows(d.headers, own.headers),
+      params: rows(d.params, own.params),
+      form: rows(d.form, own.form),
+      ...(d.file ? { file: file(d.file, own.file) } : {}),
+    };
+  };
+  return {
+    ...store,
+    collections: kept.collections.map((c) => ({ ...c, requests: c.requests.map((d) => draft(d, known.get(d.id))) })),
+    environments: kept.environments.map((e) => ({ ...e, vars: rows(e.vars, store.environments.find((x) => x.id === e.id)?.vars ?? []) })),
+    environment: kept.environment,
+    history: kept.history.map((h) => ({ ...h, draft: draft(h.draft, past.get(h.id)) })),
+  };
+}
+
 export function variablesOf(store: HttpStore): Variables {
   const env = store.environments.find((e) => e.id === store.environment);
   return Object.fromEntries((env?.vars ?? []).filter((v) => v.on && v.key.trim()).map((v) => [v.key.trim(), v.value]));

@@ -576,7 +576,12 @@ Aynı `AUTH_TOKEN` ve subpath kuralları geçerlidir. `GET session` dışındaki
 Aynı `AUTH_TOKEN` ve subpath kuralları geçerlidir; yalnızca `application/json` kabul edilir. `GET /api/session` yanıtındaki `httpClient` ekranın açık olup olmadığını söyler.
 - `POST send` — `{method, url, headers: [{name, value}], text | data (base64) | parts, timeoutMs, noRedirects, skipVerify}`. İsteği datacc'nin kendisi gönderir (CORS yok, Docker ağındaki adlar çalışır). Yanıt: `status`, `proto`, `url`, `redirects`, `headers`, `text` ya da `data`, `size`, `durationMs`, eksikse `cut` (`size`, `time`, `connection`). Cevabın en çok 10 MiB'ı alınır, süre en çok 300 sn'dir. Tarayıcı vazgeçerse istek de kesilir. Link-local adresler (bulut sunucularının kimlik servisi) reddedilir.
 - `GET | PUT store` — Koleksiyonlar, ortamlar, geçmiş ve açık sekmeler; yalnızca bellekte, en çok 8 MiB, son yazan geçerlidir. Dosya içerikleri buraya yazılmaz.
-- datacc bir `iframe` içindeyse dıştaki sayfaya `http-load` ve `http-save {store}` gönderir, yanıtı `http-store {store}`'dur (kayıt yoksa `store` `null`). Gönderilen kopyada parola, token ve gizli değişken yoktur; adresler ve gövdeler olduğu gibidir.
+- datacc bir `iframe` içindeyse dıştaki sayfaya `http-load` ve `http-save {store}` gönderir, yanıtı `http-store {store}`'dur (kayıt yoksa `store` `null`). Dıştaki sayfa `http-store`'u sonradan da gönderebilir (aynı sayfadaki başka bir datacc'de yapılan değişiklik): koleksiyonlar, ortamlar ve geçmiş onunkiyle değişir, açık sekmeler ve burada bilinen gizli değerler kalır, geri gönderilmez. Gönderilen kopyada parola, token ve gizli değişken yoktur; adresler ve gövdeler olduğu gibidir.
+
+### 5.12 `iframe` içinde: dıştaki programla anlaşma (Rıhtım)
+Dosya kaydetme ve `.creds` listesi dışındaki iletiler 5.9 – 5.11'dedir. Dışarıda yanıt veren yoksa datacc tek başına çalıştığı gibi davranır.
+- **Dosyalar:** Adresin `#` kısmında `save=./<yol>` varsa indirilecek her dosya `POST ./<yol>?name=<ad>` ile (gövde: dosyanın baytları) dıştaki programa verilir, tarayıcı indirmesi yapılmaz: bazı pencereler indirmeyi sessizce yutar. Yalnızca datacc'nin kendi adresinin altındaki bir yol kabul edilir. 2xx dışındaki yanıt "kaydedilmedi" demektir; bir NATS snapshot'ı o durumda alınmış sayılmaz ve stream silinemez.
+- **`.creds` dosyaları:** NATS formu `nats-creds-load` gönderir, yanıtı `nats-creds {files: [{id, name, user, system, expired}]}`'dir. İçerik ancak kullanıcı birini seçince istenir: `nats-creds-read {id}`, yanıtı `nats-creds-text {id, text}`.
 
 ## 6. PostgreSQL Tip Dönüşüm Kuralları (Kayıpsız & Bozulmasız)
 

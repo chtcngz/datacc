@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { newDraft, NO_AUTH } from '../src/httpRequest.ts';
 import {
-  addImport, addPast, closeDraft, emptyStore, environmentToPostman, isDirty, MAX_HISTORY, openDraft, readImport, readStore, saveDraft, toPostman, variablesOf, withoutFiles, withoutSecrets,
+  addImport, addPast, closeDraft, emptyStore, environmentToPostman, fromHost, isDirty, MAX_HISTORY, openDraft, readImport, readStore, saveDraft, toPostman, variablesOf, withoutFiles, withoutSecrets,
 } from '../src/httpStore.ts';
 
 const read = (value: unknown) => {
@@ -73,6 +73,21 @@ test('files stay out of what is kept, secrets out of what leaves', () => {
   assert.doesNotMatch(out, /hunter2/);
   assert.match(out, /\{\{key\}\}/);
   assert.match(out, /http:\/\/a"/);
+  // The copy comes back from the page around datacc: nothing typed here is lost by it.
+  const back = readStore(JSON.parse(JSON.stringify(withoutSecrets(store))));
+  assert.ok(back);
+  assert.deepEqual(fromHost(store, back), store);
+});
+
+test('a change made in another datacc of the same page is taken over, the open tabs stay', () => {
+  const mine = newDraft({ url: 'mine.test', auth: { ...NO_AUTH, type: 'basic', user: 'a', password: 'known' } });
+  const here = { ...openDraft(emptyStore(), mine), collections: [{ id: 'c', name: 'C', requests: [mine] }] };
+  const theirs = newDraft({ url: 'theirs.test' });
+  const got = fromHost(here, { ...emptyStore(), collections: [{ id: 'c', name: 'New name', requests: [{ ...withoutSecrets(here).collections[0].requests[0], url: 'changed.test' }, theirs] }] });
+  assert.equal(got.collections[0].name, 'New name');
+  assert.deepEqual(got.collections[0].requests.map((r) => [r.url, r.auth.password]), [['changed.test', 'known'], ['theirs.test', '']]);
+  assert.deepEqual([got.open, got.active], [here.open, here.active]);
+  assert.deepEqual(fromHost(here, { ...here, collections: [] }).collections, [], 'removed there, removed here');
 });
 
 test('a Postman collection: folders, inherited login, bodies, variables, scripts', () => {

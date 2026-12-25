@@ -33,7 +33,7 @@ FROM scratch
 ARG VERSION=dev
 
 LABEL org.opencontainers.image.title="datacc" \
-      org.opencontainers.image.description="Lightweight PostgreSQL, Redis & Kafka web IDE sidecar (< 20 MB)" \
+      org.opencontainers.image.description="Lightweight PostgreSQL, Redis, Kafka & NATS web IDE and API client (< 20 MB)" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.source="https://github.com/chtcngz/datacc" \
       org.opencontainers.image.licenses="MIT"
