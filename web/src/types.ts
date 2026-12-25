@@ -2,6 +2,8 @@ import type { ResultTab } from './resultTabs';
 
 export type ThemeMode = 'dark' | 'light';
 export type EngineMode = 'postgres' | 'redis' | 'kafka' | 'nats';
+/** What can be in view: a connection's screen, or the API client, which needs none. */
+export type ScreenMode = EngineMode | 'http';
 
 /** GET /api/kafka/session: no password, no certificate. */
 export interface KafkaSession {
@@ -156,8 +158,10 @@ export interface SessionResponse {
   connected: boolean;
   autoConnected: boolean;
   defaultTheme: ThemeMode;
-  /** The engine to open with where both are connected (DEFAULT_ENGINE). */
-  defaultEngine?: EngineMode;
+  /** The screen to open with (DEFAULT_ENGINE). */
+  defaultEngine?: ScreenMode;
+  /** Whether the API client may be used (HTTP_CLIENT). */
+  httpClient?: boolean;
   host: string;
   port: number;
   database: string;

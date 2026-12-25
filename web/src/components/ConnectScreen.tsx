@@ -29,6 +29,8 @@ interface ConnectScreenProps {
   kafkaSession: KafkaSession | null;
   onConnectNats: (payload: NatsConnectPayload) => Promise<void>;
   natsSession: NatsSession | null;
+  /** Goes on without a connection, to the API client. */
+  onHttp?: () => void;
   onClose?: () => void;
 }
 
@@ -42,6 +44,7 @@ export function ConnectScreen({
   kafkaSession,
   onConnectNats,
   natsSession,
+  onHttp,
   onClose,
 }: ConnectScreenProps) {
   const [engine, setEngine] = useState<EngineMode>(initialEngine);
@@ -388,6 +391,11 @@ export function ConnectScreen({
               {submitting ? 'Connecting…' : 'Connect to Redis'}
             </button>
           </div>
+        )}
+        {onHttp && (
+          <button type="button" className="btn btn-ghost gate-other" onClick={onHttp}>
+            Or open the API client, without a connection
+          </button>
         )}
       </form>
   );

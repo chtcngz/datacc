@@ -40,6 +40,7 @@ type appConfig struct {
 	defaultTheme string
 	// defaultEngine is the engine shown first where both are connected.
 	defaultEngine string
+	noHTTPClient  bool
 }
 
 func main() {
@@ -78,6 +79,7 @@ func main() {
 		Redis:         redisMgr,
 		Kafka:         kafkaMgr,
 		NATS:          natsSvc,
+		NoHTTPClient:  cfg.noHTTPClient,
 	})
 	if err != nil {
 		dbMgr.Close()
@@ -234,6 +236,7 @@ func loadConfig() appConfig {
 		authToken:     os.Getenv("AUTH_TOKEN"),
 		defaultTheme:  normalizeTheme(envOrDefault("DEFAULT_THEME", "dark")),
 		defaultEngine: os.Getenv("DEFAULT_ENGINE"),
+		noHTTPClient:  httpClientOff(),
 	}
 }
 
@@ -306,6 +309,12 @@ func envText(key string) string {
 		return text
 	}
 	return os.Getenv(key)
+}
+
+// httpClientOff: HTTP_CLIENT=false (or 0).
+func httpClientOff() bool {
+	v := envBool("HTTP_CLIENT")
+	return v != nil && !*v
 }
 
 func envOn(key string) bool {

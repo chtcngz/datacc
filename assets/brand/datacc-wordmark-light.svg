@@ -25,5 +25,5 @@
     <path d="M408 304 L256 386 L256 420 L408 338 Z" fill="#e0493f"/>
   </g>
   <text x="122" y="62" font-family="DejaVu Sans, Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="48" font-weight="700" letter-spacing="-1.2" fill="#1f2328">data<tspan fill="#2563eb">c</tspan><tspan fill="#dc382c">c</tspan></text>
-  <text x="124" y="88" font-family="DejaVu Sans, Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="500" letter-spacing="0.4" fill="#57606a">PostgreSQL &amp; Redis Web IDE Sidecar</text>
+  <text x="124" y="88" font-family="DejaVu Sans, Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="500" letter-spacing="0.4" fill="#57606a">PostgreSQL, Redis, Kafka, NATS &amp; API client</text>
 </svg>

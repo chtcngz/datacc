@@ -439,6 +439,14 @@ export function NatsLogoIcon({ size = 16, ...props }: IconProps) {
   );
 }
 
+export function HttpIcon({ size = 16, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} strokeWidth={1.4}>
+      <path d="M2 5.4h10.6M9.8 2.6l2.9 2.8-2.9 2.8M14 10.8H3.4M6.2 8l-2.9 2.8 2.9 2.8" />
+    </svg>
+  );
+}
+
 export function TerminalIcon({ size = 13, ...props }: IconProps) {
   return (
     <svg {...baseProps(size, props)}>

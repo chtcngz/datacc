@@ -36,6 +36,7 @@ import {
   ConsoleIcon,
   DataccLogoIcon,
   DatabaseIcon,
+  HttpIcon,
   FunctionIcon,
   MoonIcon,
   PlusIcon,
@@ -56,6 +57,7 @@ import { RedisWorkspace } from './components/RedisWorkspace';
 import { SchemaExplorer } from './components/SchemaExplorer';
 import { SearchEverywhere, type SearchItem } from './components/SearchEverywhere';
 import { addEndpoint } from './natsEndpoints';
+import { HttpWorkspace } from './components/HttpWorkspace';
 import { ENGINE_LABEL, ENGINES } from './engines';
 import { truncatedExportNotice } from './exportOutcome';
 import { queuePositionOf } from './queueStatus';
@@ -93,6 +95,7 @@ import type {
   DatabaseSchemaState,
   DataSourceConfig,
   EngineMode,
+  ScreenMode,
   KafkaConnectPayload,
   KafkaSession,
   NatsConnectPayload,
@@ -240,7 +243,7 @@ export default function App() {
   const [stage, setStage] = useState<AppStage>('loading');
   const [authError, setAuthError] = useState('');
   const [theme, setTheme] = useState<ThemeMode>(initialBootstrap.urlTheme ?? 'dark');
-  const [activeEngine, setActiveEngine] = useState<EngineMode>('postgres');
+  const [activeEngine, setActiveEngine] = useState<ScreenMode>('postgres');
   const [session, setSession] = useState<SessionResponse | null>(null);
   const [redisSession, setRedisSession] = useState<RedisSessionResponse | null>(null);
   const [kafkaSession, setKafkaSession] = useState<KafkaSession | null>(null);
@@ -265,6 +268,8 @@ export default function App() {
   const [exportError, setExportError] = useState<string | null>(null);
   const [queryHistory, setQueryHistory] = useState<QueryHistoryEntry[]>([]);
   /** The engine whose connection form is open. */
+  // Kept open once it was, for the requests under way.
+  const [httpOpened, setHttpOpened] = useState(false);
   const [connectEngine, setConnectEngine] = useState<EngineMode | null>(null);
 
   // In-memory DataGrip Data Sources (multiple connections & Ctrl+C/Ctrl+V copies)
@@ -322,7 +327,8 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    document.title = `datacc — ${ENGINE_LABEL[activeEngine]} Explorer`;
+    document.title = activeEngine === 'http' ? 'datacc — API Client' : `datacc — ${ENGINE_LABEL[activeEngine]} Explorer`;
+    if (activeEngine === 'http') setHttpOpened(true);
     if (activeEngine === 'kafka') setKafkaScreen((n) => n || 1);
     if (activeEngine === 'nats') setNatsScreen((n) => n || 1);
   }, [activeEngine]);
@@ -459,7 +465,13 @@ export default function App() {
       }
       const redisReady = Boolean(rSess && (rSess.autoConnected || rSess.connected));
       const connected = { postgres: pgReady, redis: redisReady, kafka: Boolean(kSess?.connected), nats: Boolean(nSess?.connected) };
-      const engine = startEngine(ENGINES.filter((e) => connected[e]), pgSess?.defaultEngine);
+      const wanted = pgSess?.defaultEngine;
+      if (wanted === 'http' && pgSess?.httpClient) {
+        setActiveEngine('http');
+        setStage('ide');
+        return;
+      }
+      const engine = startEngine(ENGINES.filter((e) => connected[e]), wanted === 'http' ? undefined : wanted);
       if (!engine) {
         setStage('connect');
         return;
@@ -2180,13 +2192,21 @@ export default function App() {
   if (stage === 'connect') {
     return (
       <ConnectScreen
-        initialEngine={session?.defaultEngine}
+        initialEngine={session?.defaultEngine === 'http' ? undefined : session?.defaultEngine}
         onConnect={handleConnect}
         onConnectRedis={handleConnectRedis}
         onConnectKafka={handleConnectKafka}
         kafkaSession={kafkaSession}
         onConnectNats={handleConnectNats}
         natsSession={natsSession}
+        onHttp={
+          session?.httpClient
+            ? () => {
+                setActiveEngine('http');
+                setStage('ide');
+              }
+            : undefined
+        }
       />
     );
   }
@@ -2242,6 +2262,10 @@ export default function App() {
               {session?.serverVersion && (
                 <span className="version-tag">PG {session.serverVersion}</span>
               )}
+            </div>
+          ) : activeEngine === 'http' ? (
+            <div className="conn-breadcrumb">
+              <span className="conn-breadcrumb-host">API client</span>
             </div>
           ) : activeEngine === 'kafka' ? (
             <div className="conn-breadcrumb" title={kafkaSession?.brokers}>
@@ -2351,6 +2375,18 @@ export default function App() {
               <EngineIcon engine={engine} size={16} />
             </button>
           ))}
+          {session?.httpClient && (
+            <button
+              type="button"
+              className={`rail-btn${activeEngine === 'http' ? ' active' : ''}`}
+              onClick={() => setActiveEngine('http')}
+              title="API client"
+              aria-label="Switch to the API client"
+              aria-pressed={activeEngine === 'http'}
+            >
+              <HttpIcon size={16} />
+            </button>
+          )}
         </nav>
 
         <main className="ide-body">
@@ -2371,6 +2407,7 @@ export default function App() {
               onDisconnected={() => void handleNatsClosed()}
             />
           )}
+          {httpOpened && <HttpWorkspace hidden={activeEngine !== 'http'} showExplorer={showExplorer} />}
           {activeEngine === 'nats' && !natsSession?.connected ? (
             <div className="panel-closed">
               <p>Not connected to NATS.</p>
@@ -2378,7 +2415,7 @@ export default function App() {
                 Connect
               </button>
             </div>
-          ) : panelEngine ? null : activeEngine === 'redis' ? (
+          ) : panelEngine || activeEngine === 'http' ? null : activeEngine === 'redis' ? (
             <RedisWorkspace
               session={redisSession}
               showExplorer={showExplorer}
@@ -2540,6 +2577,10 @@ export default function App() {
               </span>
             </div>
           </>
+        ) : activeEngine === 'http' ? (
+          <div className="ide-statusbar-group">
+            <span className="ide-statusbar-item">API client · requests are sent from datacc’s own network, not from the browser</span>
+          </div>
         ) : activeEngine === 'kafka' ? (
           <div className="ide-statusbar-group">
             <span className="ide-statusbar-item">

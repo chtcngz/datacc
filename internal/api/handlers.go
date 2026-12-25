@@ -37,6 +37,7 @@ type sessionResponse struct {
 	AutoConnected bool      `json:"autoConnected"`
 	DefaultTheme  string    `json:"defaultTheme"`
 	DefaultEngine string    `json:"defaultEngine,omitempty"`
+	HTTPClient    bool      `json:"httpClient"`
 	Host          string    `json:"host"`
 	Port          int       `json:"port"`
 	Database      string    `json:"database"`
@@ -342,6 +343,7 @@ func (s *Server) toSessionResponse(info db.SessionInfo) sessionResponse {
 		AutoConnected: info.AutoConnected,
 		DefaultTheme:  s.defaultTheme,
 		DefaultEngine: s.defaultEngine,
+		HTTPClient:    !s.noHTTPClient,
 		Host:          info.Host,
 		Port:          info.Port,
 		Database:      info.Database,
