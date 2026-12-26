@@ -34,6 +34,7 @@ for (const theme of ['dark', 'light']) {
       assert.ok(contrast(t['text-primary'], t[back]) >= 7, `text-primary on ${back}`);
       assert.ok(contrast(t['text-secondary'], t[back]) >= 4.5, `text-secondary on ${back}`);
     }
+    for (const back of ['bg-canvas', 'bg-panel', 'bg-panel-alt']) assert.ok(contrast(t.delete, t[back]) >= 4.5, `delete on ${back}`);
     // Values are softer than names, and still easy to read.
     for (const back of ['bg-canvas', 'bg-panel', 'bg-editor', 'bg-row-hover', 'bg-selected']) {
       const value = contrast(t['text-data'], t[back]);

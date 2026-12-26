@@ -1,4 +1,4 @@
-// What deletes is red before the mouse is on it, on every screen.
+// What deletes has a soft red before the mouse is on it, on every screen.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -27,7 +27,7 @@ for (const theme of ["dark", "light"]) {
   test(`a button that deletes is red at rest and gray while disabled (${theme})`, { skip: !hasBrowser }, async (t) => {
     const css = fs.readFileSync(path.join(src, "theme.css"), "utf8");
     const page = `<!DOCTYPE html><html data-theme="${theme}"><meta charset="utf-8"><style>${css} * { transition: none !important; }</style>
-      <i id="red" style="color:var(--danger)"></i>
+      <i id="red" style="color:var(--delete)"></i>
       <button id="key" class="btn btn-icon btn-danger dg-tb-btn"></button>
       <button id="bulk" class="btn btn-icon btn-ghost dg-tb-btn btn-remove"></button>
       <button id="row" class="btn btn-icon btn-ghost btn-remove"></button>
