@@ -3,6 +3,18 @@
 All notable changes to **datacc** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.0](https://github.com/chtcngz/datacc/compare/v0.18.0...v0.19.0) (2026-12-26)
+
+
+### Features
+
+* copy, paste and export of the data grid as in DataGrip, with Excel files ([#62](https://github.com/chtcngz/datacc/issues/62)) ([8ffd639](https://github.com/chtcngz/datacc/commit/8ffd639b11f258c40e1de92831e91dc0dcf1e92d))
+
+
+### Bug Fixes
+
+* stricter defaults for requests and saved passwords, and a newer PostgreSQL driver ([#64](https://github.com/chtcngz/datacc/issues/64)) ([aed1278](https://github.com/chtcngz/datacc/commit/aed12783fe827ba8c3dcc500ab27e3b4e98bc6fd))
+
 ## [0.18.0](https://github.com/chtcngz/datacc/compare/v0.17.0...v0.18.0) (2026-12-26)
 
 
