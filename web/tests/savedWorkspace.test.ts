@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { lastConsoleNumber, readWorkspace, saveWorkspace } from '../src/savedWorkspace.ts';
+import { nextConsoleTitle, readWorkspace, saveWorkspace } from '../src/savedWorkspace.ts';
 import type { ConsoleTab } from '../src/types.ts';
 
 const tab = (over: Partial<ConsoleTab>) =>
@@ -29,7 +29,20 @@ test('anything else is ignored', () => {
   }
 });
 
-test('new consoles are numbered after the restored ones', () => {
-  assert.equal(lastConsoleNumber([{ title: 'console_2' }, { title: 'orders' }, { title: 'console_7' }]), 7);
-  assert.equal(lastConsoleNumber([]), 0);
+test('a new console takes the lowest free number', () => {
+  const next = (...titles: string[]) => nextConsoleTitle(titles.map((title) => ({ title })));
+  assert.equal(next('console_1', 'orders', 'console_2'), 'console_3');
+  assert.equal(next('console_1', 'console_3'), 'console_2');
+  assert.equal(next('orders', 'console_x'), 'console_1');
+});
+
+test('closing and opening consoles does not make the number grow', () => {
+  let tabs = [{ title: 'console_1' }];
+  for (let i = 0; i < 5; i += 1) {
+    tabs = [...tabs, { title: nextConsoleTitle(tabs) }];
+    assert.equal(tabs[1].title, 'console_2');
+    tabs = tabs.slice(0, 1);
+  }
+  // The last tab closed: the console put in its place starts over.
+  assert.equal(nextConsoleTitle([]), 'console_1');
 });

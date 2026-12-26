@@ -75,7 +75,10 @@ export function readWorkspace(raw: unknown): SavedWorkspace | null {
   return { version: 1, tabs: read, active: index };
 }
 
-/** The highest N of the console_N titles, for naming the next one. */
-export function lastConsoleNumber(tabs: { title: string }[]): number {
-  return tabs.reduce((max, t) => Math.max(max, Number(/^console_(\d+)$/.exec(t.title)?.[1] ?? 0)), 0);
+/** Names a new console: the lowest console_N no open tab has, so closed numbers are used again. */
+export function nextConsoleTitle(tabs: { title: string }[]): string {
+  const taken = new Set(tabs.map((t) => t.title));
+  let n = 1;
+  while (taken.has(`console_${n}`)) n += 1;
+  return `console_${n}`;
 }
