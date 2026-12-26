@@ -3,6 +3,20 @@
 All notable changes to **datacc** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.0](https://github.com/chtcngz/datacc/compare/v0.19.0...v0.20.0) (2026-12-26)
+
+
+### Features
+
+* pages for the results of a query in the console ([#69](https://github.com/chtcngz/datacc/issues/69)) ([ffa5075](https://github.com/chtcngz/datacc/commit/ffa50757417a1472c504c9fd86a1be43a8b1eef6))
+
+
+### Bug Fixes
+
+* buttons that delete have a soft red on every screen ([#67](https://github.com/chtcngz/datacc/issues/67)) ([40bdf4d](https://github.com/chtcngz/datacc/commit/40bdf4d9279a28256788ff4e763eea0f80137e55))
+* the NATS page no longer draws an amber line under its tabs ([#68](https://github.com/chtcngz/datacc/issues/68)) ([c3e3646](https://github.com/chtcngz/datacc/commit/c3e3646329add2cd38f27d52db80ecb7007e90d4))
+* the pager and toolbar of the data grid no longer cover rows and fields ([#65](https://github.com/chtcngz/datacc/issues/65)) ([ff361ac](https://github.com/chtcngz/datacc/commit/ff361ac9beff9f58153f07a8fb88cd0d8f85f39b))
+
 ## [0.19.0](https://github.com/chtcngz/datacc/compare/v0.18.0...v0.19.0) (2026-12-26)
 
 
