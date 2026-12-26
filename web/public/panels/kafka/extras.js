@@ -17,7 +17,7 @@ const tr = {
   "Go to time":"Zamana git","Scan all partitions":"Tüm partition’ları tara","Stop scan":"Taramayı durdur",
   "Search displayed records":"Gösterilen kayıtlarda ara","Filter":"Filtrele","Save filter":"Filtreyi kaydet",
   "Export JSON":"JSON indir","Export CSV":"CSV indir","Compare selected":"Seçilenleri karşılaştır","Close":"Kapat",
-  "Refresh metrics":"Ölçümleri yenile","Text":"Metin","Select two records":"İki kayıt seç","Tree":"Ağaç",
+  "Refresh metrics":"Ölçümleri yenile","Text":"Metin","Select two records":"İki kayıt seç",
   "Resend":"Düzenle ve gönder","Topic":"Topic","Configuration":"Yapılandırma","Cancel":"İptal",
   "Create topic":"Topic oluştur","Delete topic":"Topic sil","Add partitions":"Partition sayısını artır",
   "Edit config":"Ayarı değiştir","Produce":"Mesaj gönder","Reset offset":"Offset sıfırla","Delete group":"Grup sil",
@@ -37,13 +37,14 @@ const tr = {
   "Following · next offset":"İzleniyor · sonraki offset","Paused · next offset":"Duraklatıldı · sonraki offset",
   "No partitions available.":"Partition yok.",
   "Different keys":"Anahtarlar farklı","Different headers":"Header'lar farklı","Same value":"Değerler aynı","Same key, value and headers":"Anahtar, değer ve header'lar aynı","Same content, different bytes in the value":"Değerin içeriği aynı, baytları farklı",
-  "A name is written twice in this JSON; the tree would hide one.":"Bu JSON'da bir ad iki kez yazılmış; ağaç birini gizlerdi.",
   "Total lag is not known. Partitions without a usable commit":"Toplam gecikme bilinmiyor. Geçerli commit'i olmayan partition",
   "This topic has new partitions. Refresh the cluster.":"Bu topic'e yeni partition eklenmiş. Listeyi yenileyin.",
   "This broker gives topics no id: a topic deleted and made again with the same name cannot be told apart.":"Bu broker topic'lere kimlik vermiyor: silinip aynı adla yeniden oluşturulan topic ayırt edilemez.",
+  "Depth":"Derinlik","All":"Hepsi","Open {0} deep":"{0} derinliğe kadar aç","Open everything":"Hepsini aç","Copy":"Kopyala","Copy the whole JSON":"JSON'un tamamını kopyala","Copy this value":"Bu değeri kopyala","Expand":"Aç","Collapse":"Kapat","{0} keys":"{0} alan","{0} items":"{0} öğe","… {0} more":"… {0} tane daha","… {0} more characters":"… {0} karakter daha","Not all of it is open: it is too long.":"Hepsi açılmadı: çok uzun.",
   "Topics that could not be checked":"Denetlenemeyen topic","State unknown":"Durum bilinmiyor"
 };
 function T(s) { return turkish && Object.hasOwn(tr,s) ? tr[s] : s; }
+JsonView.settings.t = s => T(s);
 // The theme can change while the page is open: the address then changes after its "#".
 function applyTheme() {
   const now = new URLSearchParams(location.hash.slice(1)), root = document.documentElement;
@@ -148,42 +149,6 @@ function pretty(text) {
   }
   return s;
 }
-// JSON for the tree. A number keeps the digits it was written with, and is no
-// text. Null when a member would be lost: a name written twice in an object.
-class Exact { constructor(source){this.source=source;} }
-function parseExact(text) {
-  let json;
-  try{json=JSON.parse(text,(_,v,ctx)=>typeof v==="number"?new Exact(ctx?.source??String(v)):v);}catch{return null;}
-  if(json===null||typeof json!=="object"||json instanceof Exact)return null;
-  let names=0,quote=false;
-  for(let i=0;i<text.length;i++){
-    if(quote&&text[i]==="\\")i++;
-    else if(text[i]==='"')quote=!quote;
-    else if(!quote&&text[i]===":")names++;
-  }
-  const open=[json];
-  while(open.length){
-    const v=open.pop();
-    if(!Array.isArray(v))names-=Object.keys(v).length;
-    for(const child of Object.values(v))if(child!==null&&typeof child==="object"&&!(child instanceof Exact))open.push(child);
-  }
-  return names===0?json:null;
-}
-function leaf(v){return v instanceof Exact?v.source:JSON.stringify(v);}
-function tree(value,key="root") {
-  if(value===null||typeof value!=="object"||value instanceof Exact) return node("pre",key+": "+leaf(value));
-  const branch=node("details","");branch.className="tree";
-  branch.append(node("summary",key+" ("+Object.keys(value).length+")"));
-  branch.ontoggle=()=>{
-    if(!branch.open||branch.childElementCount>1)return;
-    const keys=Object.keys(value);
-    let i=0;
-    const more=action("Show more",()=>{more.remove();show();});
-    function show(){for(const end=Math.min(i+100,keys.length);i<end;i++)branch.append(tree(value[keys[i]],keys[i]));if(i<keys.length)branch.append(more);}
-    show();
-  };
-  return branch;
-}
 const pad=(n,w=2)=>String(n).padStart(w,"0");
 // Local time: it is read next to other local logs. The tooltip and exports are UTC.
 function localTime(iso) {
@@ -209,35 +174,33 @@ function marked() {
   $("compare").disabled=n!==2;
   $("compare").textContent=n===2?T("Compare selected"):T("Select two records")+" ("+n+"/2)";
 }
-function pair(list,name,value,cls) {
+function pair(list,name,value,cls,asJson) {
   const dt=node("dt",name),dd=node("dd","");
   if(cls)dd.className=cls;
   dd.append(typeof value==="string"?node("pre",value):value);
+  if(asJson)JsonView.upgrade(dd.firstChild);
   list.append(dt,dd);
 }
-// One record, read as JSON, exact text, a tree or its raw bytes.
+// One record, read as JSON (a tree, colored), exact text or its raw bytes.
 function recordDetail(r) {
   const box=node("div",""),bar=node("div",""),modes=node("div",""),list=node("dl","");
   box.className="detail";bar.className="bar";modes.className="seg";
-  const shown=decodedValue(r),json=r.Value===null?null:parseExact(shown);
-  let structured=!!json;
-  if(!json&&r.Value!==null)try{const v=JSON.parse(shown);structured=v!==null&&typeof v==="object";}catch{}
+  const structured=[r.Value===null?"":decodedValue(r),r.KeyDecoded||decode(r.Key),...(r.Headers||[]).map(h=>decode(h.Value))].some(JsonView.is);
   function show(mode) {
     for(const b of modes.children){b.classList.toggle("on",b.mode===mode);b.setAttribute("aria-pressed",String(b.mode===mode));}
     const text=v=>mode==="raw"?(v===null?"∅ null":v===""?'"" (empty)':v):decode(v);
     list.replaceChildren();
-    if(r.KeyDecoded&&mode!=="raw")pair(list,T("Decoded key"),r.KeyDecoded);
+    if(r.KeyDecoded&&mode!=="raw")pair(list,T("Decoded key"),r.KeyDecoded,"",mode==="json");
     if(r.KeyError)pair(list,T("Key schema error"),r.KeyError,"error");
-    pair(list,T("Key"),text(r.Key));
-    for(const h of r.Headers||[])pair(list,h.Key,text(h.Value));
+    pair(list,T("Key"),text(r.Key),"",mode==="json");
+    for(const h of r.Headers||[])pair(list,h.Key,text(h.Value),"",mode==="json");
     if(r.DecodeError)pair(list,T("Schema error"),r.DecodeError,"error");
     if(r.Decoded&&mode==="json")pair(list,"Schema",r.Decoded.split(" · ")[0].replace("schema ","#"));
-    pair(list,T("Value"),mode==="tree"?tree(json,T("Value")):mode==="json"?pretty(decodedValue(r)):text(r.Value));
+    pair(list,T("Value"),mode==="json"&&r.Value!==null?pretty(decodedValue(r)):text(r.Value),"",mode==="json");
   }
-  for(const [mode,label] of [["json","JSON"],["text","Text"],["tree","Tree"],["raw","Base64"]]){
+  for(const [mode,label] of [["json","JSON"],["text","Text"],["raw","Base64"]]){
     const b=action(label,()=>show(mode));b.mode=mode;
-    b.disabled=mode==="json"&&!structured||mode==="tree"&&!json;
-    if(mode==="tree"&&structured&&!json)b.title=T("A name is written twice in this JSON; the tree would hide one.");
+    b.disabled=mode==="json"&&!structured;
     modes.append(b);
   }
   bar.append(modes);

@@ -7,6 +7,7 @@
   --raised: #18212c;
   --border: #222c38;
   --text: #e7edf3;
+  --data: #bdc6d0;
   --muted: #9aa7b7;
   --faint: #8190a5;
   --accent: #a3d65c;
@@ -39,6 +40,7 @@
   --raised: #eaeff4;
   --border: #e0e6ed;
   --text: #121821;
+  --data: #2b313b;
   --muted: #566373;
   --faint: #627083;
   --accent: #1a8a4a;
@@ -272,3 +274,8 @@ body { background: var(--panel); }
   .ns-ops button.ns-guard { margin-top: 0; }
   .ns-ops button.ns-guard::before { display: none; }
 }
+
+/* Values are softer than the names around them: near-white on near-black glares. */
+.ns-raw pre, .ns-body-view > pre, .ns-feedback pre, .ns-peek { color: var(--data); }
+.ns-raw > .jv, .ns-body-view > .jv { max-height: 60vh; margin-top: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
+.ns-body-view > .jv { width: 100%; box-sizing: border-box; margin-top: 0; }

@@ -61,6 +61,7 @@ docker run --rm -p 8080:8080 \
 ```
 
 Switch between **PostgreSQL** and **Redis** at any time from the left vertical rail.
+Inside a program that has a page for each service (Rıhtım), the rail leads to that service's page instead (`#engines=host`, [SPEC.md](SPEC.md) 5.12).
 
 ### 2. PostgreSQL Only
 
@@ -184,6 +185,7 @@ On first load, `datacc` reads `?token=` into **in-memory JS state**, strips it f
 - **Compare:** `Compare With…` on a schema or a table shows the differences in structure or data, across databases of the server, and writes the script that makes one side like the other.
 - **Chart:** Bars, lines or dots from the rows of any result, with sums or averages, a series for each value of a column, and save as SVG.
 - **Data Editor Grid & Value Editor:** Virtualized TanStack Table with resizable, movable and pinnable columns, sorting by several columns (`Alt`+click), sums of the selected cells, quick filter, DataGrip-style selection (row numbers, headers for columns, `Ctrl`/`Shift`+click, drag, `Shift`+arrows, `Ctrl+A`), typing over a cell, filtering by a cell's value, foreign key navigation (`F4`, and the rows that reference a row), `Ctrl+F5` reload, editing cells of `JOIN` results, transposed and single-record views (`Ctrl+Shift+Enter`), server-side pagination (`Prev`/`Next` with `LIMIT`/`OFFSET`), direct in-cell editing (`NULL`/`DEFAULT`/bool chips, top-right amber dirty triangle), right-docked **Value Editor** (`Format JSON`/`Minify`), atomic PK-based transactions (`DELETE` → `UPDATE` → `INSERT`, `409 ROW_CONFLICT` guard, DML preview modal).
+- **JSON everywhere:** Every JSON value (cells, Redis values, HTTP answers, Kafka and NATS messages) is colored, opens and closes by depth, and is copied whole or one part at a time, its numbers as they were written.
 - **SQL Generators & Export:** Right-click menu for all selected rows (copy or export to file as SQL `INSERT` / multi-row `INSERT` / `UPDATE` / `DELETE`, CSV, TSV, JSON, Markdown; `Open in New Console: SQL INSERT`, `Set NULL`, `Duplicate`, `Delete`), plus streaming CSV/JSON exports (up to `100,000` rows) and `SQL Inserts (.sql)` download.
 - **Lossless PostgreSQL Types:** Preserves `NULL` vs `""`, exact `NUMERIC`/`BIGINT` precision, `UUID`, `TIMESTAMPTZ`, `JSON`/`JSONB` (including `'null'::jsonb` vs SQL `NULL`), `ARRAY`, and `BYTEA`.
 

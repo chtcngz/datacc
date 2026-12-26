@@ -582,6 +582,7 @@ Aynı `AUTH_TOKEN` ve subpath kuralları geçerlidir; yalnızca `application/jso
 Dosya kaydetme ve `.creds` listesi dışındaki iletiler 5.9 – 5.11'dedir. Dışarıda yanıt veren yoksa datacc tek başına çalıştığı gibi davranır.
 - **Dosyalar:** Adresin `#` kısmında `save=./<yol>` varsa indirilecek her dosya `POST ./<yol>?name=<ad>` ile (gövde: dosyanın baytları) dıştaki programa verilir, tarayıcı indirmesi yapılmaz: bazı pencereler indirmeyi sessizce yutar. Yalnızca datacc'nin kendi adresinin altındaki bir yol kabul edilir. 2xx dışındaki yanıt "kaydedilmedi" demektir; bir NATS snapshot'ı o durumda alınmış sayılmaz ve stream silinemez.
 - **`.creds` dosyaları:** NATS formu `nats-creds-load` gönderir, yanıtı `nats-creds {files: [{id, name, user, system, expired}]}`'dir. İçerik ancak kullanıcı birini seçince istenir: `nats-creds-read {id}`, yanıtı `nats-creds-text {id, text}`.
+- **Servisler arası geçiş:** Adresin `#` kısmında `engines=host` varsa soldaki şeritten (ve aramadan) başka bir motora geçiş önce dıştaki programa sorulur: `engine-open {engine, host}`. `host`, datacc'nin o motorda bağlı olduğu sunucunun adıdır (portsuz), bağlı değilse `""`. Program o servisi kendi sayfasında açar ve yanıt vermez; açmayacaksa `engine-stay {engine}` der, datacc motoru kendi içinde gösterir. `engines=host` yoksa geçiş hep datacc'nin içindedir.
 
 ## 6. PostgreSQL Tip Dönüşüm Kuralları (Kayıpsız & Bozulmasız)
 
