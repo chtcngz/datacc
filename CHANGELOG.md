@@ -3,6 +3,13 @@
 All notable changes to **datacc** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.0](https://github.com/chtcngz/datacc/compare/v0.17.0...v0.18.0) (2026-12-26)
+
+
+### Features
+
+* datacc as a program of its own, in the browser or its own window ([#59](https://github.com/chtcngz/datacc/issues/59)) ([a494f9c](https://github.com/chtcngz/datacc/commit/a494f9c62f2dc399342c21b27dd1814a3286df66))
+
 ## [0.17.0](https://github.com/chtcngz/datacc/compare/v0.16.0...v0.17.0) (2026-12-26)
 
 
