@@ -446,7 +446,7 @@ export function RedisKeyExplorer({
         <span className="toolbar-sep" />
         <button
           type="button"
-          className="btn btn-icon btn-ghost dg-tb-btn redis-bulk-tb-btn"
+          className="btn btn-icon btn-ghost dg-tb-btn btn-remove"
           onClick={() => onOpenBulkDelete('', pattern && pattern !== '*' ? pattern : '*', false)}
           title="Bulk Delete Keys by Regex (SCAN + UNLINK)"
           aria-label="Bulk Delete by Regex"
@@ -739,7 +739,7 @@ export function RedisKeyExplorer({
           </button>
           <button
             type="button"
-            className="context-menu-item"
+            className="context-menu-item danger"
             onClick={() => {
               onOpenBulkDelete('', '*', false);
               setCtxMenu(null);
@@ -815,7 +815,7 @@ export function RedisKeyExplorer({
           <div className="context-menu-divider" />
           <button
             type="button"
-            className="context-menu-item"
+            className="context-menu-item danger"
             disabled={dataSources.length <= 1}
             onClick={() => {
               onRemoveDataSource(ctxMenu.ds.id);
@@ -868,7 +868,7 @@ export function RedisKeyExplorer({
           <div className="context-menu-divider" />
           <button
             type="button"
-            className="context-menu-item"
+            className="context-menu-item danger"
             onClick={() => {
               onOpenBulkDelete(`^${escapeRegex(ctxMenu.folderPath)}:`, `${ctxMenu.folderPath}:*`, true);
               setCtxMenu(null);
@@ -928,7 +928,7 @@ export function RedisKeyExplorer({
           <div className="context-menu-divider" />
           <button
             type="button"
-            className="context-menu-item"
+            className="context-menu-item danger"
             onClick={() => {
               onDeleteKey(ctxMenu.keyName);
               setCtxMenu(null);

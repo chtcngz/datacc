@@ -87,7 +87,7 @@ export function NatsForm({ value, session, onChange }: NatsFormProps) {
                 </button>
                 <button
                   type="button"
-                  className="btn btn-icon btn-ghost"
+                  className="btn btn-icon btn-ghost btn-remove"
                   title="Forget"
                   aria-label={`Forget ${endpointName(e)}`}
                   onClick={() => forgetEndpoint(e)}

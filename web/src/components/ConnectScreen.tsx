@@ -260,7 +260,7 @@ export function ConnectScreen({
                 </button>
                 <button
                   type="button"
-                  className="btn btn-icon btn-ghost"
+                  className="btn btn-icon btn-ghost btn-remove"
                   title="Forget this connection"
                   aria-label={`Forget ${k.name}`}
                   onClick={() => onForgetKept(k.id)}

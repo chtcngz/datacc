@@ -61,6 +61,7 @@
   --warning: #f5b93d;
   --warning-soft: #f5b93d1c;
   --danger: #ff6b6b;
+  --delete: #e8a0a0;
   --danger-soft: #ff6b6b1c;
 
   --type-num: #2aacb8;
@@ -134,6 +135,7 @@
   --warning: #9a6700;
   --warning-soft: rgba(212, 167, 44, 0.18);
   --danger: #cf222e;
+  --delete: #b5484f;
   --danger-soft: rgba(207, 34, 46, 0.1);
 
   --type-num: #0e7490;
@@ -532,13 +534,13 @@ textarea {
 }
 
 .btn-danger {
-  background: var(--danger-soft);
-  border-color: var(--danger);
-  color: var(--danger);
+  background: color-mix(in srgb, var(--delete) 10%, transparent);
+  border-color: color-mix(in srgb, var(--delete) 40%, transparent);
+  color: var(--delete);
 }
 .btn-danger:hover:not(:disabled) {
-  background: var(--danger);
-  color: var(--text-inverse);
+  background: color-mix(in srgb, var(--delete) 22%, transparent);
+  border-color: color-mix(in srgb, var(--delete) 65%, transparent);
 }
 
 .btn-ghost {
@@ -4187,11 +4189,6 @@ textarea {
    Redis IDE DataGrip 1:1 Overhaul (Islands Dark & Light)
    ===================================================================== */
 
-.redis-bulk-tb-btn:hover {
-  color: var(--danger) !important;
-  background: var(--danger-soft) !important;
-}
-
 .redis-type-chips {
   display: flex;
   flex-wrap: wrap;
@@ -7099,4 +7096,19 @@ body,
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* What deletes has a soft red before the mouse is on it, and is gray while there is nothing to delete.
+   .btn-danger is the button itself in red; .btn-remove is a bare icon, for toolbars and lists. */
+.btn-ghost.btn-remove:not(:disabled),
+.context-menu-item.danger:not(:disabled) {
+  color: var(--delete);
+}
+.dg-tb-btn.btn-danger {
+  background: color-mix(in srgb, var(--delete) 10%, transparent);
+  color: var(--delete);
+}
+:is(.btn-ghost.btn-remove, .dg-tb-btn.btn-danger, .context-menu-item.danger):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--delete) 22%, transparent);
+  color: var(--delete);
 }

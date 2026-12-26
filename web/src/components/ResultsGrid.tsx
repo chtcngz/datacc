@@ -2286,7 +2286,7 @@ export function ResultsGrid({
                 </button>
                 <button
                   type="button"
-                  className="btn btn-icon btn-ghost dg-tb-btn"
+                  className={`btn btn-icon btn-ghost dg-tb-btn${selectedAllDeleted ? '' : ' btn-remove'}`}
                   disabled={applying || !selectedCell}
                   onClick={deleteSelectedRows}
                   title={
@@ -3415,12 +3415,12 @@ export function ResultsGrid({
         const nullCount = nulls.existing.length + nulls.inserts.length;
         const rowsText = nRows > 1 ? `${nRows} Rows` : 'Row';
         const close = () => setGridCtxMenu(null);
-        const item = (label: string, icon: JSX.Element | null, run: () => void, shortcut?: string) => (
+        const item = (label: string, icon: JSX.Element | null, run: () => void, shortcut?: string, danger?: boolean) => (
           <button
             key={label}
             type="button"
             role="menuitem"
-            className="context-menu-item"
+            className={`context-menu-item${danger ? ' danger' : ''}`}
             onClick={() => {
               close();
               run();
@@ -3525,6 +3525,7 @@ export function ResultsGrid({
                   selectedAllDeleted ? <UndoIcon size={12} /> : <TrashIcon size={12} />,
                   deleteSelectedRows,
                   'Delete',
+                  !selectedAllDeleted,
                 )}
               </>
             )}
