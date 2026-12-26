@@ -1,6 +1,6 @@
 # NATS in datacc
 
-How the NATS screen reads and changes a server, and where its limits are. The connection settings are in the [README](../README.md#configuration-environment-variables).
+How the NATS screen reads and changes a server, and where its limits are. The connection settings are in the [configuration page](configuration.md#environment-variables).
 
 ## Connect
 
