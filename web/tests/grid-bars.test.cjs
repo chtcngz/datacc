@@ -1,4 +1,4 @@
-// The pager of the data grid, laid out by a real browser with the real component and stylesheet.
+// The bars around the data grid, laid out by a real browser with the real component and stylesheet.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -23,7 +23,7 @@ function show(count, more) {
   flushSync(() => root.render(<ResultsGrid
     result={result} running={false} queryError={null} mutateError={null} applyNotice={null} exportError={null}
     pendingChanges={{ updates: {}, deletes: {}, inserts: [] }} pageSize={500} page={0} canPaginate
-    onChangePage={nothing} onChangePageSize={nothing} onCountRows={nothing} onRefresh={nothing} />));
+    onChangePage={nothing} onChangePageSize={nothing} onCountRows={nothing} onRefresh={nothing} isTableTab onApplyWhereOrder={nothing} />));
 }
 const frame = () => new Promise((done) => setTimeout(done, 100));
 const box = (q) => { const r = document.querySelector(q).getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
@@ -34,7 +34,8 @@ const box = (q) => { const r = document.querySelector(q).getBoundingClientRect()
     document.querySelector("#pane").style.width = width + "px";
     show(count, more);
     await frame();
-    const at = { pager: box("[aria-label=Pagination]"), grid: box(".grid-container"), pane: box("#pane"), text: document.querySelector("[aria-label=Pagination]").textContent };
+    const at = { pager: box("[aria-label=Pagination]"), grid: box(".grid-container"), pane: box("#pane"), filter: box(".grid-sql-filter-bar"),
+      lowestButton: Math.max(...[...document.querySelectorAll(".dg-grid-toolbar button")].map((b) => b.getBoundingClientRect().bottom)), text: document.querySelector("[aria-label=Pagination]").textContent };
     document.querySelector("[title='Change page size']").click();
     await frame();
     const menu = document.querySelector(".pg-pill-popover").getBoundingClientRect();
@@ -49,7 +50,7 @@ const box = (q) => { const r = document.querySelector(q).getBoundingClientRect()
   .then((x) => fetch("/", { method: "POST", body: JSON.stringify(x) }));
 `;
 
-test("the pager covers no row and stays in one place, with few rows and with many", { skip: !hasBrowser }, async (t) => {
+test("the bars cover neither rows nor fields, and the pager stays in one place", { skip: !hasBrowser }, async (t) => {
   const web = path.join(__dirname, "..");
   const built = await esbuild.build({
     stdin: { contents: entry, resolveDir: web, loader: "tsx" },
@@ -64,9 +65,10 @@ test("the pager covers no row and stays in one place, with few rows and with man
   assert.equal(seen.error, undefined);
 
   for (const name of ["few", "many", "narrow"]) {
-    const { pager, grid, pane, menuSeen } = seen[name];
+    const { pager, grid, pane, menuSeen, filter, lowestButton } = seen[name];
     assert.ok(pager.top >= grid.bottom, `${name}: the pager (${pager.top}) starts below the rows (${grid.bottom})`);
     assert.ok(pager.bottom <= pane.bottom && pager.right <= pane.right, `${name}: the pager is inside the pane`);
+    assert.ok(lowestButton <= filter.top, `${name}: the toolbar's buttons (${lowestButton}) end above WHERE / ORDER BY (${filter.top})`);
     assert.ok(menuSeen, `${name}: the page size menu is seen whole`);
   }
   assert.deepEqual([seen.few.pager.left, seen.few.pager.top], [seen.many.pager.left, seen.many.pager.top]);

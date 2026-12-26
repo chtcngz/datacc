@@ -3172,8 +3172,9 @@ textarea {
 }
 
 /* Data Grid Toolbar, WHERE/ORDER BY Bar & 13px / 26px Sizing (Screenshots 3, 4, 6) */
+/* In a narrow window the buttons take a second line, and the bar grows with them. */
 .dg-grid-toolbar {
-  height: 32px;
+  min-height: 32px;
   padding: 0 8px;
   gap: 4px;
 }
