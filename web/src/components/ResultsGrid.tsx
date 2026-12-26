@@ -105,6 +105,8 @@ import {
   UndoIcon,
 } from './Icons';
 import { LocalFilterPopover, serializeFilterValue } from './LocalFilterPopover';
+import { JsonEditor } from './JsonEditor';
+import { JsonLine, JsonTree, isJsonText } from './JsonView';
 
 interface ResultsGridProps {
   running: boolean;
@@ -293,6 +295,8 @@ function renderColumnTypeIcon(dataType: string, isPK: boolean, isFK: boolean) {
   );
 }
 
+const cellKey = (c: SelectedCellTarget): string => `${c.kind}:${c.kind === 'existing' ? c.rowIndex : c.tempId}:${c.colIndex}`;
+
 function formatCellPlainText(value: unknown): string {
   if (value === null) return 'NULL';
   if (value === undefined) return '';
@@ -342,8 +346,9 @@ function renderCellContent(value: unknown, dataType: string) {
     return <span className="cell-num">{String(value)}</span>;
   }
   if (typeof value === 'object') {
-    return <span className="cell-json">{formatCellPlainText(value)}</span>;
+    return <JsonLine text={formatCellPlainText(value)} max={200} />;
   }
+  if (isJSONDataType(dataType)) return <JsonLine text={String(value)} max={200} />;
   if (isDateTimeType(dataType)) return readableDate(String(value));
   return String(value);
 }
@@ -581,6 +586,8 @@ export function ResultsGrid({
   const [showPageMoreMenu, setShowPageMoreMenu] = useState(false);
   const [showValuePanel, setShowValuePanel] = useState(false);
   const [valueDraft, setValueDraft] = useState('');
+  /** The cell whose JSON is being edited as text; another one is shown as a tree. */
+  const [valueEditing, setValueEditing] = useState<string | null>(null);
   const [valueError, setValueError] = useState<string | null>(null);
   const [showNotices, setShowNotices] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
@@ -1165,6 +1172,19 @@ export function ResultsGrid({
     [selectedCell, getCellMetaAndValue],
   );
 
+  // A json or jsonb cell, or a text that holds JSON.
+  const selectedIsJson = useMemo(
+    () => selectedInfo !== null && (isJSONDataType(selectedInfo.col.dataType) || isJsonText(formatCellPlainText(selectedInfo.value))),
+    [selectedInfo],
+  );
+
+  // Another cell, or another result, is looked at first and not edited at once.
+  const selectedKey = selectedCell && cellKey(selectedCell);
+  useEffect(() => {
+    setValueEditing((key) => (key === selectedKey ? key : null));
+  }, [selectedKey]);
+  useEffect(() => setValueEditing(null), [result]);
+
   // Sync Value Editor draft whenever selected cell or its effective value changes.
   useEffect(() => {
     if (!selectedInfo) {
@@ -1210,6 +1230,7 @@ export function ResultsGrid({
         setEditing(null);
         setSelectedCell(target);
         setShowValuePanel(true);
+        setValueEditing(cellKey(target));
         window.requestAnimationFrame(() => {
           valueTextareaRef.current?.focus();
         });
@@ -1337,6 +1358,7 @@ export function ResultsGrid({
     } else {
       onUpdateInsertCell(selectedCell.tempId, selectedInfo.col.name, validated.value);
     }
+    setValueEditing(null);
   };
 
   const handleValueSpecial = (value: unknown | undefined) => {
@@ -1351,8 +1373,10 @@ export function ResultsGrid({
 
   const handleFormatValueJSON = (pretty: boolean) => {
     try {
-      const parsed = JSON.parse(valueDraft);
-      setValueDraft(pretty ? JSON.stringify(parsed, null, 2) : JSON.stringify(parsed));
+      const parsed: unknown = JSON.parse(valueDraft);
+      // Its values as they were written: JSON.parse rounds large numbers.
+      const formatted = JsonView.pretty(valueDraft) ?? JSON.stringify(parsed);
+      setValueDraft(pretty ? formatted : formatted.replace(/\n */g, ''));
       setValueError(null);
     } catch {
       setValueError('Invalid JSON syntax.');
@@ -2201,6 +2225,9 @@ export function ResultsGrid({
   const selectedCanFormatJSON =
     selectedInfo !== null &&
     (isJSONDataType(selectedInfo.col.dataType) || isArrayDataType(selectedInfo.col.dataType));
+
+  const editsJsonText = selectedKey !== null && valueEditing === selectedKey;
+  const showJsonTree = selectedIsJson && !editsJsonText && isJsonText(valueDraft);
 
   const formatLabel =
     exportFormat === 'csv'
@@ -3246,8 +3273,20 @@ export function ResultsGrid({
                     </span>
                   </div>
 
-                  {selectedCanFormatJSON && selectedInfo.editable && (
+                  {showJsonTree && selectedInfo.editable && (
                     <div className="value-editor-tools">
+                      <button type="button" className="btn" style={{ height: 21, fontSize: 10.5 }} onClick={() => setValueEditing(selectedKey)}>
+                        Edit
+                      </button>
+                    </div>
+                  )}
+                  {(selectedCanFormatJSON || selectedIsJson) && !showJsonTree && selectedInfo.editable && (
+                    <div className="value-editor-tools">
+                      {editsJsonText && isJsonText(valueDraft) && (
+                        <button type="button" className="btn" style={{ height: 21, fontSize: 10.5 }} onClick={() => setValueEditing(null)}>
+                          View
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="btn"
@@ -3267,24 +3306,39 @@ export function ResultsGrid({
                     </div>
                   )}
 
-                  {selectedInfo.editable ? (
+                  {showJsonTree ? (
+                    <JsonTree text={valueDraft} />
+                  ) : selectedInfo.editable ? (
                     <div className="value-editor-body">
-                      <textarea
-                        ref={valueTextareaRef}
-                        className="value-editor-textarea"
-                        value={valueDraft}
-                        placeholder='Empty string "" (use Set NULL for SQL NULL)'
-                        onChange={(e) => {
-                          setValueDraft(e.target.value);
-                          setValueError(null);
-                        }}
-                        onKeyDown={(e) => {
-                          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                            e.preventDefault();
-                            handleApplyValueEditor();
-                          }
-                        }}
-                      />
+                      {selectedIsJson ? (
+                        <JsonEditor
+                          label="Value"
+                          value={valueDraft}
+                          autoFocus={editsJsonText}
+                          onChange={(text) => {
+                            setValueDraft(text);
+                            setValueError(null);
+                          }}
+                          onSubmit={handleApplyValueEditor}
+                        />
+                      ) : (
+                        <textarea
+                          ref={valueTextareaRef}
+                          className="value-editor-textarea"
+                          value={valueDraft}
+                          placeholder='Empty string "" (use Set NULL for SQL NULL)'
+                          onChange={(e) => {
+                            setValueDraft(e.target.value);
+                            setValueError(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                              e.preventDefault();
+                              handleApplyValueEditor();
+                            }
+                          }}
+                        />
+                      )}
                       {valueError && <div className="value-editor-error">{valueError}</div>}
                       <div className="value-editor-actions">
                         <div style={{ display: 'flex', gap: 5 }}>

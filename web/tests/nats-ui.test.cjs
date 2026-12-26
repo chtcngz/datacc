@@ -9,6 +9,7 @@ test("the NATS screen in a browser: navigation, permissions and exact preview", 
   const page = `<!DOCTYPE html><meta charset="utf-8"><style>${load("nats.css")}</style>
     <main id="main"><div class="scroll"><div class="nats-panel"><section class="ns-workbench"></section></div></div></main><script>
     const $ = q=>document.querySelector(q), __ = (x,...a)=>x.replace(/\\{(\\d)\\}/g,(m,i)=>a[i]), esc = x=>String(x).replaceAll("<","&lt;"), loadingNote=()=>"Loading", told=[], tellPage=t=>told.push(t);
+    ${load("../json-view.js")}
     const calls=[];
     let closed=false;
     const bridge={
@@ -24,7 +25,7 @@ test("the NATS screen in a browser: navigation, permissions and exact preview", 
         if(c.op==="identity")return {text:'{"data":"'+"x".repeat(65527),total:200014,ref:"r1",save:true};
         if(c.op==="message")throw Error("missing");
         if(["deleteStream","purgeKey"].includes(c.op))throw Error("backup-required");
-        if(c.op==="browse")return {text:"{}",rows:[{seq:"9007199254740993",subject:"<i>a</i>",time:"2026-12-22T16:02:11.4Z",body:"<b>x</b>",size:"8"},{seq:"5",subject:"b",time:"",body:"",size:"2",binary:true}]};
+        if(c.op==="browse")return {text:"{}",rows:[{seq:"9007199254740993",subject:"<i>a</i>",time:"2026-12-22T16:02:11.4Z",body:"<b>x</b>",size:"8"},{seq:"5",subject:"b",time:"",body:"",size:"2",binary:true},{seq:"6",subject:"c",time:"",body:'{"id":1}',size:"8"}]};
         if(c.op==="publish")return {text:"<b>preview</b>",challenge:"confirm"};
         return {text:'{"done":true}'};
       }
@@ -82,6 +83,10 @@ test("the NATS screen in a browser: navigation, permissions and exact preview", 
       await go(0,"browse",{});
       expect(calls.at(-1).stream==="orders","stream carried over");
       expect($(".ns-seq").textContent==="9007199254740993"&&!$(".ns-feedback i,.ns-feedback b")&&$(".ns-feedback").textContent.includes("Binary"),"rows");
+      const json=$(".ns-msgs .ns-msg:last-child");
+      expect(json.querySelector(".ns-peek .jv-key").textContent==='"id"'&&!json.querySelector(".jv-row"),"JSON on its line is colored, and no tree before it opens");
+      json.open=true;await wait();
+      expect(json.querySelectorAll(".ns-body-view .jv-row").length===3&&!json.querySelector(".ns-body-view > pre"),"JSON opens as a tree");
       $(".ns-op form").elements.sequence.value="7";$(".ns-op form").oninput();
       expect($(".ns-feedback").classList.contains("ns-stale"),"older answer looks current");
       $("[data-ns-message]").click();await wait();
@@ -163,7 +168,9 @@ test("the NATS screen in a browser: navigation, permissions and exact preview", 
       $("[data-ns-save-body]").click();await wait();
       expect(calls.at(-1).op==="save"&&calls.at(-1).ref==="r1","save by reference");
       $(".ns-cut button").click();await wait();
-      expect($(".ns-raw pre").textContent.endsWith('END"}')&&!$(".ns-cut"),"show all");
+      expect($(".ns-raw .jv .jv-more")&&!$(".ns-cut"),"show all, as a tree");
+      $(".ns-raw .jv .jv-more").click();
+      expect($(".ns-raw .jv-str").textContent.endsWith('END"'),"the whole of a long value");
       document.querySelectorAll("[data-ns-tab]")[2].click();
       $('[data-ns-op="publish"]').click();
       const op=$(".ns-op form");

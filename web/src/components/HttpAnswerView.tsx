@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { jsonParts, prettyJson, sizeText, type HttpAnswer } from '../httpRequest';
 import { triggerBlobDownload } from '../sqlPreview';
 import { HttpIcon } from './Icons';
+import { JsonTree, isJsonText } from './JsonView';
 
 /** How much is shown before it is asked for: a page with megabytes of text is slow. */
 const SHOWN = 200_000;
@@ -30,6 +31,7 @@ export function HttpAnswerView({ outcome, sending }: { outcome?: HttpOutcome; se
   const [copied, setCopied] = useState(false);
   const answer = outcome?.answer;
   const pretty = useMemo(() => (answer && !answer.data ? prettyJson(answer.text) : null), [answer]);
+  const tree = useMemo(() => (answer && !answer.data && isJsonText(answer.text) ? answer.text : null), [answer]);
   const text = (raw ? null : pretty) ?? answer?.text ?? '';
   const shown = whole === answer ? text : text.slice(0, SHOWN);
   const colored = useMemo(() => (pretty !== null && !raw && shown.length <= SHOWN ? jsonParts(shown) : null), [pretty, raw, shown]);
@@ -108,7 +110,7 @@ export function HttpAnswerView({ outcome, sending }: { outcome?: HttpOutcome; se
             {raw ? 'Formatted' : 'As received'}
           </button>
         )}
-        {!answer.data && (
+        {!answer.data && (view === 'headers' || tree === null || raw) && (
           <button
             type="button"
             className="btn"
@@ -150,6 +152,8 @@ export function HttpAnswerView({ outcome, sending }: { outcome?: HttpOutcome; se
         )
       ) : answer.size === 0 ? (
         <div className="http-empty">The answer has no body.</div>
+      ) : tree !== null && !raw ? (
+        <JsonTree className="http-json" text={tree} />
       ) : (
         <>
           <pre className="http-body" tabIndex={0}>

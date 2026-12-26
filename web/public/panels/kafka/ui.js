@@ -42,7 +42,11 @@ function showRecord(r) {
   cell("when", time).title = r.Time;
   cell(r.KeyError ? "bad" : r.Key === null ? "none" : "k", r.Key === null ? "∅ null" : short(r.KeyDecoded || decode(r.Key), 80));
   if (r.DecodeError) cell("bad", T("Schema error") + " · " + r.DecodeError);
-  else cell(r.Value === null ? "none" : "v", r.Value === null ? "∅ null" : short(r.Decoded || decode(r.Value), 400).replace(/\s+/g, " "));
+  else {
+    const value = r.Value === null ? "" : r.Decoded || decode(r.Value), line = short(value, 400).replace(/\s+/g, " ");
+    const el = cell(r.Value === null ? "none" : "v", r.Value === null ? "∅ null" : line);
+    if (JsonView.looksLike(value)) el.replaceChildren(JsonView.inline(line, line.length));
+  }
   row.append(line);
   row.matchesText = needle => [r.Offset, r.Time, time, decode(r.Key), decode(r.Value), r.Decoded, r.KeyDecoded,
     ...(r.Headers || []).flatMap(h => [h.Key, decode(h.Value)])].join("\n").toLowerCase().includes(needle);

@@ -42,6 +42,8 @@
   --indent-guide: rgba(255, 255, 255, 0.08);
 
   --text-primary: #e7edf3;
+  /* Values in tables and long texts: softer than the text around them, near-white on near-black glares. */
+  --text-data: #bdc6d0;
   --text-secondary: #9aa7b7;
   --text-muted: #7a899d;
   --text-inverse: #11200a;
@@ -114,6 +116,7 @@
   --indent-guide: rgba(31, 35, 40, 0.1);
 
   --text-primary: #121821;
+  --text-data: #2b313b;
   --text-secondary: #5b6878;
   --text-muted: #76808a;
   --text-inverse: #ffffff;
@@ -1544,9 +1547,6 @@ textarea {
 .cell-num {
   color: var(--syntax-number);
 }
-.cell-json {
-  color: var(--syntax-string);
-}
 
 /* Direct in-cell editing & floating pills */
 .in-cell-input {
@@ -1756,7 +1756,7 @@ textarea {
   background: var(--bg-input);
   border: 1px solid var(--border);
   border-radius: 5px;
-  color: var(--text-primary);
+  color: var(--text-data);
   font-family: var(--font-mono);
   font-size: 11.5px;
   line-height: 1.45;
@@ -1794,7 +1794,7 @@ textarea {
   line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-word;
-  color: var(--text-primary);
+  color: var(--text-data);
 }
 
 /* Notices panel */
@@ -2569,7 +2569,7 @@ textarea {
   border-left: 2px solid var(--border);
   white-space: pre-wrap;
   word-break: break-word;
-  color: var(--text-secondary);
+  color: var(--text-data);
   font-family: var(--font-mono);
   font-size: 11.5px;
 }
@@ -4503,7 +4503,6 @@ textarea {
 }
 /* Values are plain text; only NULL and DEFAULT are dimmed. */
 .grid-td .cell-num,
-.grid-td .cell-json,
 .grid-td .cell-bool-wrap {
   color: inherit;
 }
@@ -5873,22 +5872,23 @@ button.col-sort-icon:hover {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   background: var(--bg-editor);
+  color: var(--text-data);
   font: 12px/1.55 var(--font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   outline: none;
 }
 .j-key {
-  color: var(--syntax-func);
+  color: var(--jv-key);
 }
 .j-string {
-  color: var(--syntax-string);
+  color: var(--jv-str);
 }
 .j-number {
-  color: var(--syntax-number);
+  color: var(--jv-num);
 }
 .j-word {
-  color: var(--syntax-keyword);
+  color: var(--jv-word);
 }
 .http-headers {
   margin: 0;
@@ -6867,4 +6867,100 @@ body,
   box-sizing: border-box;
   height: 26px;
   line-height: 25px;
+}
+
+/* Values, softer than the names and buttons around them. */
+.grid-table tbody .grid-td,
+.redis-kv-table td,
+.redis-cli-output,
+.redis-pubsub-text,
+.input.http-text,
+.http-headers dd,
+.compare-table td {
+  color: var(--text-data);
+}
+.grid-table tbody .grid-td-rownum:not(.active-row) {
+  color: var(--text-muted);
+}
+
+/* JSON (public/panels/json-view.css has the colors and the tree). */
+.json-tree {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  color: var(--text-data);
+}
+.json-tree > .jv {
+  flex: 1;
+}
+.http-json {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-editor);
+}
+.json-editor {
+  flex: 1;
+  min-height: 60px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-input);
+}
+.json-editor:focus-within {
+  border-color: var(--border-focus);
+}
+.json-value {
+  display: inline-block;
+  position: relative;
+  max-width: 100%;
+  padding-left: 18px;
+}
+.json-value:has(> .json-tree) {
+  display: block;
+}
+.json-value > .json-tree {
+  max-height: 46vh;
+  margin: 2px 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-editor);
+  line-height: 1.5;
+}
+.json-value-toggle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 16px;
+  height: 25px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.json-value-toggle::before {
+  content: '';
+  position: absolute;
+  top: 9px;
+  left: 4px;
+  width: 5px;
+  height: 5px;
+  border: solid var(--text-muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+.json-value-toggle[aria-expanded='true']::before {
+  transform: rotate(45deg);
+}
+.json-value-toggle:hover::before {
+  border-color: var(--accent);
+}
+.redis-cli-output .json-value-toggle {
+  height: 1.4em;
+}
+.redis-cli-output .json-value-toggle::before {
+  top: 5px;
 }

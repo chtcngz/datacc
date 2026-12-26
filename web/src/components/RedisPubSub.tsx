@@ -3,6 +3,7 @@ import { ApiError, fetchRedisChannels, publishRedisMessage, subscribeRedis } fro
 import { addBatch, EMPTY_LOG, filterMessages, MAX_SHOWN, parseChannels, type ShownMessage } from '../pubSub';
 import type { RedisChannelsResponse } from '../types';
 import { PlayIcon, TrashIcon } from './Icons';
+import { JsonValue } from './JsonView';
 
 interface RedisPubSubProps {
   /** What to show at the start of the header. */
@@ -195,7 +196,7 @@ const MessageRow = memo(function MessageRow({ m }: { m: ShownMessage }) {
       <span className="redis-pubsub-channel" title={m.pattern && `Matches ${m.pattern}`}>{m.channel}</span>
       <span className="redis-pubsub-text">
         {m.binary && <span className="truncated-badge">hex</span>}
-        {m.message}
+        <JsonValue text={m.message} />
         {m.truncated && <span className="truncated-badge">first 16 KB of {(m.size / 1024).toFixed(0)} KB</span>}
       </span>
     </div>

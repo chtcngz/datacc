@@ -13,6 +13,8 @@ import {
   SearchIcon,
   TrashIcon,
 } from './Icons';
+import { JsonEditor } from './JsonEditor';
+import { JsonTree, JsonValue, isJsonText } from './JsonView';
 
 interface RedisKeyViewerProps {
   detail: RedisKeyDetail | null;
@@ -39,17 +41,6 @@ const TTL_PRESETS: Array<{ label: string; ttl: number }> = [
   { label: '7d', ttl: 604800 },
   { label: 'Persist', ttl: -1 },
 ];
-
-function tryDetectJSON(text: string): boolean {
-  const t = text.trim();
-  if (!t || (t[0] !== '{' && t[0] !== '[')) return false;
-  try {
-    JSON.parse(t);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 function byteLengthUTF8(text: string): number {
   try {
@@ -131,7 +122,7 @@ export function RedisKeyViewer({
   }, [detail?.key, detail?.stringValue, detail?.ttl]);
 
   useEffect(() => {
-    setStrViewMode(detail?.isBinary ? 'hex' : 'raw');
+    setStrViewMode(detail?.isBinary ? 'hex' : isJsonText(detail?.stringValue ?? '') ? 'pretty' : 'raw');
     setRenaming(false);
     setRenameDraft(detail?.key ?? '');
     setCollFilter('');
@@ -156,18 +147,11 @@ export function RedisKeyViewer({
   }, [showTTLPopover]);
 
   const isJSON = useMemo(
-    () => Boolean(detail?.type === 'string' && !detail.isBinary && tryDetectJSON(strDraft)),
+    () => Boolean(detail?.type === 'string' && !detail.isBinary && isJsonText(strDraft)),
     [detail?.type, detail?.isBinary, strDraft],
   );
 
-  const prettyJSONText = useMemo(() => {
-    if (!isJSON) return '';
-    try {
-      return JSON.stringify(JSON.parse(strDraft), null, 2);
-    } catch {
-      return strDraft;
-    }
-  }, [isJSON, strDraft]);
+  const storedJSON = useMemo(() => isJsonText(draft.base), [draft.base]);
 
   if (loading && !detail) {
     return (
@@ -551,12 +535,8 @@ export function RedisKeyViewer({
                       className="btn"
                       style={{ height: 24, fontSize: 11.5 }}
                       onClick={() => {
-                        try {
-                          setStrDraft(JSON.stringify(JSON.parse(strDraft), null, 2));
-                          setStrViewMode('raw');
-                        } catch {
-                          // ignore
-                        }
+                        setStrDraft(JsonView.pretty(strDraft) ?? strDraft);
+                        setStrViewMode('raw');
                       }}
                     >
                       Format
@@ -578,8 +558,11 @@ export function RedisKeyViewer({
             </div>
             {strViewMode === 'hex' ? (
               <pre className="value-editor-readonly">{toHexDump(strDraft)}</pre>
-            ) : strViewMode === 'pretty' ? (
-              <pre className="value-editor-readonly">{prettyJSONText}</pre>
+            ) : strViewMode === 'pretty' && isJSON ? (
+              <JsonTree text={strDraft} />
+            ) : storedJSON ? (
+              // By what is stored: while it is typed, the text is no valid JSON half of the time.
+              <JsonEditor label="Value" value={strDraft} onChange={setStrDraft} onSubmit={handleSaveString} readOnly={readOnlyValue} />
             ) : (
               <textarea
                 className="value-editor-textarea"
@@ -637,7 +620,7 @@ export function RedisKeyViewer({
                         {editHashField === entry.field ? (
                           <input className="input" style={{ height: 22, fontSize: 12.5 }} value={editHashValue} onChange={(e) => setEditHashValue(e.target.value)} autoFocus />
                         ) : (
-                          entry.value
+                          <JsonValue text={entry.value} />
                         )}
                       </td>
                       <td>
@@ -712,7 +695,7 @@ export function RedisKeyViewer({
                         {editListIdx === entry.index ? (
                           <input className="input" style={{ height: 22, fontSize: 12.5 }} value={editListValue} onChange={(e) => setEditListValue(e.target.value)} autoFocus />
                         ) : (
-                          entry.value
+                          <JsonValue text={entry.value} />
                         )}
                       </td>
                       <td>
@@ -762,7 +745,7 @@ export function RedisKeyViewer({
                   {filteredSet.map((member, idx) => (
                     <tr key={member}>
                       <td className="dg-rn">{idx + 1}</td>
-                      <td className="status-mono">{member}</td>
+                      <td className="status-mono"><JsonValue text={member} /></td>
                       <td>
                         <button type="button" className="btn btn-icon btn-danger" style={{ width: 20, height: 20 }} onClick={() => void change({ op: 'srem', value: member })} title="Remove member"><TrashIcon size={10} /></button>
                       </td>
@@ -809,7 +792,7 @@ export function RedisKeyViewer({
                     <tr key={entry.member}>
                       <td className="dg-rn">{idx + 1}</td>
                       <td className="status-mono" style={{ color: 'var(--syntax-number)' }}>{entry.score}</td>
-                      <td className="status-mono">{entry.member}</td>
+                      <td className="status-mono"><JsonValue text={entry.member} /></td>
                       <td>
                         <button type="button" className="btn btn-icon btn-danger" style={{ width: 20, height: 20 }} onClick={() => void change({ op: 'zrem', value: entry.member }, { value: entry.score })} title="Remove member"><TrashIcon size={10} /></button>
                       </td>
@@ -856,7 +839,7 @@ export function RedisKeyViewer({
                     <tr key={entry.id}>
                       <td className="dg-rn">{idx + 1}</td>
                       <td className="status-mono" style={{ color: 'var(--syntax-type)' }}>{entry.id}</td>
-                      <td className="status-mono" style={{ color: 'var(--syntax-string)' }}>{JSON.stringify(entry.fields)}</td>
+                      <td className="status-mono"><JsonValue text={JSON.stringify(entry.fields)} /></td>
                       <td>
                         <button type="button" className="btn btn-icon btn-danger" style={{ width: 20, height: 20 }} title="Delete stream entry (XDEL)" onClick={() => void change({ op: 'xdel', field: entry.id })}><TrashIcon size={10} /></button>
                       </td>
