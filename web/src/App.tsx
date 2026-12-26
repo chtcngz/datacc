@@ -59,6 +59,7 @@ import { SchemaExplorer } from './components/SchemaExplorer';
 import { SearchEverywhere, type SearchItem } from './components/SearchEverywhere';
 import { addEndpoint } from './natsEndpoints';
 import { HttpWorkspace } from './components/HttpWorkspace';
+import { askHost, onStay, serverName } from './engineHost';
 import { ENGINE_LABEL, ENGINES } from './engines';
 import { truncatedExportNotice } from './exportOutcome';
 import { queuePositionOf } from './queueStatus';
@@ -2056,13 +2057,7 @@ export default function App() {
           `Switch to ${ENGINE_LABEL[eng]}`,
           readyRef.current[eng] ? ' · connected' : ' · connect',
           <EngineIcon engine={eng} size={13} />,
-          () => {
-            if (!readyRef.current[eng]) setConnectEngine(eng);
-            else {
-              setActiveEngine(eng);
-              if (eng === 'postgres' && !schema) void loadSchema(includeSystem);
-            }
-          },
+          () => goToEngine(eng),
         ),
       ),
       ...(session?.httpClient
@@ -2111,6 +2106,31 @@ export default function App() {
     kafka: Boolean(kafkaSession?.connected),
     nats: Boolean(natsSession?.connected),
   };
+
+  /** Shows an engine here: its screen, or its connection form. */
+  const showEngine = (engine: EngineMode) => {
+    if (!readyRef.current[engine]) {
+      setConnectEngine(engine);
+      return;
+    }
+    setActiveEngine(engine);
+    if (engine === 'postgres' && !schema) void loadSchema(includeSystem);
+  };
+  /** Goes to an engine: where the program around datacc has a page for that service, there. */
+  const goToEngine = (engine: EngineMode) => {
+    const servers: Record<EngineMode, string | undefined> = {
+      postgres: session?.host,
+      redis: redisSession?.host,
+      kafka: kafkaSession?.brokers,
+      nats: natsSession?.host,
+    };
+    const server = readyRef.current[engine] ? serverName(servers[engine]) : '';
+    if (engine !== activeEngine && askHost(engine, server)) return;
+    showEngine(engine);
+  };
+  const showEngineRef = useRef(showEngine);
+  showEngineRef.current = showEngine;
+  useEffect(() => onStay((engine) => showEngineRef.current(engine)), []);
 
   useEffect(() => {
     if (stage !== 'ide') return;
@@ -2407,14 +2427,7 @@ export default function App() {
               key={engine}
               type="button"
               className={`rail-btn${activeEngine === engine ? ' active' : ''}`}
-              onClick={() => {
-                if (!ready[engine]) {
-                  setConnectEngine(engine);
-                  return;
-                }
-                setActiveEngine(engine);
-                if (engine === 'postgres' && !schema) void loadSchema(includeSystem);
-              }}
+              onClick={() => goToEngine(engine)}
               title={ready[engine] ? ENGINE_LABEL[engine] : `Connect ${ENGINE_LABEL[engine]}`}
               aria-label={`Switch to ${ENGINE_LABEL[engine]}`}
               aria-pressed={activeEngine === engine}

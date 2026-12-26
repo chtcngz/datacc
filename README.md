@@ -61,6 +61,7 @@ docker run --rm -p 8080:8080 \
 ```
 
 Switch between **PostgreSQL** and **Redis** at any time from the left vertical rail.
+Inside a program that has a page for each service (Rıhtım), the rail leads to that service's page instead (`#engines=host`, [SPEC.md](SPEC.md) 5.12).
 
 ### 2. PostgreSQL Only
 
