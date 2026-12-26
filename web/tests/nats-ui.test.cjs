@@ -49,8 +49,12 @@ test("the NATS screen in a browser: navigation, permissions and exact preview", 
       $("[data-ns-again]").click();await wait();
       expect(calls.at(-2).op==="open"&&calls.at(-2).write===false,"connected again with changes");
       expect($(".ns-bar .pill").textContent==="Read only","mode");
+      // The label alone tells the mode: the tabs look the same and stay where they are.
+      const tabsLook=()=>{const tabs=$(".ns-tabs"),{borderBottom,boxShadow}=getComputedStyle(tabs);return [borderBottom,boxShadow,tabs.offsetHeight].join(" | ");};
+      const readOnlyTabs=tabsLook();
       $("[data-ns-write]").click();await wait();
       expect(calls.at(-2).write===true&&!$("[data-ns-write]")&&$(".ns-bar .pill").textContent==="Changes allowed","allow changes");
+      expect(tabsLook()===readOnlyTabs,"tabs change with the mode: "+readOnlyTabs+" -> "+tabsLook());
       expect($(".ns-feedback").innerText.includes("9007199254740993"),"precision");
       $("[data-ns-stream]").click();await wait();
       expect(calls.at(-1).stream==="orders","stream");

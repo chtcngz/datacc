@@ -138,7 +138,6 @@ textarea { border-radius: 11px; }
 .ns-workbench { min-width: 0; max-width: 1400px; }
 /* Which server, and whether it can be changed, stays in sight while scrolling. */
 .ns-top { position: sticky; top: -18px; z-index: 3; margin: -18px 0 16px; padding-top: 18px; background: var(--bg); }
-.nats-panel .ns-top.ns-armed .ns-tabs { border-bottom: 2px solid var(--amber); }
 .ns-bar { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; user-select: text; }
 .ns-bar > * { min-width: 0; overflow-wrap: anywhere; }
 .nats-panel .ns-about dl { position: absolute; top: calc(100% + 6px); left: 0; z-index: 4; box-sizing: border-box; max-width: 100%; padding: 14px 16px; border: 1px solid var(--border-hi); border-radius: var(--radius); background: var(--raised); box-shadow: 0 8px 24px rgba(0, 0, 0, .3); }
@@ -225,7 +224,6 @@ textarea { border-radius: 11px; }
 /* DataGrip Quiet Minimalism — flat 2px-underlined tabs, calm matte sidebar */
 .ns-top { position: sticky; top: -18px; z-index: 3; margin: -18px 0 18px; padding: 14px 0 0; background: var(--panel); border-bottom: 1px solid var(--border); }
 .nats-panel .ns-top.ns-armed .ns-bar .pill { border: 1px solid rgba(245, 185, 61, .45); font-weight: 600; }
-.nats-panel .ns-top.ns-armed .ns-tabs { border-bottom: 2px solid var(--amber); box-shadow: none; border-radius: 0; border-top: 0; border-left: 0; border-right: 0; }
 .nats-panel .ns-tabs { padding: 0; margin: 10px 0 0; max-width: 100%; border: 0; border-radius: 0; background: transparent; gap: 2px; }
 .nats-panel .tab { height: 34px; padding: 0 12px; border: 0; border-radius: 0; background: transparent; color: var(--muted); font-weight: 500; }
 .nats-panel .tab:hover { background: color-mix(in srgb, var(--text) 4%, transparent); color: var(--text); }
