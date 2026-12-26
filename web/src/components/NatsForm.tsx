@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { askFoundCreds, readCreds, useFoundCreds } from '../natsCreds';
 import { forgetEndpoint, useEndpoints } from '../natsEndpoints';
+import { useKept } from '../kept';
 import { changeNats, EMPTY_NATS, endpointName, natsKept } from '../natsForm';
 import { fieldsFromFile } from '../redisTls';
 import type { NatsFields, NatsSession } from '../types';
@@ -17,6 +18,7 @@ interface NatsFormProps {
 /** How to connect to a NATS. The login and the certificates stay in the server's memory. */
 export function NatsForm({ value, session, onChange }: NatsFormProps) {
   const endpoints = useEndpoints();
+  const saved = useKept();
   const found = useFoundCreds();
   useEffect(() => {
     if (value.login === 'creds') askFoundCreds();
@@ -69,7 +71,7 @@ export function NatsForm({ value, session, onChange }: NatsFormProps) {
 
   return (
     <>
-      {endpoints.length > 0 && (
+      {endpoints.length > 0 && !saved.on && (
         <div className="form-field">
           <label>Connected to before</label>
           <div className="endpoint-list">

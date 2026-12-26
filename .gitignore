@@ -14,3 +14,6 @@ datacc.exe
 .env
 .env.*
 !.env.example
+
+# Built by scripts/build-apps.sh
+*.syso

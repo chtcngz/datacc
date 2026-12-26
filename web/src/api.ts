@@ -1,5 +1,7 @@
 import type { HttpAnswer, HttpPayload } from './httpRequest';
 import { cutExportMessage } from './exportOutcome.ts';
+import type { KeepRequest, KeptConnection } from './keptSources';
+import { keptSecretsOf } from './keptSources.ts';
 import type { SavedWorkspace } from './savedWorkspace';
 import type {
   ConsoleRef,
@@ -148,6 +150,36 @@ export function testConnection(payload: ConnectPayload): Promise<TestConnectionR
     method: 'POST',
     body: JSON.stringify(payload),
   });
+}
+
+/** The connections kept on this computer, without their secrets. */
+export function fetchKept(): Promise<{ connections: KeptConnection[]; problem?: string }> {
+  return apiFetch('./api/keep');
+}
+
+export function putKept(id: string, request: KeepRequest): Promise<KeptConnection> {
+  return apiFetch<KeptConnection>(`./api/keep/connections/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(request) });
+}
+
+export async function deleteKept(id: string): Promise<void> {
+  await sendOnly(`./api/keep/connections/${encodeURIComponent(id)}`, 'DELETE');
+}
+
+export async function putTheme(theme: string): Promise<void> {
+  await sendOnly('./api/keep/theme', 'PUT', { theme });
+}
+
+/** Ends datacc. */
+export async function quitDatacc(): Promise<void> {
+  await sendOnly('./api/app/quit', 'POST', {});
+}
+
+/** For answers without a body. */
+async function sendOnly(path: string, method: string, body?: unknown): Promise<void> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (inMemoryAuthToken) headers['X-Auth-Token'] = inMemoryAuthToken;
+  const resp = await fetch(path, { method, headers, credentials: 'omit', ...(body ? { body: JSON.stringify(body) } : {}) });
+  if (!resp.ok) throw await parseErrorResponse(resp);
 }
 
 export function fetchKafkaSession(): Promise<KafkaSession> {
@@ -436,8 +468,8 @@ export function deleteRedisKeysByRegex(
   });
 }
 
-/** The connect request of a data source. */
-export function redisConnectPayload(ds: RedisDataSourceConfig): RedisConnectPayload {
+/** The connect request of a data source. kept: with the secrets that are kept for it. */
+export function redisConnectPayload(ds: RedisDataSourceConfig, kept = false): RedisConnectPayload {
   return {
     host: ds.host,
     port: Number(ds.port) || 6379,
@@ -447,6 +479,7 @@ export function redisConnectPayload(ds: RedisDataSourceConfig): RedisConnectPayl
     db: Number(ds.db) || 0,
     tls: Boolean(ds.tls),
     ...(ds.tls ? redisTlsOf(ds) : {}),
+    ...(kept && !ds.transient ? keptSecretsOf(ds) : {}),
   };
 }
 

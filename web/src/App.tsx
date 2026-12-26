@@ -26,6 +26,9 @@ import {
   putWorkspace,
   quoteIdent,
   setAuthToken,
+  putTheme,
+  quitDatacc,
+  redisConnectPayload,
 } from './api';
 import { ConsolePane } from './components/ConsolePane';
 import { ConnectScreen } from './components/ConnectScreen';
@@ -45,8 +48,7 @@ import {
   SunIcon,
   TableIcon,
   TypeTextIcon,
-  ViewIcon,
-} from './components/Icons';
+  ViewIcon, PowerIcon } from './components/Icons';
 import { CompareDialog, type CompareSide } from './components/CompareDialog';
 import { DiagramView, type DiagramTarget } from './components/DiagramView';
 import { ImportDialog, type ImportTarget } from './components/ImportDialog';
@@ -58,6 +60,9 @@ import { RedisWorkspace } from './components/RedisWorkspace';
 import { SchemaExplorer } from './components/SchemaExplorer';
 import { SearchEverywhere, type SearchItem } from './components/SearchEverywhere';
 import { addEndpoint } from './natsEndpoints';
+import { forgetKept, forgetMissing, keepConnected, keptNow, loadKept, touchKept, useKept, useKeepSources } from './kept';
+import { keptPayload, lastUsedFirst, pgConnectPayload, pgSource, redisSource, sourceOfSession, type KeptConnection } from './keptSources';
+import { inOwnWindow, onWindowClosing, tellTheme } from './ownWindow';
 import { HttpWorkspace } from './components/HttpWorkspace';
 import { askHost, onStay, serverName } from './engineHost';
 import { ENGINE_LABEL, ENGINES } from './engines';
@@ -112,7 +117,7 @@ import type {
   ThemeMode,
 } from './types';
 
-type AppStage = 'loading' | 'auth' | 'connect' | 'ide';
+type AppStage = 'loading' | 'auth' | 'connect' | 'ide' | 'ended';
 
 interface BootstrapParams {
   urlTheme: ThemeMode | null;
@@ -283,6 +288,8 @@ export default function App() {
   }>({ open: false, initialSelectedId: null });
   const dataSourcesRef = useRef(dataSources);
   dataSourcesRef.current = dataSources;
+  useKeepSources('postgres', dataSources);
+  const kept = useKept();
 
   const [tabs, setTabs] = useState<ConsoleTab[]>(() => [createTab('console_1', '', '', null, 'console')]);
   const [activeTabId, setActiveTabId] = useState<string>(() => tabs[0].id);
@@ -325,6 +332,7 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
+    tellTheme(theme);
   }, [theme]);
 
   useEffect(() => {
@@ -416,7 +424,12 @@ export default function App() {
 
   const seedInitialDataSource = useCallback((sess: SessionResponse) => {
     setDataSources((prev) => {
-      if (prev.length > 0) return prev;
+      const known = sourceOfSession(prev, sess);
+      if (known) {
+        setActiveDataSourceId(known.id);
+        return prev.map((d) => (d.id === known.id ? { ...d, serverVersion: sess.serverVersion, limits: sess.limits } : d));
+      }
+      if (prev.length > 0 && !keptNow().on) return prev;
       const id = generateQueryId();
       const entry: DataSourceConfig = {
         id,
@@ -433,14 +446,19 @@ export default function App() {
         serverVersion: sess.serverVersion,
         limits: sess.limits,
         isAuto: sess.autoConnected,
+        ...(keptNow().on ? { transient: true } : {}),
       };
       setActiveDataSourceId(id);
-      return [entry];
+      return [...prev, entry];
     });
   }, []);
 
   const enterSessions = useCallback(
     async (pgSess: SessionResponse | null, rSess: RedisSessionResponse | null, kSess: KafkaSession | null, nSess: NatsSession | null) => {
+      if (pgSess?.keeps) {
+        await loadKept().catch(() => {});
+        setDataSources((prev) => (prev.length ? prev : keptNow().list.filter((k) => k.engine === 'postgres').map(pgSource)));
+      }
       if (pgSess) {
         setSession(pgSess);
         applyDefaultTheme(pgSess.defaultTheme);
@@ -576,7 +594,50 @@ export default function App() {
     }
   };
 
-  const handleConnect = async (payload: ConnectPayload) => {
+  /** Connects to a data source that is on the list. Throws what goes wrong. */
+  const connectSource = async (ds: DataSourceConfig) => {
+    const sess = await connectSession(pgConnectPayload(ds, keptNow().on));
+    enterConnection(session, sess);
+    applyDefaultTheme(sess.defaultTheme);
+    setDataSources((prev) => {
+      const now = { ...ds, serverVersion: sess.serverVersion, limits: sess.limits, usedAt: Date.now() };
+      return prev.some((d) => d.id === ds.id) ? prev.map((d) => (d.id === ds.id ? now : d)) : [...prev, now];
+    });
+    setActiveDataSourceId(ds.id);
+    setActiveEngine('postgres');
+    setConnectEngine(null);
+    setStage('ide');
+    void loadSchema(includeSystem);
+  };
+
+  const handleOpenKept = async (k: KeptConnection) => {
+    if (k.engine === 'postgres') {
+      await connectSource(dataSourcesRef.current.find((d) => d.id === k.id) ?? pgSource(k));
+    } else if (k.engine === 'redis') {
+      await openRedis(redisConnectPayload(redisSource(k), true));
+      touchKept(k);
+    } else if (k.engine === 'kafka') {
+      await openKafka(keptPayload(k) as KafkaConnectPayload);
+      touchKept(k);
+    } else {
+      await openNats(keptPayload(k) as NatsConnectPayload);
+      touchKept(k);
+    }
+  };
+
+  const handleForgetKept = (id: string) => {
+    forgetKept(id);
+    setDataSources((prev) => prev.filter((d) => d.id !== id));
+  };
+
+  const handleConnect = async (payload: ConnectPayload, save = true) => {
+    if (keptNow().on) {
+      const known = sourceOfSession(dataSourcesRef.current, payload);
+      const same = known?.database === payload.database ? known : undefined;
+      const base = same ?? { id: generateQueryId(), name: `${payload.database}@${payload.host}`, color: 'none' as const, connectionType: 'default' as const };
+      await connectSource({ ...base, ...payload, useCurrentPassword: false, transient: !save });
+      return;
+    }
     try {
       const sess = await connectSession(payload);
       enterConnection(session, sess);
@@ -614,13 +675,18 @@ export default function App() {
     }
   };
 
-  const handleConnectRedis = async (payload: RedisConnectPayload) => {
+  const openRedis = async (payload: RedisConnectPayload, save?: () => Promise<void>) => {
+    const sess = await connectRedisSession(payload);
+    await save?.();
+    setRedisSession(sess);
+    setActiveEngine('redis');
+    setConnectEngine(null);
+    setStage('ide');
+  };
+
+  const handleConnectRedis = async (payload: RedisConnectPayload, save = true) => {
     try {
-      const sess = await connectRedisSession(payload);
-      setRedisSession(sess);
-      setActiveEngine('redis');
-      setConnectEngine(null);
-      setStage('ide');
+      await openRedis(payload, () => (save ? keepConnected('redis', payload) : Promise.resolve()));
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setAuthError('Authentication token required.');
@@ -631,13 +697,18 @@ export default function App() {
     }
   };
 
-  const handleConnectKafka = async (payload: KafkaConnectPayload) => {
+  const openKafka = async (payload: KafkaConnectPayload) => {
+    setKafkaSession(await connectKafka(payload));
+    setKafkaScreen((n) => n + 1);
+    setActiveEngine('kafka');
+    setConnectEngine(null);
+    setStage('ide');
+  };
+
+  const handleConnectKafka = async (payload: KafkaConnectPayload, save = true) => {
     try {
-      setKafkaSession(await connectKafka(payload));
-      setKafkaScreen((n) => n + 1);
-      setActiveEngine('kafka');
-      setConnectEngine(null);
-      setStage('ide');
+      await openKafka(payload);
+      if (save) void keepConnected('kafka', payload);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setAuthError('Authentication token required.');
@@ -648,15 +719,20 @@ export default function App() {
     }
   };
 
-  const handleConnectNats = async (payload: NatsConnectPayload) => {
+  const openNats = async (payload: NatsConnectPayload) => {
+    const sess = await connectNats(payload);
+    setNatsSession(sess);
+    addEndpoint(sess);
+    setNatsScreen((n) => n + 1);
+    setActiveEngine('nats');
+    setConnectEngine(null);
+    setStage('ide');
+  };
+
+  const handleConnectNats = async (payload: NatsConnectPayload, save = true) => {
     try {
-      const sess = await connectNats(payload);
-      setNatsSession(sess);
-      addEndpoint(sess);
-      setNatsScreen((n) => n + 1);
-      setActiveEngine('nats');
-      setConnectEngine(null);
-      setStage('ide');
+      await openNats(payload);
+      if (save) void keepConnected('nats', payload);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setAuthError('Authentication token required.');
@@ -679,7 +755,9 @@ export default function App() {
 
   const handleToggleTheme = () => {
     hasURLThemeRef.current = true;
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    if (keptNow().on) void putTheme(next).catch(() => {});
   };
 
   const handleRunSQL = useCallback(
@@ -1610,9 +1688,11 @@ export default function App() {
   }, []);
 
   /** Asks before the server connection, and with it every console's transaction, ends. */
-  const confirmDisconnect = useCallback((): Promise<boolean> => {
+  const confirmLoss = useCallback((action: 'disconnect' | 'close', discardLabel: string): Promise<boolean> => {
+    disconnectAnswerRef.current?.(false); // a question before this one
+    disconnectAnswerRef.current = null;
     const lines = tabsRef.current.flatMap((t) => {
-      const loss = lossOf(t, 'disconnect');
+      const loss = lossOf(t, action);
       return loss ? describeLoss(loss, t.title) : [];
     });
     if (lines.length === 0) return Promise.resolve(true);
@@ -1620,7 +1700,7 @@ export default function App() {
       disconnectAnswerRef.current = resolve;
       setUnsavedPrompt({
         lines,
-        discardLabel: 'Roll back and disconnect',
+        discardLabel,
         onDiscard: () => {
           disconnectAnswerRef.current = null;
           setUnsavedPrompt(null);
@@ -1629,9 +1709,33 @@ export default function App() {
       });
     });
   }, []);
+  const confirmDisconnect = useCallback(() => confirmLoss('disconnect', 'Roll back and disconnect'), [confirmLoss]);
+
+  /** Before datacc ends: asks about what would be lost, and has the tabs and requests kept. */
+  const leavingRef = useRef(false);
+  const prepareToLeave = useCallback(async (): Promise<boolean> => {
+    if (!(await confirmLoss('close', 'Close anyway'))) return false;
+    leavingRef.current = true;
+    window.dispatchEvent(new Event('datacc-leaving'));
+    flushWorkspaceRef.current();
+    await new Promise((resolve) => window.setTimeout(resolve, 250)); // for the requests to arrive
+    return true;
+  }, [confirmLoss]);
+  useEffect(() => onWindowClosing(prepareToLeave), [prepareToLeave]);
+
+  const handleQuit = async () => {
+    if (!(await prepareToLeave())) return;
+    try {
+      await quitDatacc();
+    } catch {
+      // It may have ended before its answer was read.
+    }
+    setStage('ended');
+  };
 
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (leavingRef.current) return;
       if (tabsRef.current.some((t) => lossOf(t, 'close'))) e.preventDefault();
     };
     const onPageHide = () => {
@@ -1750,6 +1854,7 @@ export default function App() {
       id,
       name: nextName,
       isAuto: false,
+      secretsFrom: copiedDataSource.secretsFrom ?? copiedDataSource.id,
     };
     setDataSources((prev) => [...prev, clone]);
     return nextName;
@@ -1765,6 +1870,7 @@ export default function App() {
       id,
       name: nextName,
       isAuto: false,
+      secretsFrom: src.secretsFrom ?? src.id,
     };
     setDataSources((prev) => [...prev, clone]);
     return nextName;
@@ -1775,20 +1881,11 @@ export default function App() {
     async (ds: DataSourceConfig): Promise<boolean> => {
       if (!(await confirmDisconnect())) return false;
       try {
-        const sess = await connectSession({
-          host: ds.host,
-          port: Number(ds.port) || 5432,
-          user: ds.user,
-          password: ds.password,
-          useCurrentPassword: Boolean(!ds.password && ds.useCurrentPassword),
-          database: ds.database,
-          sslMode: ds.sslMode || 'prefer',
-          limits: ds.limits,
-        });
+        const sess = await connectSession(pgConnectPayload(ds, keptNow().on));
         enterConnection(session, sess);
         setActiveDataSourceId(ds.id);
         setDataSources((prev) =>
-          prev.map((x) => (x.id === ds.id ? { ...x, serverVersion: sess.serverVersion, limits: sess.limits } : x)),
+          prev.map((x) => (x.id === ds.id ? { ...x, serverVersion: sess.serverVersion, limits: sess.limits, usedAt: Date.now() } : x)),
         );
         void loadSchema(includeSystem);
       } catch (err) {
@@ -1808,7 +1905,10 @@ export default function App() {
     (dsId: string) => {
       const prevList = dataSourcesRef.current;
       if (prevList.length <= 1) return;
-      const remove = () => setDataSources((prev) => prev.filter((d) => d.id !== dsId));
+      const remove = () => {
+        forgetKept(dsId);
+        setDataSources((prev) => prev.filter((d) => d.id !== dsId));
+      };
       const next = prevList.find((d) => d.id !== dsId);
       if (dsId === activeDataSourceId && next) {
         void handleActivateDataSource(next).then((switched) => {
@@ -1826,26 +1926,19 @@ export default function App() {
       const target = nextList.find((d) => d.id === selectedId);
       if (target) {
         if (!(await confirmDisconnect())) return;
-        const sess = await connectSession({
-          host: target.host,
-          port: Number(target.port) || 5432,
-          user: target.user,
-          password: target.password,
-          useCurrentPassword: Boolean(!target.password && target.useCurrentPassword),
-          database: target.database,
-          sslMode: target.sslMode || 'prefer',
-          limits: target.limits,
-        });
+        const sess = await connectSession(pgConnectPayload(target, keptNow().on));
         enterConnection(session, sess);
         setActiveDataSourceId(target.id);
         setDataSources(
           nextList.map((d) =>
-            d.id === target.id ? { ...d, serverVersion: sess.serverVersion, limits: sess.limits } : d,
+            d.id === target.id ? { ...d, serverVersion: sess.serverVersion, limits: sess.limits, usedAt: Date.now() } : d,
           ),
         );
+        forgetMissing(dataSourcesRef.current, nextList);
         void loadSchema(includeSystem);
       } else {
         setDataSources(nextList);
+        forgetMissing(dataSourcesRef.current, nextList);
       }
       if (closeModal) {
         setPropertiesModal({ open: false, initialSelectedId: null });
@@ -2241,10 +2334,26 @@ export default function App() {
     );
   }
 
+  if (stage === 'ended') {
+    return (
+      <div className="gate-screen">
+        <div className="gate-card">
+          <h1 className="gate-title">datacc is closed</h1>
+          <p className="gate-subtitle ended-text">You can close this page. Start datacc again to go on where you left off.</p>
+        </div>
+      </div>
+    );
+  }
+
+  const onQuit = session?.canQuit && !inOwnWindow() ? () => void handleQuit() : undefined;
+
   if (stage === 'connect') {
     return (
       <ConnectScreen
-        initialEngine={session?.defaultEngine === 'http' ? undefined : session?.defaultEngine}
+        initialEngine={session?.defaultEngine === 'http' ? undefined : (session?.defaultEngine ?? lastUsedFirst(kept.list)[0]?.engine)}
+        onOpenKept={handleOpenKept}
+        onForgetKept={handleForgetKept}
+        onQuit={onQuit}
         theme={theme}
         onToggleTheme={handleToggleTheme}
         onConnect={handleConnect}
@@ -2404,6 +2513,11 @@ export default function App() {
           >
             {theme === 'dark' ? <SunIcon size={15} strokeWidth={1.25} /> : <MoonIcon size={15} strokeWidth={1.25} />}
           </button>
+          {onQuit && (
+            <button type="button" className="btn btn-icon btn-ghost dg-tb-btn" onClick={onQuit} title="Quit datacc" aria-label="Quit datacc">
+              <PowerIcon size={15} strokeWidth={1.25} />
+            </button>
+          )}
         </div>
       </header>
 
@@ -2808,6 +2922,8 @@ export default function App() {
         <div className="modal-backdrop" onClick={() => setConnectEngine(null)}>
           <ConnectScreen
             initialEngine={connectEngine}
+            onOpenKept={handleOpenKept}
+            onForgetKept={handleForgetKept}
             onConnect={handleConnect}
             onConnectRedis={handleConnectRedis}
             onConnectKafka={handleConnectKafka}

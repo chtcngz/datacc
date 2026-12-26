@@ -130,8 +130,8 @@ func (s *Server) putConnections(list []keptConnection) {
 	}
 }
 
-// withKept gives the request to connect, with the secrets that are kept for the connection its keptId
-// names. Without one it is as it came.
+// withKept gives the request to connect those of its keptSecrets that are kept for the connection its
+// keptId names. Without one it is as it came.
 func (s *Server) withKept(engine string, r *http.Request) {
 	if s.keep == nil {
 		return
@@ -140,9 +140,11 @@ func (s *Server) withKept(engine string, r *http.Request) {
 	r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(body), r.Body))
 	var data map[string]json.RawMessage
 	var id string
+	var names []string
 	if err != nil || json.Unmarshal(body, &data) != nil || json.Unmarshal(data["keptId"], &id) != nil {
 		return // whoever decodes it says what is wrong
 	}
+	_ = json.Unmarshal(data["keptSecrets"], &names)
 	s.keepMu.Lock()
 	list := s.connections()
 	s.keepMu.Unlock()
@@ -150,7 +152,7 @@ func (s *Server) withKept(engine string, r *http.Request) {
 	if at < 0 {
 		return
 	}
-	list[at].fillSecrets(data, list[at].secrets())
+	list[at].fillSecrets(data, names)
 	// Those of the connection before are for another server.
 	for _, name := range []string{"useCurrentPassword", "useCurrentTls", "keepSecrets"} {
 		delete(data, name)
@@ -222,6 +224,8 @@ func (s *Server) putConnection(w http.ResponseWriter, r *http.Request, id string
 		Data   map[string]json.RawMessage `json:"data"`
 		// Keep names the secrets that stay as they are kept, because the page does not know them.
 		Keep []string `json:"keep"`
+		// From is the connection this one was copied from, which has them if it does not itself.
+		From string `json:"from"`
 		// Used: it was connected to just now.
 		Used bool `json:"used"`
 	}
@@ -237,8 +241,10 @@ func (s *Server) putConnection(w http.ResponseWriter, r *http.Request, id string
 	at := slices.IndexFunc(list, func(k keptConnection) bool { return k.ID == id })
 	if at >= 0 {
 		next.At = list[at].At
-		if list[at].Engine == body.Engine {
-			list[at].fillSecrets(next.Data, body.Keep)
+	}
+	for _, source := range []string{id, body.From} {
+		if i := slices.IndexFunc(list, func(k keptConnection) bool { return k.ID == source && k.Engine == body.Engine }); i >= 0 {
+			list[i].fillSecrets(next.Data, body.Keep)
 		}
 	}
 	if body.Used {

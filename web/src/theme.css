@@ -6407,6 +6407,70 @@ body,
   height: 32px;
   border-radius: 9px;
 }
+.gate-quit-btn {
+  right: 58px;
+}
+
+/* Connections kept on this computer */
+.kept-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 172px;
+  overflow-y: auto;
+  margin-bottom: 14px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+.kept-row {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  border-radius: 7px;
+}
+.kept-row:hover,
+.kept-row:focus-within {
+  background: var(--bg-button);
+}
+.kept-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.kept-open svg {
+  flex-shrink: 0;
+}
+.kept-name {
+  flex-shrink: 0;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kept-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+}
+.kept-problem {
+  margin-bottom: 12px;
+}
+.ended-text {
+  margin: 8px 0 0;
+}
 .gate-card {
   border-radius: 16px;
   padding: 26px 28px;

@@ -93,7 +93,8 @@ export function natsPayload(f: NatsFields, session: NatsSession | null): NatsCon
 }
 
 /** The server's one word for a failed connection, as a sentence. */
-export function natsConnectProblem(code: string, f: NatsFields): string {
+/** onHost: datacc runs on the computer itself, not in a container. */
+export function natsConnectProblem(code: string, f: NatsFields, onHost = false): string {
   switch (code) {
     case 'auth':
       return f.login === 'creds'
@@ -106,7 +107,7 @@ export function natsConnectProblem(code: string, f: NatsFields): string {
     case 'invalid':
       return 'Check the host, port and login.';
     case 'connection':
-      return /^(127\.|localhost$|::1$)/i.test(hostOf(f.host))
+      return !onHost && /^(127\.|localhost$|::1$)/i.test(hostOf(f.host))
         ? 'Could not connect. In a container, this address is the container itself: for a NATS on the computer, use host.docker.internal.'
         : `Could not connect. Check the address${f.tls ? ', the certificates' : ''} and whether the server ${f.tls ? 'uses' : 'wants'} TLS.`;
     default:

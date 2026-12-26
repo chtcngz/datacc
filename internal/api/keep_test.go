@@ -54,6 +54,15 @@ func TestKeptConnections(t *testing.T) {
 		t.Error("the password moved to another host")
 	}
 
+	// A copy has the password of what it was made from.
+	ask(s, http.MethodPut, "/api/keep/connections/one", savedPG)
+	ask(s, http.MethodPut, "/api/keep/connections/two", `{"engine":"postgres","name":"copy","from":"one","keep":["password"],"data":{"host":"db","port":5432,"user":"ann","password":""}}`)
+	if strings.Count(string(k[keptConnections]), "hunter2") != 2 {
+		t.Error("the copy has no password")
+	}
+	ask(s, http.MethodDelete, "/api/keep/connections/two", "")
+	ask(s, http.MethodPut, "/api/keep/connections/one", `{"engine":"postgres","name":"store","data":{}}`)
+
 	if ask(s, http.MethodDelete, "/api/keep/connections/one", ""); strings.Contains(string(k[keptConnections]), "store") {
 		t.Error("not deleted")
 	}
@@ -68,12 +77,13 @@ func TestWithKept(t *testing.T) {
 	s := keepServer(t, &fakeDB{}, fakeKeeper{})
 	ask(s, http.MethodPut, "/api/keep/connections/one", savedPG)
 	cases := []struct{ name, engine, body, want, absent string }{
-		{"the same place", "postgres", `{"keptId":"one","host":"db","port":5432,"user":"ann","password":"","useCurrentPassword":true}`, "hunter2", "useCurrentPassword"},
-		{"typed", "postgres", `{"keptId":"one","host":"db","port":5432,"user":"ann","password":"new"}`, `"new"`, "hunter2"},
-		{"another host", "postgres", `{"keptId":"one","host":"evil","port":5432,"user":"ann","useCurrentPassword":true}`, "evil", "assword"},
-		{"another port", "postgres", `{"keptId":"one","host":"db","port":5433,"user":"ann"}`, "5433", "hunter2"},
-		{"another user", "postgres", `{"keptId":"one","host":"db","port":5432,"user":"bob"}`, "bob", "hunter2"},
-		{"another engine", "redis", `{"keptId":"one","host":"db","port":5432}`, "db", "hunter2"},
+		{"the same place", "postgres", `{"keptId":"one","keptSecrets":["password"],"host":"db","port":5432,"user":"ann","password":"","useCurrentPassword":true}`, "hunter2", "useCurrentPassword"},
+		{"typed", "postgres", `{"keptId":"one","keptSecrets":["password"],"host":"db","port":5432,"user":"ann","password":"new"}`, `"new"`, "hunter2"},
+		{"another host", "postgres", `{"keptId":"one","keptSecrets":["password"],"host":"evil","port":5432,"user":"ann","useCurrentPassword":true}`, "evil", "hunter2"},
+		{"another port", "postgres", `{"keptId":"one","keptSecrets":["password"],"host":"db","port":5433,"user":"ann"}`, "5433", "hunter2"},
+		{"another user", "postgres", `{"keptId":"one","keptSecrets":["password"],"host":"db","port":5432,"user":"bob"}`, "bob", "hunter2"},
+		{"another engine", "redis", `{"keptId":"one","keptSecrets":["password"],"host":"db","port":5432}`, "db", "hunter2"},
+		{"not asked for", "postgres", `{"keptId":"one","host":"db","port":5432,"user":"ann"}`, "ann", "hunter2"},
 		{"no id", "postgres", `{"host":"db","port":5432,"user":"ann","useCurrentPassword":true}`, "useCurrentPassword", "hunter2"},
 	}
 	for _, c := range cases {
