@@ -62,6 +62,7 @@ func (s *Server) serveNATS(w http.ResponseWriter, r *http.Request, name string) 
 	var into any = &body
 	if name == "session/connect" {
 		into = &params
+		s.withKept("nats", r)
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxNATSRequest)).Decode(into); err != nil {
 		natsAnswer(w, nil, errors.New("invalid"))

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"sync"
 
 	"datacc/internal/db"
 	"datacc/internal/kafka"
@@ -92,6 +93,10 @@ type Config struct {
 	NATS          NATSServer
 	// NoHTTPClient turns the API client off, with which datacc sends requests to any address.
 	NoHTTPClient bool
+	// Keep holds connections, open tabs and requests from one run to the next. nil: nothing is kept.
+	Keep Keeper
+	// Quit ends the program, where the page may do so. nil: it may not.
+	Quit func()
 }
 
 // Server serves the datacc JSON API and embedded SPA assets.
@@ -109,6 +114,9 @@ type Server struct {
 	distFS        fs.FS
 	indexHTML     []byte
 	workspace     workspaceStore
+	keep          Keeper
+	keepMu        sync.Mutex // for the list of connections
+	quit          func()
 }
 
 // ErrorResponse matches the standard API error envelope in SPEC.md Section 5.
@@ -154,7 +162,7 @@ func NewServer(database DB, cfg Config) (*Server, error) {
 	if version == "" {
 		version = "dev"
 	}
-	return &Server{
+	s := &Server{
 		db:            database,
 		redis:         cfg.Redis,
 		kafka:         cfg.Kafka,
@@ -166,7 +174,15 @@ func NewServer(database DB, cfg Config) (*Server, error) {
 		version:       version,
 		distFS:        dist,
 		indexHTML:     indexHTML,
-	}, nil
+		keep:          cfg.Keep,
+		quit:          cfg.Quit,
+	}
+	if s.keep != nil {
+		s.httpStore.data = s.keep.Get(keptHTTP)
+		s.workspace.keep = s.keep
+		s.workspace.restore()
+	}
+	return s, nil
 }
 
 // Handler returns the root subpath-tolerant http.Handler.
@@ -237,7 +253,19 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, apiPath string
 		return
 	}
 
+	if rest, ok := strings.CutPrefix(apiPath, "/api/keep"); ok && (rest == "" || rest[0] == '/') {
+		s.serveKeep(w, r, strings.TrimPrefix(rest, "/"))
+		return
+	}
+
 	switch apiPath {
+	case "/api/app/quit":
+		if s.quit == nil || r.Method != http.MethodPost {
+			writeError(w, http.StatusNotFound, ErrorDetail{Code: "BAD_REQUEST", Message: "not found"})
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		s.quit()
 	case "/api/session":
 		if r.Method != http.MethodGet {
 			writeMethodNotAllowed(w)

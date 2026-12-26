@@ -20,6 +20,8 @@ import type {
   RedisMutateKeyPayload,
   RedisSessionResponse,
 } from '../types';
+import { forgetKept, forgetMissing, keptNow, useKeepSources } from '../kept';
+import { redisSource, sourceOfSession } from '../keptSources';
 import type { RefusedChange } from '../redisEdit';
 import { CloseIcon } from './Icons';
 import { RedisBulkDeleteModal } from './RedisBulkDeleteModal';
@@ -92,6 +94,7 @@ export function RedisWorkspace({
   });
   const dsRef = useRef(dataSources);
   dsRef.current = dataSources;
+  useKeepSources('redis', dataSources);
 
   // Bulk delete by regex modal
   const [bulkModal, setBulkModal] = useState<{
@@ -124,6 +127,13 @@ export function RedisWorkspace({
     if (!session) return;
     setDataSources((prev) => {
       if (prev.length > 0) return prev;
+      const kept = keptNow();
+      const saved = kept.list.filter((k) => k.engine === 'redis').map(redisSource);
+      const known = sourceOfSession(saved, session);
+      if (known) {
+        setActiveDsId(known.id);
+        return saved.map((d) => (d.id === known.id ? { ...d, db: session.db, serverVersion: session.serverVersion } : d));
+      }
       const id = generateQueryId();
       const entry: RedisDataSourceConfig = {
         id,
@@ -140,9 +150,10 @@ export function RedisWorkspace({
         useCurrentTls: Boolean(session.tlsCustomCa || session.tlsClientCert),
         serverVersion: session.serverVersion,
         isAuto: session.autoConnected,
+        ...(kept.on ? { transient: true } : {}),
       };
       setActiveDsId(id);
-      return [entry];
+      return [...saved, entry];
     });
   }, [session]);
 
@@ -328,11 +339,11 @@ export function RedisWorkspace({
   const handleActivateDataSource = useCallback(
     async (ds: RedisDataSourceConfig) => {
       try {
-        const nextSess = await connectRedisSession(redisConnectPayload(ds));
+        const nextSess = await connectRedisSession(redisConnectPayload(ds, keptNow().on));
         onSessionChange(nextSess);
         setActiveDsId(ds.id);
         setDataSources((prev) =>
-          prev.map((x) => (x.id === ds.id ? { ...x, serverVersion: nextSess.serverVersion } : x)),
+          prev.map((x) => (x.id === ds.id ? { ...x, serverVersion: nextSess.serverVersion, usedAt: Date.now() } : x)),
         );
         setOpenTabs([]);
         setSelectedKey(null);
@@ -355,14 +366,15 @@ export function RedisWorkspace({
     async (nextList: RedisDataSourceConfig[], selectedId: string, closeModal: boolean) => {
       const target = nextList.find((d) => d.id === selectedId);
       if (target) {
-        const nextSess = await connectRedisSession(redisConnectPayload(target));
+        const nextSess = await connectRedisSession(redisConnectPayload(target, keptNow().on));
         onSessionChange(nextSess);
         setActiveDsId(target.id);
         setDataSources(
           nextList.map((d) =>
-            d.id === target.id ? { ...d, serverVersion: nextSess.serverVersion } : d,
+            d.id === target.id ? { ...d, serverVersion: nextSess.serverVersion, usedAt: Date.now() } : d,
           ),
         );
+        forgetMissing(dsRef.current, nextList);
         setOpenTabs([]);
         setSelectedKey(null);
         setDetail(null);
@@ -371,6 +383,7 @@ export function RedisWorkspace({
         setPattern('*');
       } else {
         setDataSources(nextList);
+        forgetMissing(dsRef.current, nextList);
       }
       if (closeModal) setPropsModal({ open: false, selectedId: null });
     },
@@ -507,14 +520,14 @@ export function RedisWorkspace({
       onPasteDataSource={() => {
         if (!copiedDs) return null;
         const name = makeRedisCopyName(copiedDs.name, dsRef.current);
-        setDataSources((prev) => [...prev, { ...copiedDs, id: generateQueryId(), name, isAuto: false }]);
+        setDataSources((prev) => [...prev, { ...copiedDs, id: generateQueryId(), name, isAuto: false, secretsFrom: copiedDs.secretsFrom ?? copiedDs.id }]);
         return name;
       }}
       onDuplicateDataSource={(dsId) => {
         const src = dsRef.current.find((d) => d.id === dsId);
         if (!src) return null;
         const name = makeRedisCopyName(src.name, dsRef.current);
-        setDataSources((prev) => [...prev, { ...src, id: generateQueryId(), name, isAuto: false }]);
+        setDataSources((prev) => [...prev, { ...src, id: generateQueryId(), name, isAuto: false, secretsFrom: src.secretsFrom ?? src.id }]);
         return name;
       }}
       onRemoveDataSource={(dsId) => {
@@ -522,6 +535,7 @@ export function RedisWorkspace({
         if (list.length <= 1) return;
         const next = list.filter((d) => d.id !== dsId);
         setDataSources(next);
+        forgetKept(dsId);
         if (dsId === activeDsId && next[0]) void handleActivateDataSource(next[0]);
       }}
     />

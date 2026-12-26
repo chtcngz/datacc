@@ -9,7 +9,7 @@ Thank you for your interest in contributing to **datacc**!
   - Never use `Set-Cookie`, `document.cookie`, `localStorage`, or `sessionStorage`.
   - Keep all frontend asset and API paths strictly relative (`base: './'`, `./api/...`).
   - Never send `X-Frame-Options` or `CSP frame-ancestors 'none'`.
-  - Keep credentials in memory only; never persist connection secrets to disk.
+  - Keep credentials in memory only; never persist connection secrets to disk. The one exception is the program for people's own computers (`cmd/app`), which keeps them through `internal/keep`: encrypted, with the key in the system's password store. `cmd/server` (the Docker image) must not import `cmd/app`'s packages.
 
 ## Local Development
 
@@ -24,6 +24,9 @@ npm run build
 # Backend
 go vet ./...
 go test -race -v ./...
+
+# The programs for people's own computers (cmd/app), after the frontend build
+sh scripts/build-apps.sh 0.0.0 /tmp/apps
 
 # Docker build + size check
 docker build -t datacc:dev .

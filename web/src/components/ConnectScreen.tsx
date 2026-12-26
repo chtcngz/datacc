@@ -2,6 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { ENGINE_LABEL, ENGINES } from '../engines';
 import { kafkaFieldsOf, kafkaPayload } from '../kafkaForm';
 import { natsConnectProblem, natsFieldsOf, natsPayload } from '../natsForm';
+import { useKept } from '../kept';
+import { keptDetail, lastUsedFirst, type KeptConnection } from '../keptSources';
 import { redisTlsOf } from '../redisTls';
 import type {
   ConnectPayload,
@@ -17,19 +19,24 @@ import type {
   ThemeMode,
 } from '../types';
 import { EngineIcon } from './EngineIcon';
-import { CloseIcon, DataccLogoIcon, EyeIcon, EyeOffIcon, HttpIcon, LockIcon, MoonIcon, SunIcon } from './Icons';
+import { CloseIcon, DataccLogoIcon, EyeIcon, EyeOffIcon, HttpIcon, LockIcon, MoonIcon, PowerIcon, SunIcon } from './Icons';
 import { KafkaForm } from './KafkaForm';
 import { NatsForm } from './NatsForm';
 import { RedisTlsForm } from './RedisTlsForm';
 
 interface ConnectScreenProps {
   initialEngine?: EngineMode;
-  onConnect: (payload: ConnectPayload) => Promise<void>;
-  onConnectRedis: (payload: RedisConnectPayload) => Promise<void>;
-  onConnectKafka: (payload: KafkaConnectPayload) => Promise<void>;
+  onConnect: (payload: ConnectPayload, save?: boolean) => Promise<void>;
+  onConnectRedis: (payload: RedisConnectPayload, save?: boolean) => Promise<void>;
+  onConnectKafka: (payload: KafkaConnectPayload, save?: boolean) => Promise<void>;
   kafkaSession: KafkaSession | null;
-  onConnectNats: (payload: NatsConnectPayload) => Promise<void>;
+  onConnectNats: (payload: NatsConnectPayload, save?: boolean) => Promise<void>;
   natsSession: NatsSession | null;
+  /** Connects to one of the connections that are kept on this computer. */
+  onOpenKept: (k: KeptConnection) => Promise<void>;
+  onForgetKept: (id: string) => void;
+  /** Ends datacc, where the page may. */
+  onQuit?: () => void;
   /** Goes on without a connection, to the API client. */
   onHttp?: () => void;
   onClose?: () => void;
@@ -47,6 +54,9 @@ export function ConnectScreen({
   kafkaSession,
   onConnectNats,
   natsSession,
+  onOpenKept,
+  onForgetKept,
+  onQuit,
   onHttp,
   onClose,
   theme = 'dark',
@@ -78,6 +88,22 @@ export function ConnectScreen({
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const kept = useKept();
+  const saved = lastUsedFirst(kept.list, engine);
+  const [save, setSave] = useState(true);
+
+  const openKept = async (k: KeptConnection) => {
+    setError('');
+    setSubmitting(true);
+    try {
+      await onOpenKept(k);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '';
+      setError(`${k.name}: ${k.engine === 'nats' ? natsConnectProblem(message, natsFieldsOf(k.data as unknown as NatsSession), true) : message || 'Connection failed.'}`);
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -101,7 +127,7 @@ export function ConnectScreen({
           password,
           database: database.trim() || 'postgres',
           sslMode,
-        });
+        }, save);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Connection failed.');
       } finally {
@@ -115,7 +141,7 @@ export function ConnectScreen({
       }
       setSubmitting(true);
       try {
-        await onConnectKafka(payload);
+        await onConnectKafka(payload, save);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Kafka connection failed.');
       } finally {
@@ -129,9 +155,9 @@ export function ConnectScreen({
       }
       setSubmitting(true);
       try {
-        await onConnectNats(payload);
+        await onConnectNats(payload, save);
       } catch (err) {
-        setError(natsConnectProblem(err instanceof Error ? err.message : '', nats));
+        setError(natsConnectProblem(err instanceof Error ? err.message : '', nats, kept.on));
       } finally {
         setSubmitting(false);
       }
@@ -160,7 +186,7 @@ export function ConnectScreen({
           db: parsedDB,
           tls: rTLS,
           ...(rTLS ? redisTlsOf(rCerts) : {}),
-        });
+        }, save);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Redis connection failed.');
       } finally {
@@ -168,6 +194,13 @@ export function ConnectScreen({
       }
     }
   };
+
+  const saveChoice = kept.on && (
+    <label className="system-toggle">
+      <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} />
+      <span>Save this connection, with its password</span>
+    </label>
+  );
 
   const card = (
       <form className="gate-card gate-card-connect" onSubmit={handleSubmit} onClick={(e) => e.stopPropagation()}>
@@ -180,7 +213,7 @@ export function ConnectScreen({
               </h1>
               <span className="gate-trust-pill">
                 <LockIcon size={10} />
-                <span>In-memory session · Zero disk footprint · &lt; 20 MB</span>
+                <span>{kept.on ? 'Encrypted on this computer' : 'In-memory session · Zero disk footprint · < 20 MB'}</span>
               </span>
             </div>
           </div>
@@ -191,7 +224,9 @@ export function ConnectScreen({
           )}
         </div>
         <p className="gate-subtitle">
-          Connection credentials stay strictly in server memory and are never persisted to disk.
+          {kept.on
+            ? 'Connections are saved encrypted, with the key in the key store of this computer.'
+            : 'Connection credentials stay strictly in server memory and are never persisted to disk.'}
         </p>
 
         <div className="engine-tabs" role="tablist">
@@ -212,6 +247,30 @@ export function ConnectScreen({
             </button>
           ))}
         </div>
+
+        {kept.problem && <div className="form-error kept-problem">Nothing is saved for the next start: {kept.problem}</div>}
+        {saved.length > 0 && (
+          <div className="kept-list" role="list" aria-label="Saved connections">
+            {saved.map((k) => (
+              <div key={k.id} className="kept-row" role="listitem">
+                <button type="button" className="kept-open" disabled={submitting} onClick={() => void openKept(k)} title={`Connect to ${k.name}`}>
+                  <EngineIcon engine={k.engine} size={15} />
+                  <span className="kept-name">{k.name}</span>
+                  <span className="kept-detail">{keptDetail(k)}</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-icon btn-ghost"
+                  title="Forget this connection"
+                  aria-label={`Forget ${k.name}`}
+                  onClick={() => onForgetKept(k.id)}
+                >
+                  <CloseIcon size={10} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
 
         {engine === 'postgres' ? (
           <div className="form-grid">
@@ -304,6 +363,7 @@ export function ConnectScreen({
               </select>
             </div>
 
+            {saveChoice}
             {error && <div className="form-error">{error}</div>}
 
             <button className="btn btn-primary" style={{ height: 32 }} type="submit" disabled={submitting}>
@@ -314,6 +374,7 @@ export function ConnectScreen({
           <div className="form-grid">
             <KafkaForm value={kafka} session={kafkaSession} onChange={(patch) => setKafka((k) => ({ ...k, ...patch }))} />
 
+            {saveChoice}
             {error && <div className="form-error">{error}</div>}
 
             <button className="btn btn-primary" style={{ height: 32 }} type="submit" disabled={submitting}>
@@ -324,6 +385,7 @@ export function ConnectScreen({
           <div className="form-grid">
             <NatsForm value={nats} session={natsSession} onChange={setNats} />
 
+            {saveChoice}
             {error && <div className="form-error">{error}</div>}
 
             <button className="btn btn-primary" style={{ height: 32 }} type="submit" disabled={submitting}>
@@ -418,6 +480,7 @@ export function ConnectScreen({
             </label>
             {rTLS && <RedisTlsForm value={rCerts} onChange={(patch) => setRCerts((c) => ({ ...c, ...patch }))} />}
 
+            {saveChoice}
             {error && <div className="form-error">{error}</div>}
 
             <button className="btn btn-primary" style={{ height: 32 }} type="submit" disabled={submitting}>
@@ -452,6 +515,11 @@ export function ConnectScreen({
           aria-label="Toggle theme"
         >
           {theme === 'dark' ? <SunIcon size={14} /> : <MoonIcon size={14} />}
+        </button>
+      )}
+      {onQuit && (
+        <button type="button" className="btn btn-icon gate-theme-btn gate-quit-btn" onClick={onQuit} title="Quit datacc" aria-label="Quit datacc">
+          <PowerIcon size={14} />
         </button>
       )}
       {card}

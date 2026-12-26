@@ -107,6 +107,12 @@ export function HttpWorkspace({ hidden, showExplorer }: { hidden: boolean; showE
     return () => window.clearTimeout(id);
   }, [store, ready, flush]);
 
+  useEffect(() => {
+    if (!ready) return;
+    window.addEventListener('datacc-leaving', flush);
+    return () => window.removeEventListener('datacc-leaving', flush);
+  }, [ready, flush]);
+
   const change = (patch: Partial<HttpDraft>) =>
     setStore((s) => ({ ...s, open: s.open.map((d) => (d.id === s.active ? { ...d, ...patch } : d)) }));
   const show = (d: HttpDraft) => setStore((s) => openDraft(s, d));

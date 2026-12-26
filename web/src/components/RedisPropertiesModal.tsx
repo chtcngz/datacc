@@ -16,6 +16,7 @@ import {
   RedisLogoIcon,
   SettingsGearIcon,
 } from './Icons';
+import { useKept } from '../kept';
 import { RedisTlsForm } from './RedisTlsForm';
 
 interface RedisPropertiesModalProps {
@@ -98,6 +99,8 @@ export function RedisPropertiesModal({
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  const kept = useKept();
+
   if (!selected) return null;
 
   const patchSelected = (patch: Partial<RedisDataSourceConfig>, syncUrl = true) => {
@@ -136,6 +139,7 @@ export function RedisPropertiesModal({
     const clone: RedisDataSourceConfig = {
       ...selected,
       id,
+      secretsFrom: selected.secretsFrom ?? selected.id,
       name: makeRedisCopyName(selected.name, drafts),
       isAuto: false,
     };
@@ -173,7 +177,7 @@ export function RedisPropertiesModal({
     setTesting(true);
     setTestResult(null);
     try {
-      const res = await testRedisConnection(redisConnectPayload(selected));
+      const res = await testRedisConnection(redisConnectPayload(selected, kept.on));
       setTestResult({
         ok: true,
         message: `Redis ${res.serverVersion || 'connected'} · ${res.durationMs.toFixed(1)} ms`,
@@ -249,7 +253,7 @@ export function RedisPropertiesModal({
                 type="button"
                 className="btn btn-icon btn-ghost dg-tb-btn"
                 disabled
-                title="Connection settings (in-memory)"
+                title="Connection settings"
               >
                 <SettingsGearIcon size={13} />
               </button>
@@ -411,9 +415,21 @@ export function RedisPropertiesModal({
                       }
                     />
                     <span className="ds-label">Save:</span>
-                    <select className="ds-select" value="memory" disabled>
-                      <option value="memory">In memory</option>
-                    </select>
+                    {kept.on && !selected.transient ? (
+                      <select
+                        className="ds-select"
+                        aria-label="Save password"
+                        value={selected.savePassword === false ? 'memory' : 'disk'}
+                        onChange={(e) => patchSelected({ savePassword: e.target.value === 'disk' }, false)}
+                      >
+                        <option value="disk">Encrypted</option>
+                        <option value="memory">Until exit</option>
+                      </select>
+                    ) : (
+                      <select className="ds-select" value="memory" disabled>
+                        <option value="memory">In memory</option>
+                      </select>
+                    )}
                   </div>
 
                   <span className="ds-label">Database:</span>
@@ -464,11 +480,24 @@ export function RedisPropertiesModal({
               {activeTab === 'options' && (
                 <div className="ds-options-pane">
                   <div className="ds-info-card">
-                    <strong>In-Memory Session Only</strong>
+                    {kept.on ? (
+                      <>
+                        <strong>Saved on This Computer</strong>
+                        <p>
+                          Encrypted, with the key in the system&apos;s own key store. A password set to
+                          &quot;Until exit&quot; is not saved.
+                          {kept.problem && ` Not now, however: ${kept.problem}.`}
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <strong>In-Memory Session Only</strong>
                     <p>
                       datacc never writes Redis credentials or connection definitions to disk,
                       cookies, or browser storage.
                     </p>
+                      </>
+                    )}
                   </div>
                   <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
                     <button type="button" className="btn" onClick={handleDuplicate}>

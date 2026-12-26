@@ -16,6 +16,8 @@ import {
   PostgresLogoIcon,
   SettingsGearIcon,
 } from './Icons';
+import { useKept } from '../kept';
+import { pgConnectPayload } from '../keptSources';
 import { LimitFields } from './LimitFields';
 
 interface DataSourcesModalProps {
@@ -102,6 +104,8 @@ export function DataSourcesModal({
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  const kept = useKept();
+
   if (!selected) return null;
 
   const patchSelected = (patch: Partial<DataSourceConfig>, syncUrl = true) => {
@@ -143,6 +147,7 @@ export function DataSourcesModal({
     const clone: DataSourceConfig = {
       ...selected,
       id,
+      secretsFrom: selected.secretsFrom ?? selected.id,
       name: makeCopyName(selected.name, drafts),
       isAuto: false,
     };
@@ -180,16 +185,7 @@ export function DataSourcesModal({
     setTesting(true);
     setTestResult(null);
     try {
-      const res = await testConnection({
-        host: selected.host,
-        port: Number(selected.port) || 5432,
-        user: selected.user,
-        password: selected.password,
-        useCurrentPassword: Boolean(!selected.password && selected.useCurrentPassword),
-        database: selected.database,
-        sslMode: selected.sslMode || 'prefer',
-        limits: selected.limits,
-      });
+      const res = await testConnection(pgConnectPayload(selected, kept.on));
       setTestResult({
         ok: true,
         message: `PostgreSQL ${res.serverVersion || 'connected'} · ${res.durationMs.toFixed(1)} ms`,
@@ -276,7 +272,7 @@ export function DataSourcesModal({
                 type="button"
                 className="btn btn-icon btn-ghost dg-tb-btn"
                 disabled
-                title="Connection settings (in-memory)"
+                title="Connection settings"
               >
                 <SettingsGearIcon size={13} />
               </button>
@@ -475,9 +471,21 @@ export function DataSourcesModal({
                       }
                     />
                     <span className="ds-label">Save:</span>
-                    <select className="ds-select ds-save-select" value="memory" disabled>
-                      <option value="memory">In memory</option>
-                    </select>
+                    {kept.on && !selected.transient ? (
+                      <select
+                        className="ds-select ds-save-select"
+                        aria-label="Save password"
+                        value={selected.savePassword === false ? 'memory' : 'disk'}
+                        onChange={(e) => patchSelected({ savePassword: e.target.value === 'disk' }, false)}
+                      >
+                        <option value="disk">Encrypted</option>
+                        <option value="memory">Until exit</option>
+                      </select>
+                    ) : (
+                      <select className="ds-select ds-save-select" value="memory" disabled>
+                        <option value="memory">In memory</option>
+                      </select>
+                    )}
                   </div>
 
                   <span className="ds-label">Database:</span>
@@ -532,12 +540,25 @@ export function DataSourcesModal({
                     onChange={(limits) => patchSelected({ limits }, false)}
                   />
                   <div className="ds-info-card">
-                    <strong>In-Memory Session Only</strong>
+                    {kept.on ? (
+                      <>
+                        <strong>Saved on This Computer</strong>
+                        <p>
+                          Encrypted, with the key in the system&apos;s own key store. A password set to
+                          &quot;Until exit&quot; is not saved.
+                          {kept.problem && ` Not now, however: ${kept.problem}.`}
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <strong>In-Memory Session Only</strong>
                     <p>
                       datacc never writes credentials or data source definitions to disk,{' '}
                       <code>localStorage</code>, or cookies. Copied data sources stay alive for
                       the duration of this browser session.
                     </p>
+                      </>
+                    )}
                   </div>
                   <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
                     <button type="button" className="btn" onClick={handleDuplicate}>

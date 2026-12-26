@@ -38,6 +38,7 @@ func (s *Server) handleKafkaConnect(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnsupportedMediaType, ErrorDetail{Code: "BAD_REQUEST", Message: "the request must be JSON"})
 		return
 	}
+	s.withKept("kafka", r)
 	var params kafka.Params
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&params); err != nil {
 		writeError(w, http.StatusBadRequest, ErrorDetail{Code: "BAD_REQUEST", Message: "invalid request body"})

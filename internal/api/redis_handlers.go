@@ -34,6 +34,7 @@ func (s *Server) handleRedisConnect(w http.ResponseWriter, r *http.Request) {
 	if !s.requireRedis(w) {
 		return
 	}
+	s.withKept("redis", r)
 	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
 	var req redis.ConnectParams
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -81,6 +82,7 @@ func (s *Server) handleRedisTestConnection(w http.ResponseWriter, r *http.Reques
 	if !s.requireRedis(w) {
 		return
 	}
+	s.withKept("redis", r)
 	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
 	var req redis.ConnectParams
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

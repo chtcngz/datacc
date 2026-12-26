@@ -162,6 +162,10 @@ export interface SessionResponse {
   defaultEngine?: ScreenMode;
   /** Whether the API client may be used (HTTP_CLIENT). */
   httpClient?: boolean;
+  /** Connections, tabs and requests are kept on this computer (see kept.ts). */
+  keeps?: boolean;
+  /** The page may end datacc. */
+  canQuit?: boolean;
   host: string;
   port: number;
   database: string;
@@ -236,6 +240,14 @@ export interface DataSourceConfig {
   limits?: ConnectionLimits;
   serverVersion?: string;
   isAuto?: boolean;
+  /** Whether its password is kept on this computer; left out: yes. Only where connections are kept. */
+  savePassword?: boolean;
+  /** Not kept: it is gone with datacc. */
+  transient?: boolean;
+  /** The kept data source this one was copied from, whose secrets it has. */
+  secretsFrom?: string;
+  /** When it was connected to, by this page. */
+  usedAt?: number;
 }
 
 export interface SchemaResponse {
@@ -569,6 +581,14 @@ export interface RedisDataSourceConfig extends RedisTlsFields {
   tls: boolean;
   serverVersion?: string;
   isAuto?: boolean;
+  /** Whether its password is kept on this computer; left out: yes. Only where connections are kept. */
+  savePassword?: boolean;
+  /** Not kept: it is gone with datacc. */
+  transient?: boolean;
+  /** The kept data source this one was copied from, whose secrets it has. */
+  secretsFrom?: string;
+  /** When it was connected to, by this page. */
+  usedAt?: number;
 }
 
 export interface RedisDeleteByRegexPayload {

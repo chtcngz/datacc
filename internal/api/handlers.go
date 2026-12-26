@@ -38,6 +38,8 @@ type sessionResponse struct {
 	DefaultTheme  string    `json:"defaultTheme"`
 	DefaultEngine string    `json:"defaultEngine,omitempty"`
 	HTTPClient    bool      `json:"httpClient"`
+	Keeps         bool      `json:"keeps,omitempty"`   // see Config.Keep
+	CanQuit       bool      `json:"canQuit,omitempty"` // see Config.Quit
 	Host          string    `json:"host"`
 	Port          int       `json:"port"`
 	Database      string    `json:"database"`
@@ -79,7 +81,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 		NATSConnected:      natsInfo.Connected,
 		NATSAutoConnected:  natsInfo.AutoConnected,
 		AuthRequired:       s.authToken != "",
-		DefaultTheme:       s.defaultTheme,
+		DefaultTheme:       s.theme(),
 	})
 }
 
@@ -88,6 +90,7 @@ func (s *Server) handleSession(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
+	s.withKept("postgres", r)
 	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
 	var req db.ConnectParams
 	dec := json.NewDecoder(r.Body)
@@ -111,6 +114,7 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTestConnection(w http.ResponseWriter, r *http.Request) {
+	s.withKept("postgres", r)
 	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
 	var req db.ConnectParams
 	dec := json.NewDecoder(r.Body)
@@ -341,9 +345,11 @@ func (s *Server) toSessionResponse(info db.SessionInfo) sessionResponse {
 	return sessionResponse{
 		Connected:     info.Connected,
 		AutoConnected: info.AutoConnected,
-		DefaultTheme:  s.defaultTheme,
+		DefaultTheme:  s.theme(),
 		DefaultEngine: s.defaultEngine,
 		HTTPClient:    !s.noHTTPClient,
+		Keeps:         s.keep != nil,
+		CanQuit:       s.quit != nil,
 		Host:          info.Host,
 		Port:          info.Port,
 		Database:      info.Database,
