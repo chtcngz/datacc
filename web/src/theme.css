@@ -1837,6 +1837,21 @@ textarea {
   font-family: var(--font-mono);
 }
 
+/* When the bar is too narrow, only the sums give way. */
+.status-info {
+  flex: 1;
+  overflow: hidden;
+}
+.status-info > * {
+  flex-shrink: 0;
+}
+.status-info > .dg-aggregates {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .copy-toast {
   display: inline-flex;
   align-items: center;
@@ -3157,8 +3172,9 @@ textarea {
 }
 
 /* Data Grid Toolbar, WHERE/ORDER BY Bar & 13px / 26px Sizing (Screenshots 3, 4, 6) */
+/* In a narrow window the buttons take a second line, and the bar grows with them. */
 .dg-grid-toolbar {
-  height: 32px;
+  min-height: 32px;
   padding: 0 8px;
   gap: 4px;
 }
@@ -3339,35 +3355,24 @@ textarea {
   background: var(--bg-row-hover);
 }
 
-/* Floating Bottom Paging Pill (Screenshot 4) */
-.grid-paging-pill {
-  position: sticky;
-  bottom: 14px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: fit-content;
-  margin: 0 auto;
-  z-index: 25;
-  display: inline-flex;
+/* Pager, at the left end of the results status bar */
+.grid-pager {
+  display: flex;
   align-items: center;
-  gap: 2px;
-  height: 34px;
-  padding: 0 6px;
-  border-radius: 8px;
-  background: var(--dg-popup-bg);
-  border: 1px solid var(--dg-popup-border);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  flex-shrink: 0;
+  gap: 1px;
+  margin-left: -6px;
+  padding-right: 8px;
+  border-right: 1px solid var(--border-subtle);
   color: var(--text-primary);
-  font-size: 13px;
-  font-family: var(--font-ui);
 }
 
 .pg-pill-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 22px;
+  height: 22px;
   border: none;
   border-radius: 5px;
   background: transparent;
@@ -3389,13 +3394,13 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 26px;
+  height: 22px;
   padding: 0 7px;
   border: none;
   border-radius: 5px;
   background: transparent;
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: 12px;
   font-family: var(--font-ui);
   cursor: pointer;
   white-space: nowrap;
@@ -3406,13 +3411,13 @@ textarea {
 }
 
 .pg-pill-of {
-  height: 26px;
+  height: 22px;
   padding: 0 6px;
   border: none;
   border-radius: 5px;
   background: transparent;
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: 12px;
   font-family: var(--font-ui);
   cursor: pointer;
   white-space: nowrap;
@@ -3424,7 +3429,7 @@ textarea {
 
 .pg-pill-sep {
   width: 1px;
-  height: 18px;
+  height: 14px;
   background: var(--dg-popup-border);
   margin: 0 3px;
 }
@@ -3622,7 +3627,8 @@ textarea {
   display: flex;
   align-items: center;
   gap: 2px;
-  height: 30px;
+  flex-wrap: wrap;
+  min-height: 30px;
   padding: 0 6px;
   border-bottom: 1px solid var(--border-subtle);
   flex-shrink: 0;
@@ -6264,11 +6270,17 @@ body,
   color: var(--text-primary);
 }
 
+.explorer-header > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* In a narrow panel the buttons take a second line instead of being cut off. */
 .dg-explorer-toolbar {
-  height: var(--editor-bar-h);
   min-height: var(--editor-bar-h);
   padding: 0 6px;
-  gap: 2px;
+  gap: 0;
   background: var(--surface-toolbar);
   border-bottom: 1px solid var(--border-subtle);
 }
@@ -6802,7 +6814,6 @@ body,
 .modal-backdrop {
   backdrop-filter: blur(4px);
 }
-.grid-paging-pill,
 .search-everywhere,
 .context-menu,
 .export-menu {

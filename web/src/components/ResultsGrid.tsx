@@ -2174,6 +2174,7 @@ export function ResultsGrid({
   const isNonRowStatement = result.columns.length === 0;
   const filterActive = quickFilter.trim().length > 0 || activeColFilterCount > 0;
   const pageSize = result.limit || 500;
+  const pagerShown = canPaginate && onChangePage !== undefined;
   const startRowNum = result.rowCount > 0 ? page * pageSize + 1 : 0;
   const endRowNum = page * pageSize + result.rowCount;
   const hasNextPage = !result.sizeCapped && Boolean(result.truncated || (totalRowCount != null && endRowNum < totalRowCount));
@@ -2952,141 +2953,6 @@ export function ResultsGrid({
               </tbody>
             </table>
             )}
-
-            {/* Floating DataGrip bottom paging pill (Screenshot 4) */}
-            {canPaginate && onChangePage && (
-              <div className="grid-paging-pill" role="navigation" aria-label="Pagination">
-                <button
-                  type="button"
-                  className="pg-pill-btn"
-                  disabled={running || page <= 0}
-                  onClick={() => onChangePage(0)}
-                  title="First page"
-                >
-                  <FirstPageIcon size={12} />
-                </button>
-                <button
-                  type="button"
-                  className="pg-pill-btn"
-                  disabled={running || page <= 0}
-                  onClick={() => onChangePage(Math.max(0, page - 1))}
-                  title="Previous page (Ctrl+Alt+Up)"
-                >
-                  <PrevPageIcon size={12} />
-                </button>
-
-                <div className="pg-pill-size-wrap" ref={pageSizeMenuRef}>
-                  <button
-                    type="button"
-                    className="pg-pill-range"
-                    onClick={() => setShowPageSizeMenu((v) => !v)}
-                    title="Change page size"
-                  >
-                    <span>
-                      {startRowNum}-{endRowNum}
-                    </span>
-                    <ChevronDownIcon size={10} />
-                  </button>
-                  {showPageSizeMenu && onChangePageSize && (
-                    <div className="pg-pill-popover" role="menu">
-                      {PAGE_SIZE_OPTIONS.map((sz) => (
-                        <button
-                          key={sz}
-                          type="button"
-                          className={`export-menu-item${sz === pageSize ? ' active-opt' : ''}`}
-                          onClick={() => {
-                            setShowPageSizeMenu(false);
-                            onChangePageSize(sz);
-                          }}
-                        >
-                          {sz} rows / page
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  className="pg-pill-of"
-                  onClick={() => onCountRows?.()}
-                  disabled={running || countingRows || !onCountRows}
-                  title={totalRowCount == null && result.truncated ? 'Click to count exact total rows' : 'Total rows'}
-                >
-                  of {totalDisplay}
-                </button>
-
-                <button
-                  type="button"
-                  className="pg-pill-btn"
-                  disabled={running || !hasNextPage}
-                  onClick={() => onChangePage(page + 1)}
-                  title="Next page (Ctrl+Alt+Down)"
-                >
-                  <NextPageIcon size={12} />
-                </button>
-                <button
-                  type="button"
-                  className="pg-pill-btn"
-                  disabled={running || (!hasNextPage && totalRowCount == null)}
-                  onClick={() => onGoLastPage?.()}
-                  title="Last page"
-                >
-                  <LastPageIcon size={12} />
-                </button>
-
-                <span className="pg-pill-sep" />
-
-                <div className="pg-pill-size-wrap" ref={pageMoreMenuRef}>
-                  <button
-                    type="button"
-                    className="pg-pill-btn"
-                    onClick={() => setShowPageMoreMenu((v) => !v)}
-                    title="More pagination actions"
-                  >
-                    <MoreVerticalIcon size={13} />
-                  </button>
-                  {showPageMoreMenu && (
-                    <div className="pg-pill-popover right" role="menu">
-                      {onCountRows && (
-                        <button
-                          type="button"
-                          className="export-menu-item"
-                          onClick={() => {
-                            setShowPageMoreMenu(false);
-                            onCountRows();
-                          }}
-                        >
-                          Count Total Rows
-                        </button>
-                      )}
-                      {onRefresh && (
-                        <button
-                          type="button"
-                          className="export-menu-item"
-                          onClick={() => {
-                            setShowPageMoreMenu(false);
-                            onRefresh();
-                          }}
-                        >
-                          Reload Current Page
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="export-menu-item"
-                        onClick={() => {
-                          setShowPageMoreMenu(false);
-                          copyRows(copySettings.format, { rows: order.rows.flatMap(exportRow), cols: order.cols });
-                        }}
-                      >
-                        Copy Page as {formatInfo(copySettings.format).label}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
           </div>
 
           {/* Right-docked DataGrip Value Editor & Inspector */}
@@ -3292,18 +3158,153 @@ export function ResultsGrid({
       )}
 
       <div className="results-statusbar">
-        <div className="status-group">
+        {/* Docked here, not floating over the grid: it covers no row and stays put however many there are. */}
+        {pagerShown && (
+          <div className="grid-pager" role="navigation" aria-label="Pagination">
+            <button
+              type="button"
+              className="pg-pill-btn"
+              disabled={running || page <= 0}
+              onClick={() => onChangePage(0)}
+              title="First page"
+            >
+              <FirstPageIcon size={12} />
+            </button>
+            <button
+              type="button"
+              className="pg-pill-btn"
+              disabled={running || page <= 0}
+              onClick={() => onChangePage(Math.max(0, page - 1))}
+              title="Previous page (Ctrl+Alt+Up)"
+            >
+              <PrevPageIcon size={12} />
+            </button>
+
+            <div className="pg-pill-size-wrap" ref={pageSizeMenuRef}>
+              <button
+                type="button"
+                className="pg-pill-range"
+                onClick={() => setShowPageSizeMenu((v) => !v)}
+                title="Change page size"
+              >
+                <span>
+                  {startRowNum}-{endRowNum}
+                </span>
+                <ChevronDownIcon size={10} />
+              </button>
+              {showPageSizeMenu && onChangePageSize && (
+                <div className="pg-pill-popover" role="menu">
+                  {PAGE_SIZE_OPTIONS.map((sz) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      className={`export-menu-item${sz === pageSize ? ' active-opt' : ''}`}
+                      onClick={() => {
+                        setShowPageSizeMenu(false);
+                        onChangePageSize(sz);
+                      }}
+                    >
+                      {sz} rows / page
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              className="pg-pill-of"
+              onClick={() => onCountRows?.()}
+              disabled={running || countingRows || !onCountRows}
+              title={totalRowCount == null && result.truncated ? 'Click to count exact total rows' : 'Total rows'}
+            >
+              of {totalDisplay}
+            </button>
+
+            <button
+              type="button"
+              className="pg-pill-btn"
+              disabled={running || !hasNextPage}
+              onClick={() => onChangePage(page + 1)}
+              title="Next page (Ctrl+Alt+Down)"
+            >
+              <NextPageIcon size={12} />
+            </button>
+            <button
+              type="button"
+              className="pg-pill-btn"
+              disabled={running || (!hasNextPage && totalRowCount == null)}
+              onClick={() => onGoLastPage?.()}
+              title="Last page"
+            >
+              <LastPageIcon size={12} />
+            </button>
+
+            <span className="pg-pill-sep" />
+
+            <div className="pg-pill-size-wrap" ref={pageMoreMenuRef}>
+              <button
+                type="button"
+                className="pg-pill-btn"
+                onClick={() => setShowPageMoreMenu((v) => !v)}
+                title="More pagination actions"
+              >
+                <MoreVerticalIcon size={13} />
+              </button>
+              {showPageMoreMenu && (
+                <div className="pg-pill-popover right" role="menu">
+                  {onCountRows && (
+                    <button
+                      type="button"
+                      className="export-menu-item"
+                      onClick={() => {
+                        setShowPageMoreMenu(false);
+                        onCountRows();
+                      }}
+                    >
+                      Count Total Rows
+                    </button>
+                  )}
+                  {onRefresh && (
+                    <button
+                      type="button"
+                      className="export-menu-item"
+                      onClick={() => {
+                        setShowPageMoreMenu(false);
+                        onRefresh();
+                      }}
+                    >
+                      Reload Current Page
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="export-menu-item"
+                    onClick={() => {
+                      setShowPageMoreMenu(false);
+                      copyRows(copySettings.format, { rows: order.rows.flatMap(exportRow), cols: order.cols });
+                    }}
+                  >
+                    Copy Page as {formatInfo(copySettings.format).label}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+        <div className="status-group status-info">
           <span className="status-mono">
             {filterActive
               ? `${tableRows.length} / ${result.rowCount} rows`
               : `${result.rowCount} ${result.rowCount === 1 ? 'row' : 'rows'}`}
           </span>
-          {result.truncated && (
+          {/* With a pager, a page that ends at the limit is nothing to warn about. */}
+          {result.truncated && (result.sizeCapped || !pagerShown) && (
             <span className="truncated-badge">
               {result.sizeCapped ? 'Too large: not all rows' : `Limit ${result.limit} (truncated)`}
             </span>
           )}
-          {result.commandTag && (
+          {result.commandTag && !pagerShown && (
             <span className="status-mono" style={{ color: 'var(--text-muted)' }}>
               {result.commandTag}
             </span>
@@ -3334,9 +3335,9 @@ export function ResultsGrid({
               Count: <b>{totals.count}</b> · Distinct: <b>{totals.distinct}</b>
             </span>
           )}
-          {copyToast && <span className="copy-toast">{copyToast}</span>}
         </div>
         <div className="status-group">
+          {copyToast && <span className="copy-toast">{copyToast}</span>}
           {running && <span className="spinner" />}
           <span className="status-mono">{formatDuration(result.durationMs)}</span>
         </div>
