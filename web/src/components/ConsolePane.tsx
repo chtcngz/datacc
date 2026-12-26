@@ -27,6 +27,7 @@ import type { ServerFormat } from '../api';
 import { writeClipboard } from '../clipboard';
 import type { PastePlan } from '../gridPaste';
 import type { CellEdits } from '../pendingEdits';
+import { isPageable } from '../resultTabs';
 import { formatSQL } from '../sqlFormat';
 import type { RelatedRows } from '../cellCondition';
 import { findTable, type SqlObject } from '../sqlObjects';
@@ -311,6 +312,8 @@ export function ConsolePane({
     </div>
   );
 
+  const shown = isTableTab ? undefined : activeTab.results[activeTab.activeResult];
+
   const renderResultsGrid = () => (
     <ResultsGrid
       key={`${activeTab.id}:${activeTab.activeResult}`}
@@ -329,8 +332,8 @@ export function ConsolePane({
       isTableTab={isTableTab}
       whereClause={activeTab.whereClause ?? ''}
       orderByClause={activeTab.orderByClause ?? ''}
-      totalRowCount={activeTab.totalRowCount ?? null}
-      countingRows={activeTab.countingRows ?? false}
+      totalRowCount={(shown ? shown.total : activeTab.totalRowCount) ?? null}
+      countingRows={(shown ? shown.counting : activeTab.countingRows) ?? false}
       onAddRow={() => onAddRow(activeTab.id)}
       onDuplicateRows={(rows) => onDuplicateRows(activeTab.id, rows)}
       onSetRowsDeleted={(rowIndexes, deleted) => onSetRowsDeleted(activeTab.id, rowIndexes, deleted)}
@@ -350,8 +353,8 @@ export function ConsolePane({
       onDismissExportError={onDismissExportError}
       onFullExport={(format) => onFullExport(activeTab.id, format)}
       onOpenCustomSQL={onOpenCustomSQL}
-      canPaginate={Boolean(activeTab.sourceTablePreview)}
-      page={activeTab.page ?? 0}
+      canPaginate={shown ? isPageable(shown) : Boolean(activeTab.sourceTablePreview)}
+      page={(shown ? shown.page : activeTab.page) ?? 0}
       onChangePage={(p) => onChangePage(activeTab.id, p)}
       onChangePageSize={(sz) => onChangePageSize(activeTab.id, sz)}
       onApplyWhereOrder={(w, o) => onApplyWhereOrder(activeTab.id, w, o)}

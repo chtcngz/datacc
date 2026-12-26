@@ -91,7 +91,7 @@ import type { SqlObject } from './sqlObjects';
 import { pinTab, tabAfterClosing } from './tabList';
 import { ident, qualified } from './tableSql';
 import { sourceTables } from './resultSource';
-import { afterRun, resultTabsOf, withAppliedChanges } from './resultTabs';
+import { afterRun, countSql, isPageable, resultTabsOf, withAppliedChanges, type ResultTab } from './resultTabs';
 import { nextConsoleTitle, readWorkspace, saveWorkspace, type SavedTab } from './savedWorkspace';
 import { pagedOrderBy } from './sortClause';
 import { startEngine } from './startEngine';
@@ -783,6 +783,8 @@ export default function App() {
         docFrom?: number;
         /** The one result this run reads again; the others stay. */
         replaceResult?: number;
+        /** The page of that result to read. */
+        resultPage?: number;
         /** For COMMIT and ROLLBACK: the results and staged edits stay. */
         keepResults?: boolean;
       },
@@ -829,6 +831,7 @@ export default function App() {
           effectiveLimit,
           database,
           options?.consoleRef ?? consoleRefOf(currentTab),
+          (options?.resultPage ?? 0) * effectiveLimit,
         );
         setTabs((prev) =>
           prev.map((tab) => {
@@ -852,7 +855,7 @@ export default function App() {
             let { results, activeResult } = afterRun(tab.results, fresh);
             const replaced = options?.replaceResult;
             if (replaced !== undefined && fresh.length === 1 && tab.results[replaced]) {
-              results = tab.results.map((r, i) => (i === replaced ? { ...r, result: fresh[0].result } : r));
+              results = tab.results.map((r, i) => (i === replaced ? { ...r, result: fresh[0].result, page: options?.resultPage } : r));
               activeResult = replaced;
             }
             return {
@@ -967,9 +970,23 @@ export default function App() {
     [handleRunSQL],
   );
 
+  /** Reads a page of the console result in view. */
+  const readResultPage = useCallback(
+    (tab: ConsoleTab, page: number, limit: number) => {
+      if (!isPageable(tab.results[tab.activeResult])) return;
+      void handleRunSQL(tab.id, shownSql(tab), {
+        limitOverride: limit,
+        replaceResult: tab.activeResult,
+        resultPage: Math.max(0, page),
+      });
+    },
+    [handleRunSQL],
+  );
+
   const handleChangePage = useCallback(
     (tabId: string, nextPage: number) => {
       const tab = tabsRef.current.find((t) => t.id === tabId);
+      if (tab?.kind === 'console') readResultPage(tab, nextPage, tab.result?.limit ?? tab.limit);
       if (!tab?.sourceTablePreview) return;
       const { schema: s, table: t } = tab.sourceTablePreview;
       const lim = tab.limit || 500;
@@ -982,12 +999,16 @@ export default function App() {
         sourcePreview: tab.sourceTablePreview,
       });
     },
-    [handleRunSQL],
+    [handleRunSQL, readResultPage],
   );
 
   const handleChangePageSize = useCallback(
     (tabId: string, newLimit: number) => {
       const tab = tabsRef.current.find((t) => t.id === tabId);
+      if (tab?.kind === 'console') {
+        setTabs((prev) => prev.map((x) => (x.id === tabId ? { ...x, limit: newLimit } : x)));
+        readResultPage(tab, 0, newLimit);
+      }
       if (!tab?.sourceTablePreview) return;
       const { schema: s, table: t } = tab.sourceTablePreview;
       const sql = buildTableSelectSQL(s, t, tab.whereClause ?? '', tab.orderByClause ?? '', newLimit, 0, primaryKeyOfRef.current(tab.database, s, t));
@@ -1000,7 +1021,7 @@ export default function App() {
         sourcePreview: tab.sourceTablePreview,
       });
     },
-    [handleRunSQL],
+    [handleRunSQL, readResultPage],
   );
 
   const handleApplyWhereOrder = useCallback(
@@ -1043,8 +1064,38 @@ export default function App() {
     [handleRunSQL],
   );
 
+  /** Counts the rows of the console result in view, in its console: it may read temporary tables. */
+  const countResultRows = useCallback(async (tab: ConsoleTab): Promise<number | null> => {
+    const at = tab.activeResult;
+    const shown = tab.results[at];
+    if (!isPageable(shown)) return null;
+    const sql = countSql(shown.sql);
+    if (liveRef.current && !(await confirmHeavyRef.current(heavyStatements(sql)))) return null;
+    const note = (counted: Partial<ResultTab>, tx: Partial<ConsoleTab> = {}) =>
+      setTabs((prev) =>
+        prev.map((x) =>
+          x.id === tab.id
+            ? { ...x, ...tx, results: x.results.map((r, i) => (i === at && r.sql === shown.sql ? { ...r, ...counted } : r)) }
+            : x,
+        ),
+      );
+    note({ counting: true });
+    try {
+      const res = await executeQuery(sql, generateQueryId(), 1, tab.database, consoleRefOf(tab));
+      const total = Number(res.rows[0]?.[0]);
+      note({ counting: false, total }, { txStatus: res.txStatus ?? 'idle' });
+      return total;
+    } catch (err) {
+      const info: ApiErrorInfo =
+        err instanceof ApiError ? err.info : { code: 'INTERNAL_ERROR', message: 'Counting failed.' };
+      note({ counting: false }, info.txStatus ? { txStatus: info.txStatus } : {});
+      return null;
+    }
+  }, []);
+
   const handleCountRows = useCallback(async (tabId: string): Promise<number | null> => {
     const tab = tabsRef.current.find((t) => t.id === tabId);
+    if (tab?.kind === 'console') return countResultRows(tab);
     if (!tab?.sourceTablePreview) return null;
     const { schema: s, table: t } = tab.sourceTablePreview;
     const w = (tab.whereClause ?? '').trim();
@@ -1066,18 +1117,19 @@ export default function App() {
       setTabs((prev) => prev.map((x) => (x.id === tabId ? { ...x, countingRows: false } : x)));
       return null;
     }
-  }, []);
+  }, [countResultRows]);
 
   const handleGoLastPage = useCallback(
     async (tabId: string) => {
       const tab = tabsRef.current.find((t) => t.id === tabId);
-      if (!tab?.sourceTablePreview) return;
-      let total = tab.totalRowCount ?? null;
+      if (!tab) return;
+      const inConsole = tab.kind === 'console';
+      let total = (inConsole ? tab.results[tab.activeResult]?.total : tab.totalRowCount) ?? null;
       if (total === null) {
         total = await handleCountRows(tabId);
       }
       if (total === null) return;
-      const lim = tab.limit || 500;
+      const lim = (inConsole && tab.result?.limit) || tab.limit || 500;
       const lastPage = Math.max(0, Math.ceil(total / lim) - 1);
       handleChangePage(tabId, lastPage);
     },
@@ -1502,7 +1554,8 @@ export default function App() {
         const refreshSQL = shownSql(tab);
         if (isReadOnlySql(refreshSQL)) {
           void handleRunSQL(tabId, refreshSQL, {
-            limitOverride: tab.limit,
+            limitOverride: tab.kind === 'console' ? tab.result.limit : tab.limit,
+            resultPage: tab.results[tab.activeResult]?.page,
             keepNotice: notice,
             sourcePreview: tab.sourceTablePreview,
             replaceResult: tab.activeResult,
@@ -1642,7 +1695,7 @@ export default function App() {
 
   /** Runs the user's SQL, after asking about its parameters and what it would lose or change unasked. */
   const handleRunUserSQL = useCallback(
-    (tabId: string, written: string, options: { docFrom?: number; replaceResult?: number } = {}) => {
+    (tabId: string, written: string, options: { docFrom?: number; replaceResult?: number; resultPage?: number; limitOverride?: number } = {}) => {
       guardTab(tabId, 'reload', () => withParams(written, (sql) => {
         const run = () => void handleRunSQL(tabId, sql, options);
         const unbounded = unboundedStatements(sql);
@@ -1675,7 +1728,11 @@ export default function App() {
     (tabId: string) => {
       const tab = tabsRef.current.find((t) => t.id === tabId);
       if (!tab || !shownSql(tab).trim()) return;
-      handleRunUserSQL(tabId, shownSql(tab), { replaceResult: tab.activeResult });
+      handleRunUserSQL(tabId, shownSql(tab), {
+        replaceResult: tab.activeResult,
+        resultPage: tab.results[tab.activeResult]?.page,
+        limitOverride: tab.result?.limit,
+      });
     },
     [handleRunUserSQL],
   );

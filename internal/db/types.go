@@ -264,6 +264,8 @@ type QueryRequest struct {
 	SQL      string `json:"sql"`
 	QueryID  string `json:"queryId"`
 	Limit    int    `json:"limit"`
+	// Offset is how many rows of each result are read past before the first one returned.
+	Offset int `json:"offset,omitempty"`
 }
 
 // InsertRow represents a single row insertion in POST /api/data/mutate.

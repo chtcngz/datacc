@@ -1,5 +1,5 @@
 import { withUniqueNames } from './resultSource.ts';
-import { splitStatements } from './sqlStatement.ts';
+import { isReadOnlySql, maskSql, splitStatements } from './sqlStatement.ts';
 import type { PendingChanges, QueryResponse, ResultSet } from './types';
 
 /** One result of a run, with the statement that gave it. */
@@ -10,6 +10,27 @@ export interface ResultTab {
   result: QueryResponse;
   /** Stays when the console runs something else. */
   pinned?: boolean;
+  /** The page of rows in view, from 0. */
+  page?: number;
+  /** All rows of the query, once counted. */
+  total?: number | null;
+  counting?: boolean;
+}
+
+/** Whether another page can be read: that runs the statement again, so it must be one that only reads. */
+export function isPageable(tab: ResultTab | undefined): tab is ResultTab {
+  return (
+    tab !== undefined &&
+    tab.result.columns.length > 0 &&
+    isReadOnlySql(tab.sql) &&
+    splitStatements(tab.sql).length === 1 &&
+    !/^\s*show\b/i.test(maskSql(tab.sql))
+  );
+}
+
+/** Counts the rows of a query. The line break ends a comment that the query may end with. */
+export function countSql(sql: string): string {
+  return `SELECT count(*) FROM (${splitStatements(sql)[0].sql}\n) AS counted;`;
 }
 
 const MAX_TITLE = 32;
