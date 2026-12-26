@@ -83,7 +83,7 @@ import { pinTab, tabAfterClosing } from './tabList';
 import { ident, qualified } from './tableSql';
 import { sourceTables } from './resultSource';
 import { afterRun, resultTabsOf, withAppliedChanges } from './resultTabs';
-import { lastConsoleNumber, readWorkspace, saveWorkspace, type SavedTab } from './savedWorkspace';
+import { nextConsoleTitle, readWorkspace, saveWorkspace, type SavedTab } from './savedWorkspace';
 import { pagedOrderBy } from './sortClause';
 import { startEngine } from './startEngine';
 import { heavyStatements, isReadOnlySql, unboundedStatements, type HeavyStatement } from './sqlStatement';
@@ -239,7 +239,6 @@ function formatStatusDuration(ms: number): string {
 
 export default function App() {
   const hasURLThemeRef = useRef(initialBootstrap.urlTheme !== null);
-  const consoleSeqRef = useRef(1);
 
   const [stage, setStage] = useState<AppStage>('loading');
   const [authError, setAuthError] = useState('');
@@ -459,7 +458,6 @@ export default function App() {
         workspaceReadRef.current = true;
         if (saved) {
           const restored = saved.tabs.map(restoreTab);
-          consoleSeqRef.current = Math.max(consoleSeqRef.current, lastConsoleNumber(restored));
           setTabs(restored);
           setActiveTabId(restored[saved.active].id);
         }
@@ -1094,10 +1092,9 @@ export default function App() {
 
   // A new console runs in the database given, else in that of the tab in view.
   const handleAddTab = useCallback((database?: string) => {
-    consoleSeqRef.current += 1;
     const inView = tabsRef.current.find((t) => t.id === activeTabId)?.database ?? '';
-    const newTab = createTab(`console_${consoleSeqRef.current}`, database ?? inView, '', null, 'console');
-    setTabs((prev) => [...prev, newTab]);
+    const newTab = createTab('', database ?? inView, '', null, 'console');
+    setTabs((prev) => [...prev, { ...newTab, title: nextConsoleTitle(prev) }]);
     setActiveTabId(newTab.id);
   }, [activeTabId]);
 
@@ -1193,8 +1190,7 @@ export default function App() {
       if (t.running && t.activeQueryId) void cancelQuery(t.activeQueryId).catch(() => {});
       if (t.kind === 'console') closeConsole(t.id);
     }
-    if (closing.length === tabsRef.current.length) consoleSeqRef.current += 1;
-    const fresh = createTab(`console_${consoleSeqRef.current}`, closing[0].database, '', null, 'console');
+    const fresh = createTab(nextConsoleTitle([]), closing[0].database, '', null, 'console');
     setTabs((prev) => {
       const remaining = prev.filter((t) => !gone.has(t.id));
       setActiveTabId((active) => tabAfterClosing(prev, active, gone) ?? fresh.id);
