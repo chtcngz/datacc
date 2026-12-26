@@ -345,9 +345,12 @@ export function mutateData(payload: MutateRequest): Promise<MutateResponse> {
   });
 }
 
+/** The formats in which the server writes all rows of a query. */
+export type ServerFormat = 'csv' | 'json' | 'xlsx';
+
 export async function exportQueryBlob(payload: ConsoleRef & {
   sql: string;
-  format: 'csv' | 'json';
+  format: ServerFormat;
   limit?: number;
   filename?: string;
   database: string;
@@ -383,6 +386,15 @@ export async function exportQueryBlob(payload: ConsoleRef & {
   const outcome = await outcomeOf();
   if (outcome?.error) throw new Error(cutExportMessage(outcome));
   return { blob, filename, outcome };
+}
+
+/** Makes an Excel file of rows. `cut` is how many texts were too long for a cell. */
+export async function fetchXlsx(columns: { name: string; type: string }[], rows: unknown[][]): Promise<{ blob: Blob; cut: number }> {
+  const headers = new Headers({ 'Content-Type': 'application/json' });
+  if (inMemoryAuthToken) headers.set('X-Auth-Token', inMemoryAuthToken);
+  const resp = await fetch('./api/xlsx', { method: 'POST', headers, body: JSON.stringify({ columns, rows }), credentials: 'omit' });
+  if (!resp.ok) throw await parseErrorResponse(resp);
+  return { blob: await resp.blob(), cut: Number(resp.headers.get('X-Cut-Cells')) || 0 };
 }
 
 /** Copies rows (see copyCsv) into a table, made first if `createSql` is given. All go in or none. */

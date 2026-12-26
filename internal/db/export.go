@@ -1,9 +1,9 @@
 package db
 
 import (
+	"bufio"
 	"bytes"
 	"context"
-	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"datacc/internal/xlsx"
 )
 
 // ClampExportLimit applies default (50000) and upper bound (100000).
@@ -99,7 +101,7 @@ func DeduplicateColumnNames(cols []string) []string {
 	return out
 }
 
-// ExportQuery streams PostgreSQL query results directly to w as CSV or JSON.
+// ExportQuery streams PostgreSQL query results directly to w as CSV, JSON or an Excel file.
 // setHeaders is invoked ONLY after the query executes without initial error so callers can
 // return a standard JSON error response on SQL failures.
 func (m *Manager) ExportQuery(
@@ -112,8 +114,9 @@ func (m *Manager) ExportQuery(
 		return newBadRequest("sql must not be empty")
 	}
 	format := strings.ToLower(strings.TrimSpace(req.Format))
-	if format != "csv" && format != "json" {
-		return newBadRequest("format must be csv or json")
+	contentType, ok := ExportFormats[format]
+	if !ok {
+		return newBadRequest("format must be csv, json or xlsx")
 	}
 	limit := ClampExportLimit(req.Limit)
 
@@ -215,21 +218,25 @@ func (m *Manager) ExportQuery(
 		colNames[i] = fd.Name
 	}
 
-	if format == "csv" {
-		filename := SanitizeExportFilename(req.Filename, "export", ".csv")
-		if setHeaders != nil {
-			setHeaders(filename, "text/csv; charset=utf-8")
-		}
-		out.Rows, out.Truncated, err = streamCSV(w, rows, colNames, colTypes, m.typeCache.Lookup, limit, stop)
-		return err
-	}
-
-	filename := SanitizeExportFilename(req.Filename, "export", ".json")
 	if setHeaders != nil {
-		setHeaders(filename, "application/json; charset=utf-8")
+		setHeaders(SanitizeExportFilename(req.Filename, "export", "."+format), contentType)
 	}
-	out.Rows, out.Truncated, err = streamJSON(w, rows, colNames, colTypes, m.typeCache.Lookup, limit, stop)
+	switch format {
+	case "csv":
+		out.Rows, out.Truncated, err = streamCSV(w, rows, colNames, colTypes, m.typeCache.Lookup, limit, stop)
+	case "json":
+		out.Rows, out.Truncated, err = streamJSON(w, rows, colNames, colTypes, m.typeCache.Lookup, limit, stop)
+	case "xlsx":
+		out.Rows, out.Truncated, out.CutCells, err = streamXLSX(w, rows, colNames, colTypes, m.typeCache.Lookup, limit, stop)
+	}
 	return err
+}
+
+// ExportFormats are the formats of ExportQuery with their content types.
+var ExportFormats = map[string]string{
+	"csv":  "text/csv; charset=utf-8",
+	"json": "application/json; charset=utf-8",
+	"xlsx": xlsx.ContentType,
 }
 
 // transferTimeout is the time limit of an export or import, which also waits for the network.
@@ -243,6 +250,16 @@ func closeRows(rows pgx.Rows, stop *stopper) error {
 	})
 }
 
+// csvField is a field of a CSV line. NULL is an empty one and an empty text a quoted one, as in
+// PostgreSQL's own COPY, so that an import tells them apart.
+func csvField(val any) string {
+	s := formatCSVCell(val)
+	if (s == "" && val != nil) || strings.ContainsAny(s, "\",\r\n") || strings.HasPrefix(s, " ") {
+		return `"` + strings.ReplaceAll(s, `"`, `""`) + `"`
+	}
+	return s
+}
+
 func streamCSV(
 	w io.Writer,
 	rows pgx.Rows,
@@ -252,12 +269,15 @@ func streamCSV(
 	limit int,
 	stop *stopper,
 ) (count int, truncated bool, err error) {
-	cw := csv.NewWriter(w)
-	if err := cw.Write(colNames); err != nil {
+	bw := bufio.NewWriter(w)
+	record := make([]string, len(colNames))
+	for i, name := range colNames {
+		record[i] = csvField(name)
+	}
+	if _, err := bw.WriteString(strings.Join(record, ",") + "\n"); err != nil {
 		return count, truncated, err
 	}
 
-	record := make([]string, len(colNames))
 	for rows.Next() {
 		if count >= limit {
 			truncated = true
@@ -265,23 +285,62 @@ func streamCSV(
 		}
 		raws := rows.RawValues()
 		for i := range colNames {
+			record[i] = ""
 			if i < len(raws) {
-				val := ConvertValue(raws[i], colTypes[i], lookup)
-				record[i] = formatCSVCell(val)
-			} else {
-				record[i] = ""
+				record[i] = csvField(ConvertValue(raws[i], colTypes[i], lookup))
 			}
 		}
-		if err := cw.Write(record); err != nil {
+		if _, err := bw.WriteString(strings.Join(record, ",") + "\n"); err != nil {
 			return count, truncated, err
 		}
 		count++
 	}
-	cw.Flush()
-	if err := closeRows(rows, stop); err != nil {
+	if err := bw.Flush(); err != nil {
 		return count, truncated, err
 	}
-	return count, truncated, cw.Error()
+	return count, truncated, closeRows(rows, stop)
+}
+
+func streamXLSX(
+	w io.Writer,
+	rows pgx.Rows,
+	colNames []string,
+	colTypes []TypeInfo,
+	lookup TypeLookup,
+	limit int,
+	stop *stopper,
+) (count int, truncated bool, cut int, err error) {
+	cols := make([]xlsx.Column, len(colNames))
+	for i := range cols {
+		cols[i] = xlsx.Column{Name: colNames[i], Type: colTypes[i].Name}
+	}
+	sheet, err := xlsx.NewWriter(w, cols)
+	if err != nil {
+		return 0, false, 0, err
+	}
+	cells := make([]any, len(cols))
+	for rows.Next() {
+		if count >= limit {
+			truncated = true
+			break
+		}
+		raws := rows.RawValues()
+		for i := range cells {
+			cells[i] = nil
+			if i < len(raws) {
+				cells[i] = ConvertValue(raws[i], colTypes[i], lookup)
+			}
+		}
+		if err := sheet.Row(cells); err != nil {
+			return count, truncated, sheet.Cut, err
+		}
+		count++
+	}
+	// Closed only after the last error the rows can have: a file cut off must not look whole.
+	if err := closeRows(rows, stop); err != nil {
+		return count, truncated, sheet.Cut, err
+	}
+	return count, truncated, sheet.Cut, sheet.Close()
 }
 
 func streamJSON(

@@ -2,12 +2,14 @@ package api
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -15,6 +17,7 @@ import (
 	"datacc/internal/db"
 	"datacc/internal/kafka"
 	"datacc/internal/natsstudio"
+	"datacc/internal/xlsx"
 )
 
 type healthResponse struct {
@@ -307,10 +310,10 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	format := strings.ToLower(strings.TrimSpace(req.Format))
-	if format != "csv" && format != "json" {
+	if _, ok := db.ExportFormats[format]; !ok {
 		writeError(w, http.StatusBadRequest, ErrorDetail{
 			Code:    "BAD_REQUEST",
-			Message: "format must be csv or json",
+			Message: "format must be csv, json or xlsx",
 		})
 		return
 	}
@@ -339,6 +342,39 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 		log.Printf("api: export ended early: %v", err)
 		panic(http.ErrAbortHandler)
 	}
+}
+
+// maxXLSXBodyBytes bounds the rows of a grid's page that are made an Excel file.
+const maxXLSXBodyBytes = 128 << 20
+
+// handleXLSX makes an Excel file of the rows in the body: those the grid shows, with their edits.
+func (s *Server) handleXLSX(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Columns []xlsx.Column `json:"columns"`
+		Rows    [][]any       `json:"rows"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxXLSXBodyBytes))
+	dec.UseNumber()
+	if err := dec.Decode(&req); err != nil || len(req.Columns) == 0 {
+		writeError(w, http.StatusBadRequest, ErrorDetail{Code: "BAD_REQUEST", Message: "columns and rows are required"})
+		return
+	}
+	var file bytes.Buffer
+	sheet, err := xlsx.NewWriter(&file, req.Columns)
+	for i := 0; err == nil && i < len(req.Rows); i++ {
+		err = sheet.Row(req.Rows[i])
+	}
+	if err == nil {
+		err = sheet.Close()
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, ErrorDetail{Code: "BAD_REQUEST", Message: err.Error()})
+		return
+	}
+	w.Header().Set("Content-Type", xlsx.ContentType)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Cut-Cells", strconv.Itoa(sheet.Cut))
+	_, _ = w.Write(file.Bytes())
 }
 
 func (s *Server) toSessionResponse(info db.SessionInfo) sessionResponse {

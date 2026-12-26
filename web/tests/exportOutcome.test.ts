@@ -12,3 +12,8 @@ test('an export with fewer rows than there are says so', () => {
   assert.equal(truncatedExportNotice({ rows: 5, truncated: false }), null);
   assert.equal(truncatedExportNotice(undefined), null);
 });
+
+test('texts cut for Excel are told, with the missing rows', () => {
+  assert.match(truncatedExportNotice({ rows: 5, truncated: false, cutCells: 1 })!, /^1 text was cut to 32,767/);
+  assert.match(truncatedExportNotice({ rows: 100000, truncated: true, cutCells: 2 })!, /first 100,000 rows.*2 texts were cut/);
+});

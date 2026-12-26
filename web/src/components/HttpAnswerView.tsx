@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { writeClipboard } from '../clipboard';
 import { jsonParts, prettyJson, sizeText, type HttpAnswer } from '../httpRequest';
 import { triggerBlobDownload } from '../sqlPreview';
 import { HttpIcon } from './Icons';
@@ -115,7 +116,7 @@ export function HttpAnswerView({ outcome, sending }: { outcome?: HttpOutcome; se
             type="button"
             className="btn"
             onClick={() =>
-              void navigator.clipboard.writeText(text).then(
+              void writeClipboard(text).then(
                 () => {
                   setCopied(true);
                   window.setTimeout(() => setCopied(false), 1500);

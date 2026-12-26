@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { columnMetaOf, editableCells, withUniqueNames } from '../src/resultSource.ts';
-import { buildCSVFromGrid, buildPreviewSQL, changesByTable } from '../src/sqlPreview.ts';
+import { buildDelimitedFromGrid, buildPreviewSQL, changesByTable } from '../src/sqlPreview.ts';
 import type { QueryColumn, QueryResponse, ResultTableMeta } from '../src/types.ts';
 
 const col = (name: string, table?: number, column = name, editable = table !== undefined): QueryColumn => ({
@@ -30,7 +30,7 @@ test('columns of the same name get names of their own', () => {
   assert.equal(join.columns[2].label, 'id');
   const taken = withUniqueNames(response({ columns: [col('a'), col('a'), col('a_2')] }));
   assert.deepEqual(taken.columns.map((c) => c.name), ['a', 'a_3', 'a_2']);
-  assert.match(buildCSVFromGrid(join), /^id,note,id,who,two\r\n/);
+  assert.match(buildDelimitedFromGrid(join, ','), /^id,note,id,who,two\r\n/);
 });
 
 test('a column knows its table column, also under an alias', () => {

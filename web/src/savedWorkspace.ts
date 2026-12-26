@@ -1,3 +1,4 @@
+import type { CopySettings } from './copyFormat';
 import type { ConsoleTab } from './types';
 
 /** What of a tab outlives a page reload: its text and place, not its results or connection. */
@@ -19,11 +20,14 @@ export interface SavedWorkspace {
   version: 1;
   tabs: SavedTab[];
   active: number;
+  /** Read with readCopySettings. */
+  copy?: unknown;
 }
 
-export function saveWorkspace(tabs: ConsoleTab[], activeTabId: string): SavedWorkspace {
+export function saveWorkspace(tabs: ConsoleTab[], activeTabId: string, copy?: CopySettings): SavedWorkspace {
   return {
     version: 1,
+    ...(copy ? { copy } : {}),
     active: Math.max(0, tabs.findIndex((t) => t.id === activeTabId)),
     tabs: tabs.map((t) => ({
       kind: t.kind,
@@ -67,12 +71,12 @@ function readTab(raw: unknown): SavedTab | null {
 /** Reads what the server kept; null if there is nothing usable. */
 export function readWorkspace(raw: unknown): SavedWorkspace | null {
   if (typeof raw !== 'object' || raw === null) return null;
-  const { version, tabs, active } = raw as Partial<SavedWorkspace>;
+  const { version, tabs, active, copy } = raw as Partial<SavedWorkspace>;
   if (version !== 1 || !Array.isArray(tabs)) return null;
   const read = tabs.map(readTab).filter((t): t is SavedTab => t !== null);
   if (read.length === 0) return null;
   const index = typeof active === 'number' ? Math.min(Math.max(0, Math.trunc(active)), read.length - 1) : 0;
-  return { version: 1, tabs: read, active: index };
+  return { version: 1, tabs: read, active: index, copy };
 }
 
 /** Names a new console: the lowest console_N no open tab has, so closed numbers are used again. */

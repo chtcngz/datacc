@@ -16,6 +16,7 @@ import {
 import { createTableSql } from '../tableSql';
 import type { TableInfo } from '../types';
 import { useReturnFocus } from '../useReturnFocus';
+import { readXlsx, type XlsxSheet } from '../xlsxFile';
 import { CloseIcon } from './Icons';
 
 export interface ImportTarget {
@@ -50,7 +51,9 @@ export function ImportDialog({
   useReturnFocus();
   const { file, schema, table } = target;
   const isJson = /\.(json|jsonl|ndjson)$/i.test(file.name);
-  const [source, setSource] = useState<{ text: string; encoding: string } | null>(null);
+  const isExcel = /\.xlsx?$/i.test(file.name);
+  const [source, setSource] = useState<{ text: string; encoding: string } | { sheets: XlsxSheet[] } | null>(null);
+  const [sheet, setSheet] = useState(0);
   const [delimiter, setDelimiter] = useState(',');
   const [hasHeader, setHasHeader] = useState(true);
   const [name, setName] = useState(() => table?.name ?? file.name.replace(/\.[^.]*$/, ''));
@@ -66,9 +69,22 @@ export function ImportDialog({
       return;
     }
     file.arrayBuffer().then(
-      (buffer) => {
+      async (buffer) => {
+        const bytes = new Uint8Array(buffer);
+        if (isExcel) {
+          try {
+            const sheets = await readXlsx(bytes);
+            if (!live) return;
+            // The first sheet with rows is most likely the wanted one.
+            setSheet(Math.max(0, sheets.findIndex((s) => s.rows.length > 0)));
+            setSource({ sheets });
+          } catch (err) {
+            if (live) setError(err instanceof Error ? err.message : 'The file could not be read.');
+          }
+          return;
+        }
         if (!live) return;
-        const decoded = decodeText(new Uint8Array(buffer));
+        const decoded = decodeText(bytes);
         setDelimiter(guessDelimiter(decoded.text));
         setSource(decoded);
       },
@@ -77,17 +93,19 @@ export function ImportDialog({
     return () => {
       live = false;
     };
-  }, [file]);
+  }, [file, isExcel]);
 
   const parsed = useMemo((): { data: ImportData | null; problem: string | null } => {
     if (!source) return { data: null, problem: null };
     try {
-      const data = isJson ? parseJsonRows(source.text) : withHeader(parseCsv(source.text, delimiter), hasHeader);
+      const data = 'sheets' in source
+        ? withHeader(source.sheets[sheet]?.rows ?? [], hasHeader)
+        : isJson ? parseJsonRows(source.text) : withHeader(parseCsv(source.text, delimiter), hasHeader);
       return data.rows.length > 0 ? { data, problem: null } : { data: null, problem: 'The file has no rows.' };
     } catch (err) {
       return { data: null, problem: err instanceof Error ? err.message : 'The file could not be read.' };
     }
-  }, [source, isJson, delimiter, hasHeader]);
+  }, [source, sheet, isJson, delimiter, hasHeader]);
   const { data } = parsed;
 
   useEffect(() => {
@@ -187,10 +205,23 @@ export function ImportDialog({
               <span>
                 {file.name}
                 {data && ` · ${data.rows.length.toLocaleString('en-US')} rows`}
-                {source && ` · ${source.encoding}`}
+                {source && 'encoding' in source && ` · ${source.encoding}`}
               </span>
               {!isJson && (
                 <>
+                  {source && 'sheets' in source && source.sheets.length > 1 && (
+                    <label className="structure-check">
+                      <span>Sheet</span>
+                      <select className="limit-select" value={sheet} onChange={(e) => setSheet(Number(e.target.value))}>
+                        {source.sheets.map((s, i) => (
+                          <option key={i} value={i}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {!isExcel && (
                   <label className="structure-check">
                     <span>Delimiter</span>
                     <select className="limit-select" value={delimiter} onChange={(e) => setDelimiter(e.target.value)}>
@@ -201,6 +232,7 @@ export function ImportDialog({
                       ))}
                     </select>
                   </label>
+                  )}
                   <label className="structure-check">
                     <input type="checkbox" checked={hasHeader} onChange={(e) => setHasHeader(e.target.checked)} />
                     <span>First row has the names</span>

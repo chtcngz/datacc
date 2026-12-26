@@ -225,21 +225,16 @@ export function buildRowUpdateSQL(
   result: QueryResponse,
   effectiveRow: unknown[],
   originalRow?: unknown[],
+  /** The columns to set; the primary key is set only if there is nothing else. */
+  cols: number[] = result.columns.map((_, i) => i),
 ): string {
   const qualified = getQualifiedTableName(result);
   const pkSet = new Set(result.table?.primaryKey ?? []);
-  const setParts: string[] = [];
-  for (let i = 0; i < result.columns.length; i++) {
+  const others = cols.filter((i) => !pkSet.has(result.columns[i].name));
+  const setParts = (others.length > 0 ? others : cols).map((i) => {
     const c = result.columns[i];
-    if (pkSet.has(c.name)) continue;
-    setParts.push(`${quoteIdent(c.name || 'column')} = ${formatSQLLiteral(effectiveRow[i], c.dataType)}`);
-  }
-  if (setParts.length === 0) {
-    for (let i = 0; i < result.columns.length; i++) {
-      const c = result.columns[i];
-      setParts.push(`${quoteIdent(c.name || 'column')} = ${formatSQLLiteral(effectiveRow[i], c.dataType)}`);
-    }
-  }
+    return `${quoteIdent(c.name || 'column')} = ${formatSQLLiteral(effectiveRow[i], c.dataType)}`;
+  });
   const where = buildWhereClauseFromRow(result, originalRow ?? effectiveRow);
   return `UPDATE ${qualified} SET ${setParts.join(', ')} WHERE ${where};`;
 }
@@ -318,8 +313,12 @@ function changeStatements(payload: TableChanges, colTypeMap: Map<string, string>
   return lines;
 }
 
-function escapeCSVField(value: string): string {
-  if (/[",\r\n]/.test(value)) {
+function delimitedField(cell: unknown, delim: ',' | '\t'): string {
+  const value = cellToCSVString(cell);
+  // An empty text is quoted, so that it does not come back as NULL. In tab-separated text a quote only
+  // counts as the first character.
+  const special = delim === ',' ? /[",\r\n]/ : /[\t\r\n]|^"/;
+  if (cell === '' || special.test(value)) {
     return `"${value.replace(/"/g, '""')}"`;
   }
   return value;
@@ -336,22 +335,13 @@ function cellToCSVString(value: unknown): string {
   }
 }
 
-export function buildCSVFromGrid(result: QueryResponse): string {
-  const header = result.columns.map((c) => escapeCSVField(c.label ?? c.name)).join(',');
-  const lines = [header];
-  for (const row of result.rows) {
-    const fields = result.columns.map((_, i) => escapeCSVField(cellToCSVString(row[i])));
-    lines.push(fields.join(','));
-  }
-  return lines.join('\r\n') + '\r\n';
-}
-
-export function buildDelimitedFromGrid(result: QueryResponse, delim: string): string {
-  const lines = [result.columns.map((c) => c.label ?? c.name).join(delim)];
-  for (const row of result.rows) {
-    lines.push(row.map((v) => cellToCSVString(v).replace(/\r?\n|\t/g, ' ')).join(delim));
-  }
-  return lines.join('\n');
+export function buildDelimitedFromGrid(result: QueryResponse, delim: ',' | '\t', header = true): string {
+  const eol = delim === ',' ? '\r\n' : '\n';
+  const names = result.columns.map((c) => c.label ?? c.name);
+  const lines = (header ? [names, ...result.rows] : result.rows).map((row) =>
+    row.map((v) => delimitedField(v, delim)).join(delim),
+  );
+  return lines.map((line) => line + eol).join('');
 }
 
 export function buildMarkdownFromGrid(result: QueryResponse): string {
@@ -366,7 +356,7 @@ export function buildMarkdownFromGrid(result: QueryResponse): string {
   for (const row of result.rows) {
     lines.push(`| ${row.map(esc).join(' | ')} |`);
   }
-  return lines.join('\n');
+  return lines.join('\n') + '\n';
 }
 
 export function deduplicateColumnNames(cols: string[]): string[] {
@@ -390,7 +380,8 @@ export function buildJSONFromGrid(result: QueryResponse): string {
   const records = result.rows.map((row) => {
     const obj: Record<string, unknown> = {};
     for (let i = 0; i < keys.length; i++) {
-      obj[keys[i]] = row[i] === undefined ? null : row[i];
+      // undefined: a cell that is not selected, or a DEFAULT.
+      if (row[i] !== undefined) obj[keys[i]] = row[i];
     }
     return obj;
   });

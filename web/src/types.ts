@@ -202,6 +202,8 @@ export interface ExportOutcome {
   /** There were more rows than an export takes. */
   truncated: boolean;
   error?: string;
+  /** Texts that were too long for a cell of Excel. */
+  cutCells?: number;
 }
 
 export interface ConnectPayload {

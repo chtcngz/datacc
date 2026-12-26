@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { nextConsoleTitle, readWorkspace, saveWorkspace } from '../src/savedWorkspace.ts';
+import { readCopySettings } from '../src/copyFormat.ts';
 import type { ConsoleTab } from '../src/types.ts';
 
 const tab = (over: Partial<ConsoleTab>) =>
@@ -45,4 +46,12 @@ test('closing and opening consoles does not make the number grow', () => {
   }
   // The last tab closed: the console put in its place starts over.
   assert.equal(nextConsoleTitle([]), 'console_1');
+});
+
+test('the format that Ctrl+C copies in is kept, and an unknown one left out', () => {
+  const copy = { format: 'insert', header: true, file: 'xlsx' } as const;
+  const read = readWorkspace(JSON.parse(JSON.stringify(saveWorkspace([tab({})], 'a', copy))))!;
+  assert.deepEqual(readCopySettings(read.copy), copy);
+  assert.deepEqual(readCopySettings({ format: 'xlsx', header: 1, file: 'csv' }), { file: 'csv' });
+  assert.deepEqual(readCopySettings(undefined), {});
 });

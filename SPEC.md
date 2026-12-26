@@ -15,7 +15,7 @@ Bu doküman, `FROM scratch` tabanlı, tek binary çalışan, DataGrip benzeri ID
 **Faz 2 Dahil:**
 - `POST /api/query` yanıtında otomatik düzenlenebilirlik ve kaynak tablo meta verisi (`table`, kolon bazlı `editable`).
 - Primary Key tabanlı atomik transaction ile görsel/inline CRUD: `POST /api/data/mutate` (`DELETE` → `UPDATE` → `INSERT`, `ROW_CONFLICT` koruması, `DEFAULT` değer desteği, SQL önizleme).
-- Akışlı (streaming) CSV ve JSON dışa aktarma: `POST /api/export` (`csv` / `json`, `100000` satıra kadar) + mevcut grid anlık indirme.
+- Akışlı (streaming) CSV, JSON ve Excel dışa aktarma: `POST /api/export` (`csv` / `json` / `xlsx`, `100000` satıra kadar) + mevcut grid anlık indirme.
 
 **Faz 3 (Redis) Dahil:**
 - `ENV` (`REDIS_HOST` vb.) ile otomatik veya bellek-içi manuel Redis bağlantısı (`internal/redis`, sıfır harici Go bağımlılığı — saf Go RESP2 TCP/TLS istemcisi).
@@ -507,14 +507,15 @@ datacc, bağlandığı sunucuya yük olmamalıdır:
   "filename": "big_items"
 }
 ```
-  - `format`: `"csv"` veya `"json"` (aksi halde `400 BAD_REQUEST`).
+  - `format`: `"csv"`, `"json"` veya `"xlsx"` (aksi halde `400 BAD_REQUEST`).
   - `limit`: Belirtilmezse veya `<= 0` ise varsayılan `50000`, üst sınır `100000`.
-  - `filename`: İsteğe bağlı dosya adı kökü (güvenli karakterlere temizlenir, `.csv` veya `.json` uzantısı eklenir).
+  - `filename`: İsteğe bağlı dosya adı kökü (güvenli karakterlere temizlenir, `.csv`, `.json` veya `.xlsx` uzantısı eklenir).
 - **Davranış:**
   - Sorgu hatası varsa yanıt başlığı yazılmadan önce standart JSON hata şeması (`400 SQL_ERROR`, vb.) döner.
   - Sorgu başarılıysa satırlar bellekte biriktirilmeden doğrudan `http.ResponseWriter` üzerine akıtılır:
-    - **`csv`:** `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment; filename="<name>.csv"`. İlk satır başlıklar (RFC 4180 `encoding/csv`). SQL `NULL` ve `''` → boş alan `""`, `JSON`/`JSONB`/`ARRAY` → kompakt JSON metni, diğer tipler kayıpsız string.
+    - **`csv`:** `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment; filename="<name>.csv"`. İlk satır başlıklar (RFC 4180 `encoding/csv`). SQL `NULL` → boş alan, `''` → tırnaklı boş alan (`""`; içe aktarma ikisini ayırır), `JSON`/`JSONB`/`ARRAY` → kompakt JSON metni, diğer tipler kayıpsız string.
     - **`json`:** `Content-Type: application/json; charset=utf-8`, `Content-Disposition: attachment; filename="<name>.json"`. Her satır `{ "<colName>": <losslessValue>, ... }` nesnesi olarak JSON dizisi şeklinde yazılır (tekrarlı kolon adları `col`, `col_2` olarak tekilleştirilir; `NULL` → `null`, `""` → `""`, `JSONB` → yapısal JSON, `ARRAY` → yapısal dizi, `NUMERIC` → tam string).
+    - **`xlsx`:** Tek sayfalı Excel dosyası (`internal/xlsx`), ilk satır sabit başlık. Sayılar, `date`, `timestamp` ve `bool` kendi türünde yazılır; 15 basamaktan uzun sayılar ve saat dilimli zamanlar metindir, çünkü Excel onları değiştirir. `NULL` → boş hücre. 32.767 karakterden uzun metin kesilir ve sonuçta `cutCells` ile sayılır.
 
 ---
 
@@ -530,6 +531,9 @@ datacc, bağlandığı sunucuya yük olmamalıdır:
 ```
   - `createSql` doluysa tablo aynı transaction içinde önce oluşturulur. Hata olursa hiçbir satır ve yeni tablo kalmaz; hatanın `detail` alanı satırı ve kolonu söyler.
 - **Yanıt (`200 OK`):** `{ "rows": 2, "durationMs": 3.1 }`
+
+### 5.7.2 `POST /api/xlsx`
+- Tabloda görünen satırlardan (kaydedilmemiş değişiklikleriyle) Excel dosyası yapar: `{ "columns": [{ "name": "id", "type": "int4" }], "rows": [[1], [null]] }` (en çok 128 MB). Yanıt dosyadır; kesilen metin sayısı `X-Cut-Cells` başlığındadır.
 
 ### 5.8 Faz 3 — Redis API Uç Noktaları (`/api/redis/*`)
 Tüm `/api/redis/*` uç noktaları `AUTH_TOKEN` doğrulaması ve subpath (`/explorer/<id>/api/redis/...`) kurallarına tabidir.
@@ -626,7 +630,7 @@ Backend, her hücreyi `rows.RawValues()[i]` ve sütunun `pg_type` bilgisi (`OID`
 - **Üst Panel:** Çoklu SQL konsolu sekmeleri (her sekmenin editör içeriği, `queryId`, çalışma durumu, süresi, sonucu/hatası ve **Faz 2 bekleyen inline CRUD değişiklikleri** bağımsız). CodeMirror 6 PostgreSQL renklendirme ve şema/tablo/kolon otomatik tamamlama. `Ctrl+Enter` / `Cmd+Enter` ile seçili veya imlecin bulunduğu ifadeyi çalıştırma. Sorgu çalışırken **Cancel** butonu (`POST ./api/query/{queryId}/cancel`).
 - **Alt Panel:** TanStack Table + Virtual ile sanal kaydırmalı veri tablosu (40 kolondan genişse kolonlar da yalnız göründükçe çizilir), sabit başlık (kolon adı + veri tipi), satır numarası kolonu. `cell === null` olan hücreler soluk ve *italik* `NULL` etiketiyle; `""` hücreler boş metin olarak; `JSONB` / `ARRAY` hücreler okunaklı JSON metni olarak (`[object Object]` olmadan) gösterilir. Alt durum çubuğunda satır sayısı, `truncated` uyarısı, `durationMs` ve `commandTag` yer alır.
 - **Faz 2 Görsel/Inline CRUD & Export:**
-  - Grid araç çubuğu: `Editable: schema.table (PK: ...)` veya kilitli salt-okunur nedeni (`readOnlyReason`); **`+ Add Row`**, **`Delete Row`**, değişiklik varsa sayaç rozeti + **`Preview SQL`** + **`Revert`** + **`Apply (Ctrl+S / Cmd+S)`**; sağda **`Export ▾`** (`Current Grid CSV/JSON`, `Full Query / Table CSV/JSON` via `fetch('./api/export')` + `X-Auth-Token` + `Blob`).
+  - Grid araç çubuğu: `Editable: schema.table (PK: ...)` veya kilitli salt-okunur nedeni (`readOnlyReason`); **`+ Add Row`**, **`Delete Row`**, değişiklik varsa sayaç rozeti + **`Preview SQL`** + **`Revert`** + **`Apply (Ctrl+S / Cmd+S)`**; sağda **`Copy as ▾`** (`Ctrl+C` biçimi, seçili kalır) ve dışa aktarma düğmesi (biçim + seçili / görünen / tüm satırlar; tümü via `fetch('./api/export')` + `X-Auth-Token` + `Blob`).
   - Inline düzenleme: çift tık / `Enter` / `Edit`; `bool` hızlı seçim; `[NULL]` ve yeni satırlarda `[DEFAULT]` düğmeleri; `JSONB`/`ARRAY` sözdizimi doğrulaması; `UPDATE`/`DELETE` için daima **orijinal** PK değerleri; hata durumunda bekleyen değişikliklerin korunması.
 - **Faz 2.5 DataGrip New UI (Islands Dark & Light) Standartları:**
   - **IDE Kabuğu:** Üst ana bar (`36px`, çift tonlu logo + breadcrumb bağlantı kapsülü), sol dikey Tool Window ikon şeridi (`34px`, Veritabanı Gezgini aç/kapa), birleşik alt IDE durum çubuğu (`24px`, bağlantı durumu + editör `Ln, Col` + sorgu özeti).

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { writeClipboard } from '../clipboard';
 import { Compartment, EditorState, RangeSetBuilder } from '@codemirror/state';
 import {
   Decoration,
@@ -213,7 +214,7 @@ export function DdlViewer({
   const handleCopy = async () => {
     if (!ddlText) return;
     try {
-      await navigator.clipboard.writeText(ddlText);
+      await writeClipboard(ddlText);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1600);
     } catch {
