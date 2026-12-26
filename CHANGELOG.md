@@ -3,6 +3,19 @@
 All notable changes to **datacc** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.0](https://github.com/chtcngz/datacc/compare/v0.16.0...v0.17.0) (2026-12-26)
+
+
+### Features
+
+* JSON opens by depth, colored and copyable everywhere; softer value text ([#55](https://github.com/chtcngz/datacc/issues/55)) ([0b40fc0](https://github.com/chtcngz/datacc/commit/0b40fc0e4ebe3eba844ad497b8459f5d2e7fb9fd))
+
+
+### Bug Fixes
+
+* a click on another engine goes to that service's page in Rıhtım ([#58](https://github.com/chtcngz/datacc/issues/58)) ([a46462c](https://github.com/chtcngz/datacc/commit/a46462cf622c45e5f7ae555e5655c4ae938bf53e))
+* closing a SQL console no longer makes the next one's number grow ([#56](https://github.com/chtcngz/datacc/issues/56)) ([1ed6688](https://github.com/chtcngz/datacc/commit/1ed6688f026dc52069e7eed8fe03b1729f4a6503))
+
 ## [0.16.0](https://github.com/chtcngz/datacc/compare/v0.15.0...v0.16.0) (2026-12-26)
 
 
