@@ -208,6 +208,31 @@ func TestEveryStatementHasAResult(t *testing.T) {
 	}
 }
 
+func TestPagesOfAResult(t *testing.T) {
+	f := newConsoleFixture(t)
+	f.run("c1", "CREATE TEMP TABLE numbers AS SELECT generate_series(1, 25) AS n")
+	page := func(offset int) QueryResponse {
+		t.Helper()
+		r, err := f.m.ExecuteQuery(context.Background(), QueryRequest{
+			ConsoleRef: ConsoleRef{ConsoleID: "c1"}, SQL: "SELECT n FROM numbers ORDER BY n -- all", Limit: 10, Offset: offset,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	for _, c := range []struct {
+		offset, rows int
+		first        string
+		more         bool
+	}{{0, 10, "1", true}, {10, 10, "11", true}, {15, 10, "16", false}, {20, 5, "21", false}, {30, 0, "", false}} {
+		r := page(c.offset)
+		if r.RowCount != c.rows || r.Truncated != c.more || c.rows > 0 && fmt.Sprint(r.Rows[0][0]) != c.first {
+			t.Errorf("from row %d: %d rows, more %v, %v", c.offset, r.RowCount, r.Truncated, r.Rows)
+		}
+	}
+}
+
 func TestManualTransactionMode(t *testing.T) {
 	f := newConsoleFixture(t)
 	manual := ConsoleRef{ConsoleID: "c1", ManualTx: true}

@@ -272,10 +272,11 @@ export function executeQuery(
   limit: number,
   database: string,
   consoleRef: ConsoleRef = {},
+  offset = 0,
 ): Promise<QueryResponse> {
   return apiFetch<QueryResponse>('./api/query', {
     method: 'POST',
-    body: JSON.stringify({ sql, queryId, limit, database, ...consoleRef }),
+    body: JSON.stringify({ sql, queryId, limit, offset, database, ...consoleRef }),
   });
 }
 

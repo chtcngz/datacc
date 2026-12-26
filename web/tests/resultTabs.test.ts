@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { afterRun, firstShown, resultTabsOf, withAppliedChanges, type ResultTab } from '../src/resultTabs.ts';
+import { afterRun, countSql, firstShown, isPageable, resultTabsOf, withAppliedChanges, type ResultTab } from '../src/resultTabs.ts';
 import type { QueryResponse, ResultSet } from '../src/types.ts';
 
 const set = (over: Partial<ResultSet>): ResultSet => ({
@@ -49,4 +49,23 @@ test('pinned results stay before those of the next run', () => {
   const { results, activeResult } = afterRun([tab('a', 1, true), tab('b', 1)], [tab('UPDATE 1', 0), tab('c', 1)]);
   assert.deepEqual(results.map((r) => r.title), ['a', 'UPDATE 1', 'c']);
   assert.equal(activeResult, 2);
+});
+
+test('only a single query that reads has pages', () => {
+  const tab = (sql: string, columns = [col('id')]) => ({ title: '', sql, result: response([set({ columns })]) });
+  for (const sql of ['select * from t', 'with a as (select 1) select * from a;', 'table t', "values ('a;b')", '-- all\nselect 1']) {
+    assert.ok(isPageable(tab(sql)), sql);
+  }
+  for (const sql of [
+    'insert into t values (1) returning id', 'with a as (delete from t returning *) select * from a',
+    'select 1; select 2', 'show all', '-- note\nshow all', 'explain select 1', 'update t set a = 1 returning a',
+  ]) {
+    assert.ok(!isPageable(tab(sql)), sql);
+  }
+  assert.ok(!isPageable(tab('select', [])));
+  assert.ok(!isPageable(undefined));
+});
+
+test('a query is counted whatever it ends with', () => {
+  assert.equal(countSql('select 1 -- one\n;'), 'SELECT count(*) FROM (select 1 -- one\n) AS counted;');
 });

@@ -322,7 +322,7 @@ func (m *Manager) runQuery(ctx context.Context, req QueryRequest, entry *activeQ
 	if err != nil {
 		return QueryResponse{}, err
 	}
-	raw, omitted, err := readResults(ctx, pgConn, sqlText, limit, func(fds []pgconn.FieldDescription) []TypeInfo {
+	raw, omitted, err := readResults(ctx, pgConn, sqlText, req.Offset, limit, func(fds []pgconn.FieldDescription) []TypeInfo {
 		return m.columnTypes(ctx, pool, fds)
 	}, m.typeCache.Lookup, stop)
 	if finishErr := stop.finish(ctx); err == nil {
@@ -396,7 +396,7 @@ func readResults(
 	ctx context.Context,
 	conn *pgconn.PgConn,
 	sqlText string,
-	limit int,
+	offset, limit int,
 	typesOf func([]pgconn.FieldDescription) []TypeInfo,
 	lookup TypeLookup,
 	stop *stopper,
@@ -426,7 +426,11 @@ func readResults(
 			res.Columns = append(res.Columns, QueryColumn{Name: fd.Name, DataType: types[i].Name, TypeOID: fd.DataTypeOID})
 			res.origins = append(res.origins, fieldOrigin{TableOID: fd.TableOID, TableAttributeNumber: fd.TableAttributeNumber})
 		}
-		for rr.NextRow() {
+		for skipped := 0; rr.NextRow(); {
+			if skipped < offset {
+				skipped++
+				continue
+			}
 			if len(res.Rows) >= limit {
 				res.Truncated = true
 				break

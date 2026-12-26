@@ -91,3 +91,20 @@ test("the explorer's toolbar is one line at its usual width and cuts no button o
     fetch("/", { method: "POST", body: JSON.stringify(seen) });</script></html>`;
   assert.deepEqual(JSON.parse(await runPage(t, page)), { 254: { lines: 1, cut: 0 }, 80: { lines: 3, cut: 0 } });
 });
+
+test("the console's toolbar cuts no selector off in a narrow window", { skip: !hasBrowser }, async (t) => {
+  const css = fs.readFileSync(path.join(__dirname, "../src/theme.css"), "utf8");
+  const page = `<!DOCTYPE html><html data-theme="dark"><meta charset="utf-8"><style>${css}</style>
+    <div id="pane" style="overflow:hidden"><div class="editor-toolbar dg-console-toolbar">
+      <div class="editor-toolbar-left"><i style="width:360px;height:24px"></i></div>
+      <div class="editor-toolbar-right"><i style="width:300px;height:24px"></i></div></div></div><script>
+    const seen = {};
+    for (const width of [900, 580]) {
+      document.querySelector("#pane").style.width = width + "px";
+      const bar = document.querySelector(".dg-console-toolbar").getBoundingClientRect();
+      const [left, right] = [...document.querySelectorAll("i")].map((x) => x.getBoundingClientRect());
+      seen[width] = { oneLine: left.top === right.top, inside: right.right <= bar.right && right.bottom <= bar.bottom };
+    }
+    fetch("/", { method: "POST", body: JSON.stringify(seen) });</script></html>`;
+  assert.deepEqual(JSON.parse(await runPage(t, page)), { 900: { oneLine: true, inside: true }, 580: { oneLine: false, inside: true } });
+});

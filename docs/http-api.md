@@ -7,7 +7,7 @@
 | `POST` | `/api/session/connect` | Token | Open in-memory PostgreSQL connection |
 | `GET` | `/api/schema` | Token | Bulk `pg_catalog` schema/table/column/index tree |
 | `GET` | `/api/table/ddl` | Token | Generate `CREATE TABLE` / `CREATE VIEW` / constraint & index DDL |
-| `POST` | `/api/query` | Token | Execute SQL with lossless type conversion & editability metadata |
+| `POST` | `/api/query` | Token | Execute SQL with lossless type conversion & editability metadata; `limit` and `offset` choose the page of rows |
 | `POST` | `/api/query/{queryId}/cancel` | Token | Cancel an active PostgreSQL query |
 | `POST` | `/api/data/mutate` | Token | Atomic PK-based bulk `DELETE` → `UPDATE` → `INSERT` transaction |
 | `POST` | `/api/export` | Token | Streaming CSV / JSON / Excel export (up to `100,000` rows) |
