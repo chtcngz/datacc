@@ -17,7 +17,7 @@ const (
 )
 
 // httpStore keeps the API client's collections, environments and history over a reload of the page. As
-// everything else here, only in memory. The page that saves last wins.
+// everything else here, only in memory, unless there is a Keeper. The page that saves last wins.
 type httpStore struct {
 	mu   sync.Mutex
 	data json.RawMessage
@@ -67,6 +67,9 @@ func (s *Server) serveHTTPClient(w http.ResponseWriter, r *http.Request, name st
 		}
 		s.httpStore.mu.Lock()
 		s.httpStore.data = data
+		if s.keep != nil {
+			s.keep.Put(keptHTTP, data)
+		}
 		s.httpStore.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
 	case name == "send" || name == "store":
