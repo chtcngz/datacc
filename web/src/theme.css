@@ -4187,11 +4187,6 @@ textarea {
    Redis IDE DataGrip 1:1 Overhaul (Islands Dark & Light)
    ===================================================================== */
 
-.redis-bulk-tb-btn:hover {
-  color: var(--danger) !important;
-  background: var(--danger-soft) !important;
-}
-
 .redis-type-chips {
   display: flex;
   flex-wrap: wrap;
@@ -7099,4 +7094,29 @@ body,
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* What deletes is red before the mouse is on it, and gray while there is nothing to delete.
+   .btn-danger is the button itself in red; .btn-remove is a bare icon, for toolbars and lists. */
+.btn-ghost.btn-remove:not(:disabled) {
+  color: var(--danger);
+}
+.btn-ghost.btn-remove:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.dg-tb-btn.btn-danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.dg-tb-btn.btn-danger:hover:not(:disabled) {
+  background: var(--danger);
+  color: var(--text-inverse);
+}
+.context-menu-item.danger:not(:disabled) {
+  color: var(--danger);
+}
+.context-menu-item.danger:hover:not(:disabled) {
+  background: var(--danger);
+  color: var(--text-inverse);
 }

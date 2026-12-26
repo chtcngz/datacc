@@ -5,6 +5,8 @@ export interface MenuItem {
   icon?: JSX.Element;
   shortcut?: string;
   disabled?: boolean;
+  /** It deletes something: the item is red. */
+  danger?: boolean;
   run: () => void;
 }
 
@@ -58,7 +60,7 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () =>
             key={i}
             type="button"
             role="menuitem"
-            className="context-menu-item"
+            className={`context-menu-item${item.danger ? ' danger' : ''}`}
             disabled={item.disabled}
             onClick={() => {
               onClose();

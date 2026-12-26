@@ -195,7 +195,7 @@ export function StructureDialog({
                         <td>
                           <button
                             type="button"
-                            className="btn btn-icon btn-ghost"
+                            className="btn btn-icon btn-ghost btn-remove"
                             title={`Remove ${c.name || 'column'}`}
                             aria-label={`Remove column ${i + 1}`}
                             onClick={() => setDraft((d) => ({ ...d, columns: d.columns.filter((_, j) => j !== i) }))}

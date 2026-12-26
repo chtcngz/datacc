@@ -644,7 +644,7 @@ export function SchemaExplorer({
       icon: <EditIcon size={12} />,
       run: () => onChangeStructure({ kind: 'rename', ref }, database),
     },
-    { label: 'Drop…', icon: <TrashIcon size={12} />, run: () => onChangeStructure({ kind: 'drop', ref }, database) },
+    { label: 'Drop…', danger: true, icon: <TrashIcon size={12} />, run: () => onChangeStructure({ kind: 'drop', ref }, database) },
   ];
   const newTableItem = (schemaName: string, database: string): MenuItem => ({
     label: 'New Table…',
@@ -1660,7 +1660,7 @@ export function SchemaExplorer({
           <div className="context-menu-divider" />
           <button
             type="button"
-            className="context-menu-item"
+            className="context-menu-item danger"
             disabled={dataSources.length <= 1}
             onClick={() => {
               onRemoveDataSource(ctxMenu.ds.id);

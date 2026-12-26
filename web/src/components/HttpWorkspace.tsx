@@ -244,7 +244,7 @@ export function HttpWorkspace({ hidden, showExplorer }: { hidden: boolean; showE
                             </button>
                             <button
                               type="button"
-                              className="btn btn-icon btn-ghost"
+                              className="btn btn-icon btn-ghost btn-remove"
                               aria-label={`Delete ${c.name}`}
                               onClick={(e) => {
                                 e.preventDefault();
@@ -267,7 +267,7 @@ export function HttpWorkspace({ hidden, showExplorer }: { hidden: boolean; showE
                               </button>
                               <button
                                 type="button"
-                                className="btn btn-icon btn-ghost"
+                                className="btn btn-icon btn-ghost btn-remove"
                                 aria-label={`Delete ${draftTitle(r)}`}
                                 onClick={() =>
                                   setDialog({

@@ -235,7 +235,7 @@ export function RedisPropertiesModal({
               </button>
               <button
                 type="button"
-                className="btn btn-icon btn-ghost dg-tb-btn"
+                className="btn btn-icon btn-ghost btn-remove dg-tb-btn"
                 onClick={handleRemove}
                 disabled={drafts.length <= 1}
                 title="Remove selected"
