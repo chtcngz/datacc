@@ -96,6 +96,12 @@ export function SearchEverywhere({
           ))}
           {found.length === 0 && <div className="results-empty">Nothing found.</div>}
         </div>
+        <div className="search-everywhere-footer">
+          <span><kbd>↑↓</kbd> Navigate</span>
+          <span><kbd>↵</kbd> Open</span>
+          <span><kbd>Esc</kbd> Close</span>
+          <span className="se-count">{found.length} results</span>
+        </div>
       </div>
     </div>
   );

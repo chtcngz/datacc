@@ -1041,7 +1041,7 @@ export function SchemaExplorer({
       onKeyDown={handleExplorerKeyDown}
     >
       <div className="explorer-header">
-        <span>Database</span>
+        <span>Database Explorer</span>
         <button
           type="button"
           className="btn btn-icon btn-ghost dg-tb-btn"
@@ -1049,7 +1049,7 @@ export function SchemaExplorer({
           title={`Dock explorer to ${dockSide === 'right' ? 'left' : 'right'}`}
           aria-label="Swap explorer dock side"
         >
-          <DockSwapIcon size={13} />
+          <DockSwapIcon size={14} strokeWidth={1.25} />
         </button>
       </div>
 
@@ -1061,7 +1061,7 @@ export function SchemaExplorer({
           title="New Data Source"
           aria-label="New Data Source"
         >
-          <PlusIcon size={13} />
+          <PlusIcon size={15} strokeWidth={1.25} />
         </button>
         <button
           type="button"
@@ -1070,7 +1070,7 @@ export function SchemaExplorer({
           title="Data Source Properties (Shift+Enter)"
           aria-label="Data Source Properties"
         >
-          <SettingsGearIcon size={13} />
+          <SettingsGearIcon size={15} strokeWidth={1.25} />
         </button>
         <button
           type="button"
@@ -1079,7 +1079,7 @@ export function SchemaExplorer({
           title="Refresh schema"
           disabled={loading}
         >
-          <RefreshIcon size={13} />
+          <RefreshIcon size={15} strokeWidth={1.25} />
         </button>
         <span className="toolbar-sep" />
         <button
@@ -1088,7 +1088,7 @@ export function SchemaExplorer({
           onClick={() => onNewConsole?.(selectedNode?.database)}
           title="Open SQL Console"
         >
-          <ConsoleIcon size={13} />
+          <ConsoleIcon size={15} strokeWidth={1.25} />
         </button>
         <button
           type="button"
@@ -1097,7 +1097,7 @@ export function SchemaExplorer({
           onClick={() => selectedNode && onOpenTable(selectedNode.schemaName, selectedNode.table.name, selectedNode.database)}
           title={selectedNode ? `Open data: ${selectedNode.table.name}` : 'Select a table to open data'}
         >
-          <TableDataIcon size={13} />
+          <TableDataIcon size={15} strokeWidth={1.25} />
         </button>
         <button
           type="button"
@@ -1118,7 +1118,7 @@ export function SchemaExplorer({
             }}
             title="Filter objects"
           >
-            <SearchIcon size={12} />
+            <SearchIcon size={15} strokeWidth={1.25} />
           </button>
           <button
             type="button"
@@ -1126,7 +1126,7 @@ export function SchemaExplorer({
             onClick={() => onToggleSystem(!includeSystem)}
             title={includeSystem ? 'Hide system schemas (pg_catalog, information_schema)' : 'Show system schemas'}
           >
-            <EyeIcon size={12} />
+            <EyeIcon size={15} strokeWidth={1.25} />
           </button>
         </div>
       </div>
@@ -1191,9 +1191,9 @@ export function SchemaExplorer({
                   }}
                 >
                   {isActive && isOpen(dsKey, true) ? (
-                    <ChevronDownIcon size={11} />
+                    <ChevronDownIcon size={13} />
                   ) : (
-                    <ChevronRightIcon size={11} />
+                    <ChevronRightIcon size={13} />
                   )}
                 </button>
                 <span className="tree-icon">

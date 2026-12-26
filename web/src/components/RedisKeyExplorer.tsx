@@ -339,7 +339,14 @@ export function RedisKeyExplorer({
               {keyTypeShort(item.type)}
             </span>
             <span className="tree-label">{child.label}</span>
-            {ttlText && <span className="redis-ttl-pill">{ttlText}</span>}
+            {ttlText && (
+              <span
+                className={`redis-ttl-pill${item.ttl > 0 && item.ttl <= 60 ? ' ttl-expiring' : ''}`}
+                title={item.ttl > 0 && item.ttl <= 60 ? 'Expiring within 60 seconds' : `TTL: ${item.ttl}s`}
+              >
+                {ttlText}
+              </span>
+            )}
           </div>
         );
       }
@@ -366,7 +373,7 @@ export function RedisKeyExplorer({
                 toggleFolder(child.path);
               }}
             >
-              {isOpen ? <ChevronDownIcon size={11} /> : <ChevronRightIcon size={11} />}
+              {isOpen ? <ChevronDownIcon size={13} /> : <ChevronRightIcon size={13} />}
             </button>
             <span className="tree-icon folder">
               <FolderIcon size={13} />
@@ -394,7 +401,7 @@ export function RedisKeyExplorer({
       onKeyDown={handleExplorerKeyDown}
     >
       <div className="explorer-header">
-        <span>Redis</span>
+        <span>Redis Explorer</span>
         <button
           type="button"
           className="btn btn-icon btn-ghost dg-tb-btn"
@@ -402,11 +409,11 @@ export function RedisKeyExplorer({
           title={`Dock explorer to ${dockSide === 'right' ? 'left' : 'right'}`}
           aria-label="Swap explorer dock side"
         >
-          <DockSwapIcon size={13} />
+          <DockSwapIcon size={14} strokeWidth={1.25} />
         </button>
       </div>
 
-      {/* DataGrip-style 30px toolbar */}
+      {/* DataGrip-style 32px toolbar */}
       <div className="dg-explorer-toolbar">
         <button
           type="button"
@@ -415,7 +422,7 @@ export function RedisKeyExplorer({
           title="Create new Redis key"
           aria-label="New Key"
         >
-          <PlusIcon size={13} />
+          <PlusIcon size={15} strokeWidth={1.25} />
         </button>
         <button
           type="button"
@@ -424,7 +431,7 @@ export function RedisKeyExplorer({
           title="Redis Data Source Properties (Shift+Enter)"
           aria-label="Redis Properties"
         >
-          <SettingsGearIcon size={13} />
+          <SettingsGearIcon size={15} strokeWidth={1.25} />
         </button>
         <button
           type="button"
@@ -433,7 +440,7 @@ export function RedisKeyExplorer({
           title="Refresh keys (SCAN)"
           disabled={loading}
         >
-          <RefreshIcon size={13} />
+          <RefreshIcon size={15} strokeWidth={1.25} />
         </button>
         <span className="toolbar-sep" />
         <button
@@ -443,7 +450,7 @@ export function RedisKeyExplorer({
           title="Bulk Delete Keys by Regex (SCAN + UNLINK)"
           aria-label="Bulk Delete by Regex"
         >
-          <TrashIcon size={13} />
+          <TrashIcon size={15} strokeWidth={1.25} />
         </button>
         {onOpenInfo && (
           <button
@@ -457,8 +464,7 @@ export function RedisKeyExplorer({
         )}
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 3 }}>
           <select
-            className="limit-select"
-            style={{ height: 22, padding: '0 4px', fontSize: 11.5 }}
+            className="dg-quiet-select"
             value={db}
             onChange={(e) => onSelectDB(Number(e.target.value))}
             title="Select Redis logical DB index"
@@ -653,7 +659,14 @@ export function RedisKeyExplorer({
                               {keyTypeShort(item.type)}
                             </span>
                             <span className="tree-label">{item.key}</span>
-                            {ttlText && <span className="redis-ttl-pill">{ttlText}</span>}
+                            {ttlText && (
+                              <span
+                                className={`redis-ttl-pill${item.ttl > 0 && item.ttl <= 60 ? ' ttl-expiring' : ''}`}
+                                title={item.ttl > 0 && item.ttl <= 60 ? 'Expiring within 60 seconds' : `TTL: ${item.ttl}s`}
+                              >
+                                {ttlText}
+                              </span>
+                            )}
                           </div>
                         );
                       })}

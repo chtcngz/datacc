@@ -47,8 +47,18 @@ export function detectExplainPlan(result: QueryResponse | null): ExplainPlanRoot
 }
 
 function renderNode(node: ExplainNode, totalTime: number, depth: number, keyPath: string) {
-  const actTime = typeof node['Actual Total Time'] === 'number' ? node['Actual Total Time'] : 0;
-  const pct = totalTime > 0 ? Math.min(100, Math.max(2, (actTime / totalTime) * 100)) : 0;
+  const hasActual = typeof node['Actual Total Time'] === 'number';
+  const actTime = hasActual ? (node['Actual Total Time'] as number) : 0;
+  const rawPct = totalTime > 0 ? Math.min(100, Math.max(0, (actTime / totalTime) * 100)) : 0;
+  const barPct = hasActual ? Math.max(2, rawPct) : 0;
+  const isSeqHeavy = node['Node Type'] === 'Seq Scan' && (node['Actual Rows'] ?? 0) > 1000;
+  const tier = !hasActual
+    ? ''
+    : (depth > 0 && rawPct >= 50) || isSeqHeavy
+      ? 'hotspot-high'
+      : rawPct >= 20
+        ? 'hotspot-mid'
+        : 'hotspot-low';
   const target = node['Relation Name'] || node['Index Name'] || '';
   const hit = node['Shared Hit Blocks'] ?? 0;
   const read = node['Shared Read Blocks'] ?? 0;
@@ -56,26 +66,34 @@ function renderNode(node: ExplainNode, totalTime: number, depth: number, keyPath
 
   return (
     <div key={keyPath} className="explain-node-wrap">
-      <div className="explain-node" style={{ marginLeft: depth * 18 }}>
+      <div className={`explain-node${tier ? ` ${tier}` : ''}`} style={{ marginLeft: depth * 18 }}>
         <div className="explain-node-head">
           <div className="explain-node-title">
             <span className="explain-node-type">{node['Node Type']}</span>
             {node['Join Type'] && <span className="explain-chip">{node['Join Type']}</span>}
+            {(isSeqHeavy || (depth > 0 && rawPct >= 60)) && (
+              <span className="explain-hotspot-badge">
+                {isSeqHeavy ? 'HOTSPOT · SEQ SCAN' : 'HOTSPOT'}
+              </span>
+            )}
             {target && <span className="explain-node-rel">{target}</span>}
             {node.Alias && node.Alias !== target && (
               <span className="explain-node-alias">as {node.Alias}</span>
             )}
           </div>
           <div className="explain-node-metrics status-mono">
-            {typeof node['Actual Total Time'] === 'number' && (
-              <span>
-                {actTime.toFixed(3)} ms{loops > 1 ? ` ×${loops}` : ''}
-              </span>
+            {hasActual && (
+              <>
+                <span className={`explain-pct-pill${tier ? ` ${tier}` : ''}`}>{rawPct.toFixed(0)}%</span>
+                <span>
+                  {actTime.toFixed(3)} ms{loops > 1 ? ` ×${loops}` : ''}
+                </span>
+              </>
             )}
             {typeof node['Actual Rows'] === 'number' && (
               <span title={`Planned: ${node['Plan Rows'] ?? 0}`}>
-                rows: {node['Actual Rows']}
-                {typeof node['Plan Rows'] === 'number' ? ` (est ${node['Plan Rows']})` : ''}
+                rows: {node['Actual Rows'].toLocaleString('en-US')}
+                {typeof node['Plan Rows'] === 'number' ? ` (est ${node['Plan Rows'].toLocaleString('en-US')})` : ''}
               </span>
             )}
             {(hit > 0 || read > 0) && (
@@ -85,9 +103,9 @@ function renderNode(node: ExplainNode, totalTime: number, depth: number, keyPath
             )}
           </div>
         </div>
-        {typeof node['Actual Total Time'] === 'number' && (
+        {hasActual && (
           <div className="explain-bar-track">
-            <div className="explain-bar-fill" style={{ width: `${pct}%` }} />
+            <div className={`explain-bar-fill${tier ? ` ${tier}` : ''}`} style={{ width: `${barPct}%` }} />
           </div>
         )}
         {(node.Filter || node['Index Cond'] || node['Sort Key']) && (
@@ -111,16 +129,24 @@ export function ExplainPlanView({ plan }: { plan: ExplainPlanRoot }) {
     <div className="explain-plan">
       <div className="explain-summary">
         <span className="explain-stat">
-          <strong>Execution:</strong> {execTime.toFixed(3)} ms
+          <strong>Execution</strong>
+          <span className="status-mono">{execTime.toFixed(3)} ms</span>
         </span>
         <span className="explain-stat">
-          <strong>Planning:</strong> {planTime.toFixed(3)} ms
+          <strong>Planning</strong>
+          <span className="status-mono">{planTime.toFixed(3)} ms</span>
         </span>
         {typeof plan.Plan['Total Cost'] === 'number' && (
           <span className="explain-stat">
-            <strong>Cost:</strong> {plan.Plan['Total Cost'].toFixed(2)}
+            <strong>Cost</strong>
+            <span className="status-mono">{plan.Plan['Total Cost'].toFixed(2)}</span>
           </span>
         )}
+        <span className="explain-legend">
+          <i className="hotspot-low" /> &lt;20%
+          <i className="hotspot-mid" /> 20–50%
+          <i className="hotspot-high" /> Hotspot
+        </span>
       </div>
       <div className="explain-tree">{renderNode(plan.Plan, Math.max(execTime, 0.001), 0, 'root')}</div>
     </div>

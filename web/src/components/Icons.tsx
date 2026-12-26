@@ -1,4 +1,4 @@
-import type { SVGProps } from 'react';
+import { useId, type SVGProps } from 'react';
 
 type IconProps = SVGProps<SVGSVGElement> & { size?: number };
 
@@ -105,18 +105,18 @@ export function IndexIcon({ size = 13, ...props }: IconProps) {
   );
 }
 
-export function ChevronRightIcon({ size = 12, ...props }: IconProps) {
+export function ChevronRightIcon({ size = 13, ...props }: IconProps) {
   return (
-    <svg {...baseProps(size, props)}>
-      <path d="m6 3.5 4.5 4.5L6 12.5" />
+    <svg {...baseProps(size, props)} strokeWidth={1.25}>
+      <path d="m5.5 3.5 4.5 4.5-4.5 4.5" />
     </svg>
   );
 }
 
-export function ChevronDownIcon({ size = 12, ...props }: IconProps) {
+export function ChevronDownIcon({ size = 13, ...props }: IconProps) {
   return (
-    <svg {...baseProps(size, props)}>
-      <path d="m3.5 6 4.5 4.5L12.5 6" />
+    <svg {...baseProps(size, props)} strokeWidth={1.25}>
+      <path d="m3.5 5.5 4.5 4.5 4.5-4.5" />
     </svg>
   );
 }
@@ -125,6 +125,25 @@ export function PlayIcon({ size = 13, ...props }: IconProps) {
   return (
     <svg {...baseProps(size, props)} fill="currentColor" stroke="none">
       <path d="M4 2.8v10.4L13 8 4 2.8Z" />
+    </svg>
+  );
+}
+
+export function PlayOutlineIcon({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} strokeWidth={1.35}>
+      <path d="M4.2 3.1v9.8L12.6 8 4.2 3.1Z" />
+    </svg>
+  );
+}
+
+export function ExplainPlanIcon({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} strokeWidth={1.25}>
+      <rect x="2" y="2.2" width="4.4" height="3.2" rx="0.8" />
+      <rect x="9.6" y="6.4" width="4.4" height="3.2" rx="0.8" />
+      <rect x="9.6" y="10.8" width="4.4" height="3.2" rx="0.8" />
+      <path d="M4.2 5.4V12.4H9.6M4.2 8H9.6" />
     </svg>
   );
 }
@@ -417,32 +436,46 @@ export function RedisLogoIcon({ size = 16, ...props }: IconProps) {
   );
 }
 
+export function EyeOffIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M2 2l12 12" />
+      <path d="M6.4 6.5A2.2 2.2 0 0 0 9.5 9.6" />
+      <path d="M10.7 11.4A6.7 6.7 0 0 1 8 12c-4 0-6.5-4-6.5-4a12 12 0 0 1 2.4-2.8" />
+      <path d="M6.7 4.1A6.8 6.8 0 0 1 8 4c4 0 6.5 4 6.5 4a12 12 0 0 1-1.5 2" />
+    </svg>
+  );
+}
+
 export function KafkaLogoIcon({ size = 16, ...props }: IconProps) {
   return (
     <svg {...baseProps(size, props)} strokeWidth={1.3}>
-      <circle cx="6" cy="8" r="2" />
-      <circle cx="6" cy="2.8" r="1.4" />
-      <circle cx="6" cy="13.2" r="1.4" />
-      <circle cx="11.6" cy="5" r="1.4" />
-      <circle cx="11.6" cy="11" r="1.4" />
-      <path d="M6 4.2V6M6 10v1.8M7.8 7l2.6-1.4M7.8 9l2.6 1.4" />
+      <rect x="1.5" y="1.5" width="13" height="13" rx="3.2" fill="#7c3aed" stroke="none" />
+      <circle cx="5.6" cy="8" r="1.65" stroke="#fff" fill="#fff" />
+      <circle cx="5.6" cy="3.8" r="1.05" stroke="#ddd6fe" fill="none" />
+      <circle cx="5.6" cy="12.2" r="1.05" stroke="#ddd6fe" fill="none" />
+      <circle cx="10.8" cy="5.4" r="1.05" stroke="#fff" fill="none" />
+      <circle cx="10.8" cy="10.6" r="1.05" stroke="#fff" fill="none" />
+      <path d="M5.6 4.9v1.45M5.6 9.65v1.45M7.15 7.25l2.7-1.35M7.15 8.75l2.7 1.35" stroke="#fff" strokeWidth={1.15} />
     </svg>
   );
 }
 
 export function NatsLogoIcon({ size = 16, ...props }: IconProps) {
   return (
-    <svg {...baseProps(size, props)} strokeWidth={1.4}>
-      <path d="M2 2.6h12v8.6H9.2L6.4 13.8v-2.6H2z" />
-      <path d="M5.4 9V5l5 4V5" />
+    <svg {...baseProps(size, props)} strokeWidth={1.25}>
+      <rect x="1.5" y="1.5" width="13" height="13" rx="3.2" fill="#0284c7" stroke="none" />
+      <path d="M3.6 4h8.8v6H8.8L6.6 12.1V10H3.6z" stroke="#fff" strokeWidth={1.15} fill="rgba(255,255,255,0.14)" />
+      <path d="M6.1 8.4V5.5l3.8 2.9V5.5" stroke="#fff" strokeWidth={1.25} />
     </svg>
   );
 }
 
 export function HttpIcon({ size = 16, ...props }: IconProps) {
   return (
-    <svg {...baseProps(size, props)} strokeWidth={1.4}>
-      <path d="M2 5.4h10.6M9.8 2.6l2.9 2.8-2.9 2.8M14 10.8H3.4M6.2 8l-2.9 2.8 2.9 2.8" />
+    <svg {...baseProps(size, props)} strokeWidth={1.3}>
+      <rect x="1.5" y="1.5" width="13" height="13" rx="3.2" fill="#059669" stroke="none" />
+      <path d="M4 6h7.2M9.4 4.1 11.4 6l-2 1.9M12 10H4.8M6.6 8.1 4.6 10l2 1.9" stroke="#fff" strokeWidth={1.25} />
     </svg>
   );
 }
@@ -457,6 +490,10 @@ export function TerminalIcon({ size = 13, ...props }: IconProps) {
 }
 
 export function DataccLogoIcon({ size = 18, ...props }: IconProps) {
+  const uid = useId().replace(/:/g, '');
+  const bgId = `dcc-bg-${uid}`;
+  const pgId = `dcc-pg-${uid}`;
+  const rdId = `dcc-rd-${uid}`;
   return (
     <svg
       width={size}
@@ -466,14 +503,28 @@ export function DataccLogoIcon({ size = 18, ...props }: IconProps) {
       aria-hidden="true"
       {...props}
     >
-      <rect x="2" y="2" width="60" height="60" rx="15" fill="#1a1d24" stroke="#343b4a" strokeWidth="2.4" />
-      <path d="M13 24 L32 14 L51 24 L32 34 Z" fill="#4f95f5" />
-      <path d="M13 24 L32 34 L32 39.5 L13 29.5 Z" fill="#2150b8" />
-      <path d="M51 24 L32 34 L32 39.5 L51 29.5 Z" fill="#3574f0" />
-      <path d="M19 24 L32 17.2 L45 24" stroke="#b3d8ff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M13 38 L32 48 L51 38 L46.2 35.5 L32 43 L17.8 35.5 Z" fill="#eb574c" />
-      <path d="M13 38 L32 48 L32 52.5 L13 42.5 Z" fill="#a82219" />
-      <path d="M51 38 L32 48 L32 52.5 L51 42.5 Z" fill="#dc382c" />
+      <defs>
+        <linearGradient id={bgId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#1f2530" />
+          <stop offset="100%" stopColor="#0f141b" />
+        </linearGradient>
+        <linearGradient id={pgId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#69b7ff" />
+          <stop offset="100%" stopColor="#2c6bed" />
+        </linearGradient>
+        <linearGradient id={rdId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#ff786e" />
+          <stop offset="100%" stopColor="#d43126" />
+        </linearGradient>
+      </defs>
+      <rect x="2" y="2" width="60" height="60" rx="15" fill={`url(#${bgId})`} stroke="rgba(255,255,255,0.16)" strokeWidth="2.2" />
+      <path d="M13 24 L32 14 L51 24 L32 34 Z" fill={`url(#${pgId})`} />
+      <path d="M13 24 L32 34 L32 39.5 L13 29.5 Z" fill="#1f4db3" />
+      <path d="M51 24 L32 34 L32 39.5 L51 29.5 Z" fill="#3978f5" />
+      <path d="M19 24 L32 17.2 L45 24" stroke="#c0e1ff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M13 38 L32 48 L51 38 L46.2 35.5 L32 43 L17.8 35.5 Z" fill={`url(#${rdId})`} />
+      <path d="M13 38 L32 48 L32 52.5 L13 42.5 Z" fill="#a62219" />
+      <path d="M51 38 L32 48 L32 52.5 L51 42.5 Z" fill="#e0493f" />
     </svg>
   );
 }

@@ -14,9 +14,10 @@ import type {
   NatsSession,
   RedisConnectPayload,
   RedisTlsFields,
+  ThemeMode,
 } from '../types';
 import { EngineIcon } from './EngineIcon';
-import { CloseIcon, DataccLogoIcon } from './Icons';
+import { CloseIcon, DataccLogoIcon, EyeIcon, EyeOffIcon, HttpIcon, LockIcon, MoonIcon, SunIcon } from './Icons';
 import { KafkaForm } from './KafkaForm';
 import { NatsForm } from './NatsForm';
 import { RedisTlsForm } from './RedisTlsForm';
@@ -32,6 +33,8 @@ interface ConnectScreenProps {
   /** Goes on without a connection, to the API client. */
   onHttp?: () => void;
   onClose?: () => void;
+  theme?: ThemeMode;
+  onToggleTheme?: () => void;
 }
 
 const SSL_MODES = ['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'] as const;
@@ -46,8 +49,12 @@ export function ConnectScreen({
   natsSession,
   onHttp,
   onClose,
+  theme = 'dark',
+  onToggleTheme,
 }: ConnectScreenProps) {
   const [engine, setEngine] = useState<EngineMode>(initialEngine);
+  const [showPgPass, setShowPgPass] = useState(false);
+  const [showRedisPass, setShowRedisPass] = useState(false);
 
   // PostgreSQL fields
   const [host, setHost] = useState('127.0.0.1');
@@ -163,13 +170,19 @@ export function ConnectScreen({
   };
 
   const card = (
-      <form className="gate-card" onSubmit={handleSubmit} onClick={(e) => e.stopPropagation()}>
+      <form className="gate-card gate-card-connect" onSubmit={handleSubmit} onClick={(e) => e.stopPropagation()}>
         <div className="gate-header" style={{ justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <DataccLogoIcon size={24} />
-            <h1 className="gate-title">
-              datacc — Connect to {ENGINE_LABEL[engine]}
-            </h1>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <DataccLogoIcon size={30} />
+            <div>
+              <h1 className="gate-title">
+                datacc — Connect to {ENGINE_LABEL[engine]}
+              </h1>
+              <span className="gate-trust-pill">
+                <LockIcon size={10} />
+                <span>In-memory session · Zero disk footprint · &lt; 20 MB</span>
+              </span>
+            </div>
           </div>
           {onClose && (
             <button type="button" className="btn btn-icon btn-ghost" onClick={onClose} aria-label="Close">
@@ -178,7 +191,7 @@ export function ConnectScreen({
           )}
         </div>
         <p className="gate-subtitle">
-          In-memory session only — connection credentials are never persisted to disk.
+          Connection credentials stay strictly in server memory and are never persisted to disk.
         </p>
 
         <div className="engine-tabs" role="tablist">
@@ -255,14 +268,24 @@ export function ConnectScreen({
 
             <div className="form-field">
               <label htmlFor="pg-password">Password</label>
-              <input
-                id="pg-password"
-                className="input"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="off"
-              />
+              <div className="input-with-action">
+                <input
+                  id="pg-password"
+                  className="input"
+                  type={showPgPass ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="off"
+                />
+                <button
+                  type="button"
+                  className="input-action-btn"
+                  onClick={() => setShowPgPass((v) => !v)}
+                  aria-label={showPgPass ? 'Hide password' : 'Show password'}
+                >
+                  {showPgPass ? <EyeOffIcon size={13} /> : <EyeIcon size={13} />}
+                </button>
+              </div>
             </div>
 
             <div className="form-field">
@@ -365,14 +388,24 @@ export function ConnectScreen({
 
             <div className="form-field">
               <label htmlFor="redis-password">Password</label>
-              <input
-                id="redis-password"
-                className="input"
-                type="password"
-                value={rPassword}
-                onChange={(e) => setRPassword(e.target.value)}
-                autoComplete="off"
-              />
+              <div className="input-with-action">
+                <input
+                  id="redis-password"
+                  className="input"
+                  type={showRedisPass ? 'text' : 'password'}
+                  value={rPassword}
+                  onChange={(e) => setRPassword(e.target.value)}
+                  autoComplete="off"
+                />
+                <button
+                  type="button"
+                  className="input-action-btn"
+                  onClick={() => setShowRedisPass((v) => !v)}
+                  aria-label={showRedisPass ? 'Hide password' : 'Show password'}
+                >
+                  {showRedisPass ? <EyeOffIcon size={13} /> : <EyeIcon size={13} />}
+                </button>
+              </div>
             </div>
 
             <label className="system-toggle">
@@ -393,8 +426,13 @@ export function ConnectScreen({
           </div>
         )}
         {onHttp && (
-          <button type="button" className="btn btn-ghost gate-other" onClick={onHttp}>
-            Or open the API client, without a connection
+          <button type="button" className="gate-http-card" onClick={onHttp}>
+            <HttpIcon size={18} />
+            <span className="gate-http-copy">
+              <strong>Open API Client</strong>
+              <span>Send HTTP requests &amp; import curl / Postman without a connection</span>
+            </span>
+            <span className="gate-http-arrow">→</span>
           </button>
         )}
       </form>
@@ -403,5 +441,20 @@ export function ConnectScreen({
   if (onClose) {
     return card;
   }
-  return <div className="gate-screen">{card}</div>;
+  return (
+    <div className="gate-screen">
+      {onToggleTheme && (
+        <button
+          type="button"
+          className="btn btn-icon gate-theme-btn"
+          onClick={onToggleTheme}
+          title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+          aria-label="Toggle theme"
+        >
+          {theme === 'dark' ? <SunIcon size={14} /> : <MoonIcon size={14} />}
+        </button>
+      )}
+      {card}
+    </div>
+  );
 }

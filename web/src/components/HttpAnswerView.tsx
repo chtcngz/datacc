@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { jsonParts, prettyJson, sizeText, type HttpAnswer } from '../httpRequest';
 import { triggerBlobDownload } from '../sqlPreview';
+import { HttpIcon } from './Icons';
 
 /** How much is shown before it is asked for: a page with megabytes of text is slow. */
 const SHOWN = 200_000;
@@ -33,8 +34,30 @@ export function HttpAnswerView({ outcome, sending }: { outcome?: HttpOutcome; se
   const shown = whole === answer ? text : text.slice(0, SHOWN);
   const colored = useMemo(() => (pretty !== null && !raw && shown.length <= SHOWN ? jsonParts(shown) : null), [pretty, raw, shown]);
 
-  if (sending) return <div className="http-empty">Waiting for the answer…</div>;
-  if (!outcome) return <div className="http-empty">Send the request to see its answer here.</div>;
+  if (sending) {
+    return (
+      <div className="http-empty">
+        <span className="spinner" style={{ width: 18, height: 18 }} />
+        <span>Waiting for the answer…</span>
+      </div>
+    );
+  }
+  if (!outcome) {
+    return (
+      <div className="http-empty">
+        <div className="empty-state-card">
+          <HttpIcon size={28} />
+          <h3>Ready to send</h3>
+          <p>Paste any <code>curl</code> command directly into the address bar or use <code>{'{{variables}}'}</code> from your active environment.</p>
+          <div className="empty-state-chips">
+            <span>Zero Browser CORS</span>
+            <span>Docker Internal DNS</span>
+            <span>Postman Import</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
   const missing = outcome.missing.length > 0 && (
     <div className="http-note">
       No value in the chosen environment, sent as written: {outcome.missing.map((m) => `{{${m}}}`).join(', ')}
@@ -59,18 +82,20 @@ export function HttpAnswerView({ outcome, sending }: { outcome?: HttpOutcome; se
 
   return (
     <div className="http-answer">
-      <div className="http-line">
-        <span className={`http-status s${Math.floor(answer.status / 100)}`} role="status">
-          {answer.status} {answer.statusText}
-        </span>
-        <span className="http-fact">{answer.durationMs} ms</span>
-        <span className="http-fact">{sizeText(answer.size)}</span>
-        <span className="http-fact">{answer.proto}</span>
-        {answer.redirects > 0 && (
-          <span className="http-fact" title={answer.url}>
-            {answer.redirects} {answer.redirects === 1 ? 'redirect' : 'redirects'}
+      <div className="http-line http-answer-head">
+        <div className="http-meta-pills">
+          <span className={`http-status s${Math.floor(answer.status / 100)}`} role="status">
+            {answer.status} {answer.statusText}
           </span>
-        )}
+          <span className="http-fact-pill status-mono">{answer.durationMs} ms</span>
+          <span className="http-fact-pill status-mono">{sizeText(answer.size)}</span>
+          <span className="http-fact-pill status-mono">{answer.proto}</span>
+          {answer.redirects > 0 && (
+            <span className="http-fact-pill" title={answer.url}>
+              {answer.redirects} {answer.redirects === 1 ? 'redirect' : 'redirects'}
+            </span>
+          )}
+        </div>
         <span className="http-gap" />
         <button type="button" className={`tab-item${view === 'body' ? ' active' : ''}`} onClick={() => setView('body')}>
           Body

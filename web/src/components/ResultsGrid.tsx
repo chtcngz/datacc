@@ -2163,10 +2163,16 @@ export function ResultsGrid({
     return (
       <div className="results-pane">
         <div className="results-empty">
-          <span>Execute a query with Ctrl+Enter / Cmd+Enter</span>
-          <span style={{ fontSize: 11 }}>
-            or click any table in the Database Explorer to inspect and edit rows.
-          </span>
+          <div className="empty-state-card">
+            <TableIcon size={26} />
+            <h3>Run a query or open a table</h3>
+            <p>Execute SQL with your keyboard or click any table in the Database Explorer to inspect and edit rows inline.</p>
+            <div className="empty-state-chips">
+              <span><kbd>Ctrl+↵</kbd> Run SQL</span>
+              <span><kbd>F4</kbd> Open Data</span>
+              <span><kbd>Shift×2</kbd> Search</span>
+            </div>
+          </div>
         </div>
       </div>
     );
@@ -2628,12 +2634,16 @@ export function ResultsGrid({
       {!isNonRowStatement && !explainPlan && isTableTab && onApplyWhereOrder && (
         <div className="grid-sql-filter-bar">
           <div className="grid-sql-filter-cell where">
-            <FilterIcon size={12} />
+            <span className="sql-clause-pill">
+              <FilterIcon size={10} />
+              <span>WHERE</span>
+            </span>
             <input
               ref={whereInputRef}
               type="text"
               className="grid-sql-filter-input"
-              placeholder="WHERE"
+              placeholder="status = 'settled' AND total_amount > 100"
+              aria-label="WHERE filter"
               value={whereDraft}
               onChange={(e) => setWhereDraft(e.target.value)}
               onKeyDown={(e) => {
@@ -2661,11 +2671,15 @@ export function ResultsGrid({
             )}
           </div>
           <div className="grid-sql-filter-cell order">
-            <OrderByIcon size={12} />
+            <span className="sql-clause-pill">
+              <OrderByIcon size={10} />
+              <span>ORDER BY</span>
+            </span>
             <input
               type="text"
               className="grid-sql-filter-input"
-              placeholder="ORDER BY"
+              placeholder="created_at DESC"
+              aria-label="ORDER BY clause"
               value={orderDraft}
               onChange={(e) => setOrderDraft(e.target.value)}
               onKeyDown={(e) => {

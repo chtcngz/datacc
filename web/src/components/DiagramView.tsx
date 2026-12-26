@@ -248,6 +248,12 @@ export function DiagramView({
         >
           {diagram.tables.length === 0 && <div className="diagram-empty">This schema has no tables.</div>}
           <svg width="100%" height="100%">
+            <defs>
+              <pattern id="erd-grid" width="22" height="22" patternUnits="userSpaceOnUse">
+                <circle cx="1.2" cy="1.2" r="1.1" className="diagram-dot" />
+              </pattern>
+            </defs>
+            <rect width="100%" height="100%" fill="url(#erd-grid)" />
             <g ref={svgRef} transform={`translate(${view.x},${view.y}) scale(${view.zoom})`}>
               {drawn.links.map((l) => {
                 const lit = active !== null && (l.from === active || l.to === active);
@@ -311,8 +317,9 @@ function TableBox({
       onDoubleClick={onDoubleClick}
     >
       <title>{`${title}\nDouble-click: open data · Drag: move`}</title>
-      <rect className="body" width={t.width} height={t.height} rx={5} />
-      <text className="name" x={10} y={HEAD_HEIGHT / 2 + 4}>
+      <rect className="body" width={t.width} height={t.height} rx={7} />
+      <rect className="head-bg" x={1} y={1} width={Math.max(0, t.width - 2)} height={HEAD_HEIGHT - 2} rx={6} />
+      <text className="name" x={11} y={HEAD_HEIGHT / 2 + 4}>
         {clip(title, chars)}
       </text>
       {t.columns.length > 0 && <line className="rule" x1={0} x2={t.width} y1={HEAD_HEIGHT - 2} y2={HEAD_HEIGHT - 2} />}

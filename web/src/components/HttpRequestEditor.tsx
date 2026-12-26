@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { METHODS, prettyJson, type HttpAuth, type HttpDraft } from '../httpRequest';
 import { HttpRows, MAX_FILE, readHttpFile } from './HttpRows';
+import { PlayIcon } from './Icons';
 
 type Part = 'params' | 'headers' | 'auth' | 'body' | 'options';
 
@@ -59,44 +60,48 @@ export function HttpRequestEditor({ draft, sending, onChange, onSend, onCancel, 
         }
       }}
     >
-      <div className="http-line">
-        <input
-          className={`input http-method m-${draft.method.toLowerCase()}`}
-          list="http-methods"
-          aria-label="Method"
-          value={draft.method}
-          spellCheck={false}
-          onChange={(e) => onChange({ method: e.target.value.toUpperCase() })}
-        />
-        <datalist id="http-methods">
-          {METHODS.map((m) => (
-            <option key={m} value={m} />
-          ))}
-        </datalist>
-        <input
-          className="input http-url"
-          aria-label="Address"
-          placeholder="https://api.example.org/orders, {{base}}/orders, or paste a curl command"
-          value={draft.url}
-          spellCheck={false}
-          autoComplete="off"
-          autoFocus
-          onChange={(e) => onChange({ url: e.target.value })}
-          onPaste={(e) => {
-            const text = e.clipboardData.getData('text');
-            if (!/^\s*curl\s/i.test(text)) return;
-            e.preventDefault();
-            if (onCurl(text)) setPart('body');
-          }}
-        />
+      <div className="http-line http-request-bar">
+        <div className="http-url-capsule">
+          <input
+            className={`input http-method m-${draft.method.toLowerCase()}`}
+            list="http-methods"
+            aria-label="Method"
+            value={draft.method}
+            spellCheck={false}
+            onChange={(e) => onChange({ method: e.target.value.toUpperCase() })}
+          />
+          <datalist id="http-methods">
+            {METHODS.map((m) => (
+              <option key={m} value={m} />
+            ))}
+          </datalist>
+          <span className="http-capsule-sep" aria-hidden="true" />
+          <input
+            className="input http-url"
+            aria-label="Address"
+            placeholder="https://api.example.org/orders, {{base}}/orders, or paste a curl command"
+            value={draft.url}
+            spellCheck={false}
+            autoComplete="off"
+            autoFocus
+            onChange={(e) => onChange({ url: e.target.value })}
+            onPaste={(e) => {
+              const text = e.clipboardData.getData('text');
+              if (!/^\s*curl\s/i.test(text)) return;
+              e.preventDefault();
+              if (onCurl(text)) setPart('body');
+            }}
+          />
+        </div>
         {/* Keys: were it one element, the click on Cancel would end as one on Send, and send again. */}
         {sending ? (
-          <button key="cancel" type="button" className="btn btn-danger" onClick={onCancel}>
+          <button key="cancel" type="button" className="btn btn-danger http-send-btn" onClick={onCancel}>
             Cancel
           </button>
         ) : (
-          <button key="send" type="submit" className="btn btn-execute" title="Ctrl+Enter">
-            Send
+          <button key="send" type="submit" className="btn btn-execute http-send-btn" title="Send request (Ctrl+Enter)">
+            <PlayIcon size={11} />
+            <span>Send</span>
           </button>
         )}
         <button type="button" className="btn" onClick={onSave} title="Save into a collection (Ctrl+S)">

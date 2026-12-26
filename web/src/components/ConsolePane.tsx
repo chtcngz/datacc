@@ -11,10 +11,10 @@ import {
   ConsoleIcon,
   CopyIcon,
   DatabaseIcon,
-  EyeIcon,
+  ExplainPlanIcon,
   FormatSqlIcon,
   PinIcon,
-  PlayIcon,
+  PlayOutlineIcon,
   PlusIcon,
   SchemaObjectIcon,
   StopIcon,
@@ -278,17 +278,19 @@ export function ConsolePane({
             {pendingTotal > 0 && (
               <span className="tab-dirty-dot" title={`${pendingTotal} pending change(s)`} />
             )}
-            <button
-              type="button"
-              className="tab-close"
-              aria-label={`Close ${tab.title}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                onCloseTabs([tab.id]);
-              }}
-            >
-              <CloseIcon size={10} />
-            </button>
+            {!tab.pinned && (
+              <button
+                type="button"
+                className="tab-close"
+                aria-label={`Close ${tab.title}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCloseTabs([tab.id]);
+                }}
+              >
+                <CloseIcon size={10} />
+              </button>
+            )}
           </div>
         );
       })}
@@ -398,13 +400,14 @@ export function ConsolePane({
                   <div className="editor-toolbar-left">
                     <button
                       type="button"
-                      className="btn btn-icon btn-ghost dg-tb-btn dg-play-btn"
+                      className="btn btn-ghost dg-text-btn dg-run-quiet"
                       onClick={handleRunButton}
                       disabled={activeTab.running || !activeTab.sql.trim()}
                       title="Execute selection or statement at cursor (Ctrl+Enter / Cmd+Enter)"
                       aria-label="Execute"
                     >
-                      <PlayIcon size={12} />
+                      <PlayOutlineIcon size={14} />
+                      <span>Run</span>
                     </button>
 
                     {activeTab.running && (
@@ -416,13 +419,15 @@ export function ConsolePane({
                         title="Cancel running query"
                         aria-label="Stop"
                       >
-                        <StopIcon size={10} />
+                        <StopIcon size={11} />
                       </button>
                     )}
 
+                    <span className="toolbar-sep" />
+
                     <button
                       type="button"
-                      className="btn btn-icon btn-ghost dg-tb-btn"
+                      className="btn btn-ghost dg-text-btn"
                       onClick={() => {
                         if (!activeTab.running) {
                           document
@@ -433,19 +438,19 @@ export function ConsolePane({
                       disabled={activeTab.running || !activeTab.sql.trim()}
                       title="Explain the selection or statement at cursor (measured with ANALYZE if it only reads)"
                     >
-                      <EyeIcon size={13} />
+                      <ExplainPlanIcon size={14} />
+                      <span>Explain</span>
                     </button>
 
                     <button
                       type="button"
-                      className="btn btn-icon btn-ghost dg-tb-btn"
+                      className="btn btn-ghost dg-text-btn"
                       onClick={() => setShowHistory(true)}
                       title={`Query History (${history.length}, Ctrl+Alt+E)`}
                     >
-                      <ClockIcon size={13} />
+                      <ClockIcon size={14} strokeWidth={1.25} />
+                      {history.length > 0 && <span className="dg-count-quiet">{history.length}</span>}
                     </button>
-
-                    <span className="toolbar-sep" />
 
                     <button
                       type="button"
@@ -454,12 +459,12 @@ export function ConsolePane({
                       disabled={!activeTab.sql.trim()}
                       title="Format SQL keywords and clauses"
                     >
-                      <FormatSqlIcon size={12} />
+                      <FormatSqlIcon size={14} strokeWidth={1.25} />
                       <span>Format</span>
                     </button>
                     <span className="toolbar-sep" />
                     <select
-                      className="limit-select"
+                      className="dg-quiet-select"
                       title="Transaction mode: Auto commits every run, Manual waits for Commit or Rollback"
                       aria-label="Transaction mode"
                       value={activeTab.manualTx ? 'manual' : 'auto'}
@@ -560,7 +565,7 @@ export function ConsolePane({
                     )}
 
                     <select
-                      className="limit-select"
+                      className="dg-quiet-select"
                       title="Max rows returned"
                       value={activeTab.limit}
                       onChange={(e) => onUpdateLimit(activeTab.id, Number(e.target.value))}

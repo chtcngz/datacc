@@ -220,6 +220,45 @@ textarea { border-radius: 11px; }
 .ns-feedback form label { display: grid; gap: 8px; max-width: 460px; }
 .ns-feedback form .ns-row { align-items: center; }
 .ns-feedback code { white-space: pre-wrap; user-select: text; font-size: calc(14px * var(--fs)); }
+/* DataGrip Quiet Minimalism — flat 2px-underlined tabs, calm matte sidebar */
+.ns-top { position: sticky; top: -18px; z-index: 3; margin: -18px 0 18px; padding: 14px 0 0; background: var(--panel); border-bottom: 1px solid var(--border); }
+.nats-panel .ns-top.ns-armed .ns-bar .pill { border: 1px solid rgba(245, 185, 61, .45); font-weight: 600; }
+.nats-panel .ns-top.ns-armed .ns-tabs { border-bottom: 2px solid var(--amber); box-shadow: none; border-radius: 0; border-top: 0; border-left: 0; border-right: 0; }
+.nats-panel .ns-tabs { padding: 0; margin: 10px 0 0; max-width: 100%; border: 0; border-radius: 0; background: transparent; gap: 2px; }
+.nats-panel .tab { height: 34px; padding: 0 12px; border: 0; border-radius: 0; background: transparent; color: var(--muted); font-weight: 500; }
+.nats-panel .tab:hover { background: color-mix(in srgb, var(--text) 4%, transparent); color: var(--text); }
+.nats-panel .tab.active { background: transparent; color: var(--text); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
+
+/* Sidebar navigation — calm DataGrip list */
+.ns-ops { display: grid; gap: 1px; padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
+.ns-ops .ns-label { padding: 10px 10px 4px; font-size: calc(10.5px * var(--fs)); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--faint); }
+.ns-ops button { border-radius: 5px; padding: 5px 10px; min-height: 26px; transition: background .12s, color .12s; }
+.ns-ops button.on { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); font-weight: 600; box-shadow: inset 2px 0 0 var(--accent); }
+.ns-ops button.ns-risk { color: color-mix(in srgb, var(--red-soft-text) 72%, var(--muted)); }
+
+/* Card-framed workbench operation panel */
+.ns-op form { padding: 16px 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel-2); }
+
+/* KPI Gauge Cards */
+.ns-gauges { display: grid; grid-template-columns: repeat(auto-fit, minmax(126px, 1fr)); gap: 10px; margin: 4px 0 8px; }
+.ns-gauges div { min-width: 0; padding: 11px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
+.ns-gauges dt { color: var(--faint); font-size: calc(10.5px * var(--fs)); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+.ns-gauges dd { margin: 4px 0 0; font-size: calc(18px * var(--fs)); font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; color: var(--text); }
+
+/* Framed messages list & details */
+.ns-msgs { width: 100%; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--panel-2); }
+.ns-msg { border-bottom: 1px solid var(--border); }
+.ns-msg:last-child { border-bottom: 0; }
+.ns-msg summary { padding: 8px 12px; }
+.ns-msg[open] { background: color-mix(in srgb, var(--accent) 5%, var(--panel-2)); }
+.ns-body-view { padding: 6px 14px 14px 28px; }
+.ns-body-view > pre { border: 1px solid var(--border); background: var(--bg); }
+.ns-facts { padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
+.ns-feedback form { border-radius: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
+
+body { background: var(--panel); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+
 @container (max-width: 700px) {
   .ns-split { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .ns-ops { display: flex; flex-wrap: wrap; }

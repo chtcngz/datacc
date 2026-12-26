@@ -8,6 +8,7 @@ import {
   CopyIcon,
   EditIcon,
   PlusIcon,
+  RedisLogoIcon,
   RefreshIcon,
   SearchIcon,
   TrashIcon,
@@ -183,10 +184,17 @@ export function RedisKeyViewer({
     return (
       <div className="redis-viewer">
         <div className="results-empty">
-          <span>Select a Redis key from the explorer</span>
-          <span style={{ fontSize: 12 }}>
-            or press + to create a key, 🗑 to delete keys by regex, or run commands below.
-          </span>
+          <div className="empty-state-card">
+            <RedisLogoIcon size={28} />
+            <h3>Redis Key Inspector</h3>
+            <p>Select a key from the namespace explorer, create a new key, or execute commands in the CLI console below.</p>
+            <div className="empty-state-chips">
+              <span>SCAN-safe Explorer</span>
+              <span>WATCH/MULTI Guard</span>
+              <span>JSON &amp; Hex</span>
+              <span>CLI &amp; Pub/Sub</span>
+            </div>
+          </div>
         </div>
       </div>
     );
@@ -331,7 +339,7 @@ export function RedisKeyViewer({
           <div className="redis-ttl-wrap" ref={ttlRef}>
             <button
               type="button"
-              className="btn"
+              className={`btn${detail.ttl > 0 && detail.ttl <= 60 ? ' ttl-expiring' : ''}`}
               style={{ height: 24, fontSize: 12 }}
               onClick={() => setShowTTLPopover((v) => !v)}
               title="Edit TTL or pick preset"

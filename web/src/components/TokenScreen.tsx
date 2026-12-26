@@ -1,13 +1,17 @@
 import { useState, type FormEvent } from 'react';
-import { DataccLogoIcon } from './Icons';
+import type { ThemeMode } from '../types';
+import { DataccLogoIcon, EyeIcon, EyeOffIcon, LockIcon, MoonIcon, SunIcon } from './Icons';
 
 interface TokenScreenProps {
   initialError?: string;
+  theme?: ThemeMode;
+  onToggleTheme?: () => void;
   onSubmit: (token: string) => Promise<void>;
 }
 
-export function TokenScreen({ initialError, onSubmit }: TokenScreenProps) {
+export function TokenScreen({ initialError, theme = 'dark', onToggleTheme, onSubmit }: TokenScreenProps) {
   const [token, setToken] = useState('');
+  const [showToken, setShowToken] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(initialError ?? '');
 
@@ -31,10 +35,27 @@ export function TokenScreen({ initialError, onSubmit }: TokenScreenProps) {
 
   return (
     <div className="gate-screen">
-      <form className="gate-card" onSubmit={handleSubmit}>
+      {onToggleTheme && (
+        <button
+          type="button"
+          className="btn btn-icon gate-theme-btn"
+          onClick={onToggleTheme}
+          title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+          aria-label="Toggle theme"
+        >
+          {theme === 'dark' ? <SunIcon size={14} /> : <MoonIcon size={14} />}
+        </button>
+      )}
+      <form className="gate-card gate-card-token" onSubmit={handleSubmit}>
         <div className="gate-header">
-          <DataccLogoIcon size={24} />
-          <h1 className="gate-title">Authentication Required</h1>
+          <DataccLogoIcon size={28} />
+          <div>
+            <h1 className="gate-title">Unlock datacc</h1>
+            <span className="gate-trust-pill">
+              <LockIcon size={10} />
+              <span>Zero-Cookie · In-Memory Only</span>
+            </span>
+          </div>
         </div>
         <p className="gate-subtitle">
           Enter your access token. It is kept in memory only and never stored in cookies or browser storage.
@@ -43,22 +64,33 @@ export function TokenScreen({ initialError, onSubmit }: TokenScreenProps) {
         <div className="form-grid">
           <div className="form-field">
             <label htmlFor="datacc-token">Access Token</label>
-            <input
-              id="datacc-token"
-              className="input"
-              type="password"
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              placeholder="X-Auth-Token"
-              autoFocus
-              autoComplete="off"
-            />
+            <div className="input-with-action">
+              <input
+                id="datacc-token"
+                className="input"
+                type={showToken ? 'text' : 'password'}
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+                placeholder="X-Auth-Token"
+                autoFocus
+                autoComplete="off"
+              />
+              <button
+                type="button"
+                className="input-action-btn"
+                onClick={() => setShowToken((v) => !v)}
+                aria-label={showToken ? 'Hide token' : 'Show token'}
+                title={showToken ? 'Hide token' : 'Show token'}
+              >
+                {showToken ? <EyeOffIcon size={13} /> : <EyeIcon size={13} />}
+              </button>
+            </div>
           </div>
 
-          {error && <div className="form-error">{error}</div>}
+          {error && <div className="form-error" role="alert">{error}</div>}
 
-          <button className="btn btn-primary" style={{ height: 32 }} type="submit" disabled={submitting}>
-            {submitting ? 'Verifying…' : 'Unlock'}
+          <button className="btn btn-primary gate-submit-btn" type="submit" disabled={submitting}>
+            {submitting ? 'Verifying…' : 'Unlock Workspace'}
           </button>
         </div>
       </form>

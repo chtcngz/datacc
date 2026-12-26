@@ -233,9 +233,9 @@ export function RedisMemory({ db, onOpenKey, onAuthError }: RedisMemoryProps) {
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div>
+    <div className="redis-stat-card">
       <div className="redis-memory-label">{label}</div>
-      <div className="status-mono">{value}</div>
+      <div className="redis-stat-value status-mono">{value}</div>
     </div>
   );
 }

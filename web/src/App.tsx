@@ -41,6 +41,7 @@ import {
   MoonIcon,
   PlusIcon,
   RefreshIcon,
+  SearchIcon,
   SunIcon,
   TableIcon,
   TypeTextIcon,
@@ -2054,6 +2055,23 @@ export default function App() {
     });
     return [
       ...items,
+      ...ENGINES.map((eng) =>
+        action(
+          `Switch to ${ENGINE_LABEL[eng]}`,
+          readyRef.current[eng] ? ' · connected' : ' · connect',
+          <EngineIcon engine={eng} size={13} />,
+          () => {
+            if (!readyRef.current[eng]) setConnectEngine(eng);
+            else {
+              setActiveEngine(eng);
+              if (eng === 'postgres' && !schema) void loadSchema(includeSystem);
+            }
+          },
+        ),
+      ),
+      ...(session?.httpClient
+        ? [action('Open API Client', ' · HTTP', <HttpIcon size={13} />, () => setActiveEngine('http'))]
+        : []),
       action('New Console', '', <PlusIcon size={13} />, () => handleAddTab()),
       action('Query History', ' · Ctrl+Alt+E', <ClockIcon size={13} />, () => setShowHistory(true)),
       action('Refresh Schema', '', <RefreshIcon size={13} />, () => reloadSchemas(includeSystem)),
@@ -2090,13 +2108,21 @@ export default function App() {
       }
     },
   };
+  const readyRef = useRef<Record<EngineMode, boolean>>({ postgres: false, redis: false, kafka: false, nats: false });
+  readyRef.current = {
+    postgres: Boolean(session && (session.autoConnected || session.connected)),
+    redis: Boolean(redisSession && (redisSession.autoConnected || redisSession.connected)),
+    kafka: Boolean(kafkaSession?.connected),
+    nats: Boolean(natsSession?.connected),
+  };
+
   useEffect(() => {
-    if (stage !== 'ide' || activeEngine !== 'postgres') return;
+    if (stage !== 'ide') return;
     const inDialog = () => document.querySelector('.modal-backdrop') !== null;
     const taps = doubleShiftRef.current;
     const onDown = (e: KeyboardEvent) => {
       taps.down(e.key, e.repeat);
-      if (!inDialog()) shortcutsRef.current.down(e);
+      if (!inDialog() && activeEngine === 'postgres') shortcutsRef.current.down(e);
     };
     const onUp = (e: KeyboardEvent) => {
       if (taps.up(e.key, e.timeStamp) && !inDialog()) shortcutsRef.current.search();
@@ -2186,13 +2212,22 @@ export default function App() {
   }
 
   if (stage === 'auth') {
-    return <TokenScreen initialError={authError} onSubmit={handleTokenSubmit} />;
+    return (
+      <TokenScreen
+        initialError={authError}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+        onSubmit={handleTokenSubmit}
+      />
+    );
   }
 
   if (stage === 'connect') {
     return (
       <ConnectScreen
         initialEngine={session?.defaultEngine === 'http' ? undefined : session?.defaultEngine}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
         onConnect={handleConnect}
         onConnectRedis={handleConnectRedis}
         onConnectKafka={handleConnectKafka}
@@ -2242,7 +2277,12 @@ export default function App() {
             <span>datacc</span>
           </div>
           {activeEngine === 'postgres' ? (
-            <div className="conn-breadcrumb" title={`${hostPart}/${dbPart}`}>
+            <button
+              type="button"
+              className="conn-breadcrumb conn-breadcrumb-btn"
+              onClick={() => handleOpenProperties()}
+              title={`${hostPart}/${dbPart} — Click to open Data Sources & Connection Settings`}
+            >
               <span className={`status-dot ${session?.connected ? 'ok' : 'err'}`} />
               {connectionColor !== 'none' && <span className={`ds-color-dot c-${connectionColor}`} />}
               <span className="conn-breadcrumb-host">{hostPart}</span>
@@ -2262,25 +2302,35 @@ export default function App() {
               {session?.serverVersion && (
                 <span className="version-tag">PG {session.serverVersion}</span>
               )}
-            </div>
+            </button>
           ) : activeEngine === 'http' ? (
             <div className="conn-breadcrumb">
               <span className="conn-breadcrumb-host">API client</span>
             </div>
           ) : activeEngine === 'kafka' ? (
-            <div className="conn-breadcrumb" title={kafkaSession?.brokers}>
+            <button
+              type="button"
+              className="conn-breadcrumb conn-breadcrumb-btn"
+              onClick={() => setConnectEngine('kafka')}
+              title={`${kafkaSession?.brokers} — Click to change connection`}
+            >
               <span className={`status-dot ${kafkaSession?.connected ? 'ok' : 'err'}`} />
               <span className="conn-breadcrumb-host">{kafkaSession?.brokers}</span>
               {kafkaSession?.tls && <span className="version-tag">{kafkaSession.clientCert ? 'mTLS' : 'TLS'}</span>}
               {kafkaSession?.username && <span className="version-tag">{kafkaSession.username}</span>}
-            </div>
+            </button>
           ) : activeEngine === 'nats' ? (
-            <div className="conn-breadcrumb" title={natsHostPart}>
+            <button
+              type="button"
+              className="conn-breadcrumb conn-breadcrumb-btn"
+              onClick={() => setConnectEngine('nats')}
+              title={`${natsHostPart} — Click to change connection`}
+            >
               <span className={`status-dot ${natsSession?.connected ? 'ok' : 'err'}`} />
               <span className="conn-breadcrumb-host">{natsHostPart}</span>
               {natsSession?.connected && natsSession.tls && <span className="version-tag">{natsSession.clientCert ? 'mTLS' : 'TLS'}</span>}
               {natsSession?.connected && natsSession.user && <span className="version-tag">{natsSession.user}</span>}
-            </div>
+            </button>
           ) : (
             <div className="conn-breadcrumb" title={`${redisHostPart}/db${redisSession?.db ?? 0}`}>
               <span className={`status-dot ${redisSession?.connected ? 'ok' : 'err'}`} />
@@ -2298,44 +2348,42 @@ export default function App() {
           {panelEngine && (
             <button
               type="button"
-              className="btn"
+              className="btn btn-ghost dg-quiet-btn"
               onClick={() => setConnectEngine(activeEngine)}
               title={`Change the ${ENGINE_LABEL[activeEngine]} connection`}
             >
               Connection settings
             </button>
           )}
+          <button
+            type="button"
+            className="btn btn-icon btn-ghost dg-tb-btn"
+            onClick={() => shortcutsRef.current.search()}
+            title="Search Everywhere (Shift twice)"
+            aria-label="Search Everywhere"
+          >
+            <SearchIcon size={15} strokeWidth={1.25} />
+          </button>
           {activeEngine === 'postgres' && (
-            <>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => handleAddTab()}
-                title="Open a new SQL console tab"
-              >
-                <PlusIcon size={12} />
-                <span>New Console</span>
-              </button>
-              <span className="toolbar-sep" />
-              <button
-                type="button"
-                className="btn btn-icon btn-ghost"
-                onClick={() => reloadSchemas(includeSystem)}
-                title="Refresh database schema"
-                disabled={schemaLoading}
-              >
-                <RefreshIcon size={13} />
-              </button>
-            </>
+            <button
+              type="button"
+              className="btn btn-icon btn-ghost dg-tb-btn"
+              onClick={() => reloadSchemas(includeSystem)}
+              title="Refresh database schema"
+              aria-label="Refresh database schema"
+              disabled={schemaLoading}
+            >
+              <RefreshIcon size={15} strokeWidth={1.25} />
+            </button>
           )}
           <button
             type="button"
-            className="btn btn-icon btn-ghost"
+            className="btn btn-icon btn-ghost dg-tb-btn"
             onClick={handleToggleTheme}
             title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
             aria-label="Toggle theme"
           >
-            {theme === 'dark' ? <SunIcon size={14} /> : <MoonIcon size={14} />}
+            {theme === 'dark' ? <SunIcon size={15} strokeWidth={1.25} /> : <MoonIcon size={15} strokeWidth={1.25} />}
           </button>
         </div>
       </header>
@@ -2372,7 +2420,8 @@ export default function App() {
               aria-label={`Switch to ${ENGINE_LABEL[engine]}`}
               aria-pressed={activeEngine === engine}
             >
-              <EngineIcon engine={engine} size={16} />
+              <EngineIcon engine={engine} size={17} />
+              {ready[engine] && <span className="rail-live-dot" aria-hidden="true" />}
             </button>
           ))}
           {session?.httpClient && (
@@ -2384,28 +2433,32 @@ export default function App() {
               aria-label="Switch to the API client"
               aria-pressed={activeEngine === 'http'}
             >
-              <HttpIcon size={16} />
+              <HttpIcon size={17} />
             </button>
           )}
         </nav>
 
         <main className="ide-body">
           {kafkaScreen > 0 && (
-            <KafkaWorkspace
-              key={`kafka-${kafkaScreen}`}
-              theme={theme}
-              hidden={activeEngine !== 'kafka'}
-              onEditConnection={() => setConnectEngine('kafka')}
-            />
+            <div className="island-panel panel-island" hidden={activeEngine !== 'kafka'}>
+              <KafkaWorkspace
+                key={`kafka-${kafkaScreen}`}
+                theme={theme}
+                hidden={false}
+                onEditConnection={() => setConnectEngine('kafka')}
+              />
+            </div>
           )}
           {natsScreen > 0 && natsSession?.connected && (
-            <NatsWorkspace
-              key={`nats-${natsScreen}`}
-              theme={theme}
-              hidden={activeEngine !== 'nats'}
-              onEditConnection={() => setConnectEngine('nats')}
-              onDisconnected={() => void handleNatsClosed()}
-            />
+            <div className="island-panel panel-island" hidden={activeEngine !== 'nats'}>
+              <NatsWorkspace
+                key={`nats-${natsScreen}`}
+                theme={theme}
+                hidden={false}
+                onEditConnection={() => setConnectEngine('nats')}
+                onDisconnected={() => void handleNatsClosed()}
+              />
+            </div>
           )}
           {httpOpened && <HttpWorkspace hidden={activeEngine !== 'http'} showExplorer={showExplorer} />}
           {activeEngine === 'nats' && !natsSession?.connected ? (
