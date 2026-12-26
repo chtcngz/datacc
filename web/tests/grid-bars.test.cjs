@@ -75,3 +75,19 @@ test("the bars cover neither rows nor fields, and the pager stays in one place",
   assert.match(seen.few.text, /1-4of 4/);
   assert.match(seen.many.text, /1-500of 501\+/);
 });
+
+test("the explorer's toolbar is one line at its usual width and cuts no button off in a narrow panel", { skip: !hasBrowser }, async (t) => {
+  const css = fs.readFileSync(path.join(__dirname, "../src/theme.css"), "utf8");
+  const icon = (n) => '<button class="btn btn-icon btn-ghost dg-tb-btn"></button>'.repeat(n);
+  const page = `<!DOCTYPE html><html data-theme="dark"><meta charset="utf-8"><style>${css}</style>
+    <div id="panel" style="overflow:hidden"><div class="dg-explorer-toolbar">${icon(5)}</div></div><script>
+    const seen = {};
+    for (const width of [254, 80]) {
+      document.querySelector("#panel").style.width = width + "px";
+      const bar = document.querySelector(".dg-explorer-toolbar").getBoundingClientRect();
+      const buttons = [...document.querySelectorAll("button")].map((b) => b.getBoundingClientRect());
+      seen[width] = { lines: new Set(buttons.map((b) => b.top)).size, cut: buttons.filter((b) => b.right > bar.right || b.bottom > bar.bottom).length };
+    }
+    fetch("/", { method: "POST", body: JSON.stringify(seen) });</script></html>`;
+  assert.deepEqual(JSON.parse(await runPage(t, page)), { 254: { lines: 1, cut: 0 }, 80: { lines: 3, cut: 0 } });
+});

@@ -3627,7 +3627,8 @@ textarea {
   display: flex;
   align-items: center;
   gap: 2px;
-  height: 30px;
+  flex-wrap: wrap;
+  min-height: 30px;
   padding: 0 6px;
   border-bottom: 1px solid var(--border-subtle);
   flex-shrink: 0;
@@ -6269,11 +6270,17 @@ body,
   color: var(--text-primary);
 }
 
+.explorer-header > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* In a narrow panel the buttons take a second line instead of being cut off. */
 .dg-explorer-toolbar {
-  height: var(--editor-bar-h);
   min-height: var(--editor-bar-h);
   padding: 0 6px;
-  gap: 2px;
+  gap: 0;
   background: var(--surface-toolbar);
   border-bottom: 1px solid var(--border-subtle);
 }
