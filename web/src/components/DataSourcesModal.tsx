@@ -5,6 +5,7 @@ import {
   parseJdbcOrPgUrl,
   testConnection,
 } from '../api';
+import { writeClipboard } from '../clipboard';
 import type { DataSourceColor, DataSourceConfig, SchemaResponse } from '../types';
 import {
   CheckIcon,
@@ -219,7 +220,7 @@ export function DataSourcesModal({
 
   const handleCopyUrl = async () => {
     try {
-      await navigator.clipboard.writeText(urlDraft);
+      await writeClipboard(urlDraft);
       setCopiedUrl(true);
       window.setTimeout(() => setCopiedUrl(false), 1400);
     } catch {

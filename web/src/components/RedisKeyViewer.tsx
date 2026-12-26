@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { writeClipboard } from '../clipboard';
 import { draftAfterRead, insistOn, valuePreview, type RefusedChange, type StringDraft } from '../redisEdit';
 import type { RedisExpected, RedisKeyDetail, RedisMutateKeyPayload } from '../types';
 import {
@@ -311,7 +312,7 @@ export function RedisKeyViewer({
                 type="button"
                 className="btn btn-icon btn-ghost dg-tb-btn"
                 title="Copy key name"
-                onClick={() => void navigator.clipboard?.writeText(detail.key).catch(() => {})}
+                onClick={() => void writeClipboard(detail.key).catch(() => {})}
               >
                 <CopyIcon size={12} />
               </button>

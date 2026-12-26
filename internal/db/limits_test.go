@@ -1,15 +1,20 @@
 package db
 
 import (
+	"archive/zip"
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"datacc/internal/xlsx"
 )
 
 func TestLimitsOver(t *testing.T) {
@@ -403,5 +408,45 @@ func TestExportOutcome(t *testing.T) {
 	}
 	if o := export("fails", "SELECT 1/(i-4000) FROM generate_series(1, 9000) i", 0); o.Rows == 0 || !strings.Contains(o.Error, "division by zero") {
 		t.Errorf("failed on the way: %+v", o)
+	}
+}
+
+func TestExportFormats(t *testing.T) {
+	f := newConsoleFixture(t)
+	const sql = `SELECT 1 AS id, '' AS empty, NULL::text AS none, 'a "b", ş' AS note, 12.50::numeric AS n UNION ALL SELECT 2, ' x', 'y', E'1\n2', NULL ORDER BY 1`
+	export := func(format string) (string, string, string) {
+		t.Helper()
+		var out strings.Builder
+		var name, contentType string
+		err := f.m.ExportQuery(context.Background(), &out, ExportRequest{SQL: sql, Format: format, Filename: "t"}, func(n, c string) { name, contentType = n, c })
+		if err != nil {
+			t.Fatalf("%s: %v", format, err)
+		}
+		return out.String(), name, contentType
+	}
+	// NULL is an empty field and an empty text a quoted one, so an import tells them apart.
+	csv, name, _ := export("csv")
+	if want := "id,empty,none,note,n\n1,\"\",,\"a \"\"b\"\", ş\",12.50\n2,\" x\",y,\"1\n2\",\n"; csv != want || name != "t.csv" {
+		t.Errorf("%s: %q, want %q", name, csv, want)
+	}
+	file, name, contentType := export("xlsx")
+	if name != "t.xlsx" || contentType != xlsx.ContentType {
+		t.Errorf("%s %s", name, contentType)
+	}
+	z, err := zip.NewReader(strings.NewReader(file), int64(len(file)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sheet, err := fs.ReadFile(z, "xl/worksheets/sheet1.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`<c r="A2"><v>1</v></c>`, `a "b", ş</t>`, `<c r="E2"><v>12.50</v></c>`, `<row r="3">`} {
+		if !strings.Contains(string(sheet), want) {
+			t.Errorf("no %s in %s", want, sheet)
+		}
+	}
+	if err := f.m.ExportQuery(context.Background(), io.Discard, ExportRequest{SQL: sql, Format: "xml"}, nil); err == nil {
+		t.Error("an unknown format is taken")
 	}
 }

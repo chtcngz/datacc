@@ -18,6 +18,7 @@ import (
 	"datacc/internal/db"
 	"datacc/internal/kafka"
 	"datacc/internal/redis"
+	"datacc/internal/xlsx"
 )
 
 type fakeDB struct {
@@ -541,6 +542,30 @@ func TestMutateEndpoint(t *testing.T) {
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil || errResp.Error.Code != "BAD_REQUEST" {
 		t.Fatalf("unexpected bad request body: %s", rec.Body.String())
+	}
+}
+
+func TestXLSXEndpoint(t *testing.T) {
+	srv := newTestServer(t, &fakeDB{}, "secret")
+	post := func(token, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/explorer/x/api/xlsx", strings.NewReader(body))
+		req.Header.Set("X-Auth-Token", token)
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		return rec
+	}
+	const body = `{"columns":[{"name":"id","type":"int8"},{"name":"note","type":"text"}],"rows":[[12345678901,"ş"],[null,"` + "\\u0001" + `"]]}`
+	if rec := post("wrong", body); rec.Code != http.StatusUnauthorized {
+		t.Errorf("without the token: %d", rec.Code)
+	}
+	rec := post("secret", body)
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != xlsx.ContentType || rec.Header().Get("X-Cut-Cells") != "0" || !strings.HasPrefix(rec.Body.String(), "PK") {
+		t.Errorf("%d %v", rec.Code, rec.Header())
+	}
+	for _, bad := range []string{``, `{}`, `{"columns":[{"name":"a"}],"rows":[[1,2]]}`} {
+		if rec := post("secret", bad); rec.Code != http.StatusBadRequest {
+			t.Errorf("%q: %d, want 400", bad, rec.Code)
+		}
 	}
 }
 

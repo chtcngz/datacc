@@ -11,12 +11,7 @@ import {
 } from '@tanstack/react-table';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
-  buildCSVFromGrid,
-  buildJSONFromGrid,
   buildPreviewSQL,
-  buildDelimitedFromGrid,
-  buildMarkdownFromGrid,
-  buildSQLInsertsFromGrid,
   countPendingChanges,
   triggerBlobDownload,
 } from '../sqlPreview';
@@ -33,7 +28,6 @@ import {
   parseRowKey,
   selectAll,
   selectCell,
-  selectionToTSV,
   startSelection,
   summarizeSelection,
   type GridHit,
@@ -48,9 +42,23 @@ import { ChartView } from './ChartView';
 import { arrangeColumns, columnParts, moveColumn } from '../gridColumns';
 import { nextOrderBy, nextSort, parseOrderBy, type SortKey } from '../sortClause';
 import { isDateTimeType, readableDate, typedCharacter } from '../cellText';
+import {
+  formatCellPlainText,
+  isArrayDataType,
+  isBoolDataType,
+  isJSONDataType,
+  isNumericDataType,
+  validateTypedValue,
+} from '../cellValue';
 import { queueLabel } from '../queueStatus';
 import type { CellEdits } from '../pendingEdits';
-import { buildRowsText, ROW_FORMATS, type ExportRow, type RowFormat } from '../rowExport';
+import { fetchXlsx, type ServerFormat } from '../api';
+import { writeClipboard } from '../clipboard';
+import { useCopySettings } from '../copyFormat';
+import { cutCellsNotice } from '../exportOutcome';
+import { describePaste, planPaste, readPaste, rememberCopy, type PastePlan } from '../gridPaste';
+import { buildRowsText, formatInfo, ROW_FORMATS, type ExportRow, type FileFormat, type RowFormat } from '../rowExport';
+import { CopyFormatPicker, ExportButton, type ExportScope } from './CopyExportControls';
 import { detectExplainPlan, ExplainPlanView } from './ExplainPlan';
 import type {
   ApiErrorInfo,
@@ -68,8 +76,8 @@ import {
   CloseIcon,
   ConsoleIcon,
   CopyIcon,
-  DownloadIcon,
   DuplicateIcon,
+  EditIcon,
   EyeIcon,
   ChevronRightIcon,
   FilterIcon,
@@ -81,6 +89,7 @@ import {
   MoreVerticalIcon,
   NextPageIcon,
   OrderByIcon,
+  PasteIcon,
   PlusIcon,
   PrevPageIcon,
   RecordIcon,
@@ -130,6 +139,7 @@ interface ResultsGridProps {
   onDuplicateRows?: (rows: Record<string, unknown>[]) => void;
   onSetRowsDeleted: (rowIndexes: number[], deleted: boolean) => void;
   onSetCellsTo: (edits: CellEdits, value: null | undefined) => void;
+  onPaste: (plan: PastePlan) => void;
   onRemoveInsertRows: (tempIds: string[]) => void;
   onUpdateCell: (rowIndex: number, colName: string, colIndex: number, value: unknown) => void;
   onUpdateInsertCell: (tempId: string, colName: string, value: unknown | undefined) => void;
@@ -138,7 +148,7 @@ interface ResultsGridProps {
   onDismissMutateError: () => void;
   onDismissApplyNotice: () => void;
   onDismissExportError: () => void;
-  onFullExport: (format: 'csv' | 'json') => void;
+  onFullExport: (format: ServerFormat) => void;
   onOpenCustomSQL?: (title: string, sql: string, autoRun: boolean) => void;
   canPaginate?: boolean;
   page?: number;
@@ -189,39 +199,6 @@ type InCellEditState = {
   draftText: string;
   validationError: string | null;
 };
-
-function isNumericDataType(dataType: string): boolean {
-  const t = dataType.toLowerCase();
-  return (
-    t === 'int2' ||
-    t === 'int4' ||
-    t === 'int8' ||
-    t === 'oid' ||
-    t === 'numeric' ||
-    t === 'decimal' ||
-    t === 'float4' ||
-    t === 'float8' ||
-    t === 'money' ||
-    t.startsWith('int') ||
-    t.startsWith('numeric') ||
-    t.startsWith('float')
-  );
-}
-
-function isArrayDataType(dataType: string): boolean {
-  const t = dataType.toLowerCase();
-  return t.startsWith('_') || t.endsWith('[]') || t.includes('array');
-}
-
-function isJSONDataType(dataType: string): boolean {
-  const t = dataType.toLowerCase();
-  return t === 'json' || t === 'jsonb';
-}
-
-function isBoolDataType(dataType: string): boolean {
-  const t = dataType.toLowerCase();
-  return t === 'bool' || t === 'boolean';
-}
 
 function renderColumnTypeIcon(dataType: string, isPK: boolean, isFK: boolean) {
   if (isFK && !isPK) {
@@ -296,20 +273,6 @@ function renderColumnTypeIcon(dataType: string, isPK: boolean, isFK: boolean) {
 }
 
 const cellKey = (c: SelectedCellTarget): string => `${c.kind}:${c.kind === 'existing' ? c.rowIndex : c.tempId}:${c.colIndex}`;
-
-function formatCellPlainText(value: unknown): string {
-  if (value === null) return 'NULL';
-  if (value === undefined) return '';
-  if (typeof value === 'string') return value;
-  if (typeof value === 'object') {
-    try {
-      return JSON.stringify(value);
-    } catch {
-      return String(value);
-    }
-  }
-  return String(value);
-}
 
 function formatCellPrettyText(value: unknown): string {
   if (value === null) return 'NULL';
@@ -391,45 +354,6 @@ function byteLengthUTF8(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
-function validateTypedValue(
-  rawText: string,
-  dataType: string,
-): { ok: true; value: unknown } | { ok: false; error: string } {
-  if (isJSONDataType(dataType)) {
-    const trimmed = rawText.trim();
-    try {
-      JSON.parse(trimmed);
-      // Keep raw trimmed JSON string so large integers never lose precision in JS float64.
-      return { ok: true, value: trimmed };
-    } catch {
-      return { ok: false, error: 'Invalid JSON syntax.' };
-    }
-  }
-  if (isArrayDataType(dataType)) {
-    const trimmed = rawText.trim();
-    if (trimmed.startsWith('{')) {
-      return { ok: true, value: trimmed };
-    }
-    try {
-      const parsed = JSON.parse(trimmed);
-      if (!Array.isArray(parsed)) {
-        return { ok: false, error: 'Array must be JSON [...] or PostgreSQL {...}.' };
-      }
-      return { ok: true, value: parsed };
-    } catch {
-      return { ok: false, error: 'Invalid array syntax. Use [...] or {...}.' };
-    }
-  }
-  if (isBoolDataType(dataType)) {
-    const lower = rawText.trim().toLowerCase();
-    if (lower === 'true' || lower === 't') return { ok: true, value: true };
-    if (lower === 'false' || lower === 'f') return { ok: true, value: false };
-    return { ok: false, error: 'Boolean must be true or false.' };
-  }
-  // Empty string "" stays "" (never converted to NULL). Numbers/numeric stay string for precision.
-  return { ok: true, value: rawText };
-}
-
 function compareGridValues(a: unknown, b: unknown, dataType: string): number {
   if (a === b) return 0;
   if (a === null || a === undefined) return 1;
@@ -502,6 +426,7 @@ export function ResultsGrid({
   onDuplicateRows,
   onSetRowsDeleted,
   onSetCellsTo,
+  onPaste,
   onRemoveInsertRows,
   onUpdateCell,
   onUpdateInsertCell,
@@ -527,7 +452,6 @@ export function ResultsGrid({
 }: ResultsGridProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const exportMenuRef = useRef<HTMLDivElement | null>(null);
   const colMenuRef = useRef<HTMLDivElement | null>(null);
   const pageSizeMenuRef = useRef<HTMLDivElement | null>(null);
   const pageMoreMenuRef = useRef<HTMLDivElement | null>(null);
@@ -577,7 +501,7 @@ export function ResultsGrid({
   const [view, setView] = useState<'grid' | 'transpose' | 'record' | 'chart'>('grid');
   const transposed = view === 'transpose' || view === 'record';
   const [chartSpec, setChartSpec] = useState<ChartSpec | null>(null);
-  const [exportFormat, setExportFormat] = useState<'csv' | 'json' | 'sql' | 'tsv' | 'md'>('csv');
+  const copySettings = useCopySettings();
   const [whereDraft, setWhereDraft] = useState(whereClause);
   const [orderDraft, setOrderDraft] = useState(orderByClause);
   useEffect(() => setWhereDraft(whereClause), [whereClause]);
@@ -590,7 +514,9 @@ export function ResultsGrid({
   const [valueEditing, setValueEditing] = useState<string | null>(null);
   const [valueError, setValueError] = useState<string | null>(null);
   const [showNotices, setShowNotices] = useState(false);
-  const [showExportMenu, setShowExportMenu] = useState(false);
+  const [saving, setSaving] = useState(false);
+  /** Why a file or a paste is not what was asked for. */
+  const [problem, setProblem] = useState<string | null>(null);
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [gridCtxMenu, setGridCtxMenu] = useState<{
     x: number;
@@ -675,12 +601,9 @@ export function ResultsGrid({
 
   // Close dropdown menus on outside click / Escape.
   useEffect(() => {
-    if (!showExportMenu && !showColMenu && !showPageSizeMenu && !showPageMoreMenu) return;
+    if (!showColMenu && !showPageSizeMenu && !showPageMoreMenu) return;
     const onDocClick = (e: MouseEvent) => {
       const target = e.target as Node;
-      if (showExportMenu && exportMenuRef.current && !exportMenuRef.current.contains(target)) {
-        setShowExportMenu(false);
-      }
       if (showColMenu && colMenuRef.current && !colMenuRef.current.contains(target)) {
         setShowColMenu(false);
       }
@@ -693,7 +616,6 @@ export function ResultsGrid({
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setShowExportMenu(false);
         setShowColMenu(false);
         setShowPageSizeMenu(false);
         setShowPageMoreMenu(false);
@@ -705,7 +627,7 @@ export function ResultsGrid({
       document.removeEventListener('mousedown', onDocClick);
       document.removeEventListener('keydown', onKey);
     };
-  }, [showExportMenu, showColMenu, showPageSizeMenu, showPageMoreMenu]);
+  }, [showColMenu, showPageSizeMenu, showPageMoreMenu]);
 
   // Ctrl+F5 would otherwise reload the whole page, wherever the focus is.
   const refreshRef = useRef<(() => void) | undefined>(undefined);
@@ -741,6 +663,7 @@ export function ResultsGrid({
     setOpenFilterCol(null);
     setShowPreviewModal(false);
     setGridCtxMenu(null);
+    setProblem(null);
     setValueError(null);
     setPlanMode('tree');
     setShowPageSizeMenu(false);
@@ -1385,7 +1308,7 @@ export function ResultsGrid({
 
   const handleCopyText = async (text: string, isPreview = false, toastLabel?: string) => {
     try {
-      await navigator.clipboard.writeText(text);
+      await writeClipboard(text);
       if (toastLabel) {
         flashCopyToast(toastLabel);
       } else if (isPreview) {
@@ -1523,51 +1446,130 @@ export function ResultsGrid({
     dataType: result?.columns[col]?.dataType ?? '',
   });
 
-  /** One cell is copied as its value; more are copied as tab-separated text. */
-  const copySelection = () => {
-    if (!result || summary.cellCount === 0) return;
-    if (summary.cellCount === 1) {
-      void handleCopyText(cellPlainText(targetAt(summary.rows[0], summary.cols[0])), false, 'Copied cell');
-      return;
-    }
-    const text = selectionToTSV(selection, summary, (row, col) =>
-      // A NULL is an empty field here, as in the CSV and TSV exports.
-      formatCellPlainText(getCellMetaAndValue(targetAt(row, col))?.value ?? undefined),
-    );
-    void handleCopyText(text, false, `Copied ${summary.cellCount} cells`);
-  };
-
-  const selectedExportRows = (): ExportRow[] =>
-    summary.rows.flatMap((key) => {
-      const col = result?.columns[0];
-      if (!col) return [];
-      const row = getRowDataForTarget({
-        ...parseRowKey(key),
-        colIndex: 0,
-        colName: col.name,
-        dataType: col.dataType,
-      });
-      return row ? [row] : [];
-    });
-
   const rowsLabel = (n: number) => (n === 1 ? 'row' : `${n} rows`);
 
-  const copySelectedRows = (format: RowFormat) => {
+  const exportRow = (key: string): ExportRow[] => {
+    const row = getRowDataForTarget(targetAt(key, 0));
+    return row ? [row] : [];
+  };
+  const selectedExportRows = (): ExportRow[] => summary.rows.flatMap(exportRow);
+
+  /** The selected cells by row; where only one is, the shown columns of its row. */
+  const pickSelected = (): { rows: ExportRow[]; cols: number[] } =>
+    summary.cellCount === 1
+      ? { rows: selectedExportRows(), cols: order.cols }
+      : {
+          rows: summary.rows.flatMap((key) => exportRow(key).map((r) => ({ ...r, picked: selection.cells.get(key) }))),
+          cols: summary.cols,
+        };
+
+  const copyRows = (format: RowFormat, picked: ReturnType<typeof pickSelected>) => {
     if (!result) return;
-    const rows = selectedExportRows();
-    if (rows.length === 0) return;
-    const label = ROW_FORMATS.find((f) => f.id === format)?.label ?? format;
-    void handleCopyText(buildRowsText(format, result, rows), false, `Copied ${rowsLabel(rows.length)} as ${label}`);
+    const rows = picked.rows.filter((r) => r.originalRow || !formatInfo(format).existingOnly);
+    if (rows.length === 0) {
+      flashCopyToast(`NEW rows have no ${formatInfo(format).label}`);
+      return;
+    }
+    const text = buildRowsText(format, result, rows, { cols: picked.cols, header: copySettings.header });
+    // SQL ends its last line, so that more can be pasted below it.
+    const copiedText = text.endsWith(';\n') ? text : text.replace(/\r?\n$/, '');
+    if (format !== 'delete') {
+      rememberCopy(copiedText, rows.map((r) => picked.cols.map((c) => (!r.picked || r.picked.has(c) ? r.effectiveRow[c] : undefined))));
+    }
+    const what = picked.cols.length === order.cols.length ? rowsLabel(rows.length) : `${summary.cellCount} cells`;
+    void handleCopyText(copiedText, false, `Copied ${what} as ${formatInfo(format).label}`);
   };
 
-  const downloadSelectedRows = (format: RowFormat) => {
-    const rows = selectedExportRows();
-    const spec = ROW_FORMATS.find((f) => f.id === format);
-    if (!result || !spec || rows.length === 0) return;
-    triggerBlobDownload(
-      new Blob([buildRowsText(format, result, rows)], { type: `${spec.mime};charset=utf-8` }),
-      `${result.table?.name || 'grid_export'}_selected${spec.suffix}`,
-    );
+  /** Ctrl+C. One cell is copied as its value, anything more in the chosen format. */
+  const copySelection = () => {
+    if (!result || summary.cellCount === 0) return;
+    if (summary.cellCount === 1 && selection.anchor?.kind !== 'row') {
+      const target = targetAt(summary.rows[0], summary.cols[0]);
+      const text = cellPlainText(target);
+      rememberCopy(text, [[getCellMetaAndValue(target)?.value]]);
+      void handleCopyText(text, false, 'Copied cell');
+      return;
+    }
+    copyRows(copySettings.format, pickSelected());
+  };
+
+  /** Stages the clipboard's cells from the selected one on, or in all the selected ones. */
+  const pasteText = (text: string) => {
+    if (!result || !canEdit || applying || text === '') return;
+    if (summary.cellCount === 0) {
+      flashCopyToast('Select a cell to paste into');
+      return;
+    }
+    setProblem(null);
+    try {
+      const first = result.columns[summary.cols[0]];
+      const plan = planPaste(readPaste(text, (t) => isJSONDataType(first.dataType) && isJsonText(t)), {
+        columns: result.columns.map((c) => {
+          const meta = colMetaMap.get(c.name);
+          return {
+            name: c.name,
+            dataType: c.dataType,
+            nullable: meta?.nullable ?? true,
+            generated: Boolean(meta?.isPrimaryKey && meta.hasDefault),
+          };
+        }),
+        order,
+        selected: summary,
+        rowRef: parseRowKey,
+        editable: (row, col) => getCellMetaAndValue(targetAt(row, col))?.editable ?? false,
+        stored: (rowIndex, col) => result.rows[rowIndex]?.[col],
+        canAddRows: isEditableTable,
+      });
+      if (plan.cells > 0) onPaste(plan);
+      flashCopyToast(describePaste(plan));
+    } catch (err) {
+      setProblem(`Nothing was pasted. ${err instanceof Error ? err.message : ''}`);
+    }
+  };
+
+  const pasteFromMenu = async () => {
+    rootRef.current?.focus();
+    try {
+      pasteText(await navigator.clipboard.readText());
+    } catch {
+      // Only the key press itself is allowed to read the clipboard here.
+      flashCopyToast('Press Ctrl+V to paste');
+    }
+  };
+
+  const handleExport = async (format: FileFormat, scope: ExportScope) => {
+    if (!result) return;
+    if (scope === 'all') {
+      if (format === 'csv' || format === 'json' || format === 'xlsx') onFullExport(format);
+      return;
+    }
+    const { rows, cols } = scope === 'selected' ? pickSelected() : { rows: order.rows.flatMap(exportRow), cols: order.cols };
+    const base = `${result.table?.name || 'grid_export'}${scope === 'selected' ? '_selected' : ''}`;
+    setProblem(null);
+    if (format !== 'xlsx') {
+      const { mime, suffix, label, existingOnly } = formatInfo(format);
+      if (existingOnly && !rows.some((r) => r.originalRow)) setProblem(`There is no row for ${label}: NEW rows are left out.`);
+      else triggerBlobDownload(new Blob([buildRowsText(format, result, rows, { cols })], { type: `${mime};charset=utf-8` }), base + suffix);
+      return;
+    }
+    setSaving(true);
+    try {
+      const { blob, cut } = await fetchXlsx(
+        cols.map((c) => ({ name: result.columns[c].label ?? result.columns[c].name, type: result.columns[c].dataType })),
+        rows.map((r) =>
+          cols.map((c) => {
+            const v = !r.picked || r.picked.has(c) ? r.effectiveRow[c] : null;
+            return typeof v === 'object' && v !== null ? JSON.stringify(v) : (v ?? null);
+          }),
+        ),
+      );
+      triggerBlobDownload(blob, `${base}.xlsx`);
+      if (cut > 0) setProblem(cutCellsNotice(cut));
+    } catch (err) {
+      setProblem(`The file could not be made: ${err instanceof Error ? err.message : 'the connection was lost'}`);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const selectedRefs = useMemo(() => {
@@ -1616,39 +1618,6 @@ export function ResultsGrid({
       }
     }
     return edits;
-  };
-
-  const handleCurrentGridExport = (format: 'csv' | 'json' | 'sql' | 'tsv' | 'md') => {
-    if (!result) return;
-    setShowExportMenu(false);
-    setExportFormat(format);
-    const baseName = result.table?.name || 'grid_export';
-    if (format === 'csv') {
-      triggerBlobDownload(
-        new Blob([buildCSVFromGrid(result)], { type: 'text/csv;charset=utf-8' }),
-        `${baseName}.csv`,
-      );
-    } else if (format === 'json') {
-      triggerBlobDownload(
-        new Blob([buildJSONFromGrid(result)], { type: 'application/json;charset=utf-8' }),
-        `${baseName}.json`,
-      );
-    } else if (format === 'sql') {
-      triggerBlobDownload(
-        new Blob([buildSQLInsertsFromGrid(result)], { type: 'text/sql;charset=utf-8' }),
-        `${baseName}_inserts.sql`,
-      );
-    } else if (format === 'tsv') {
-      triggerBlobDownload(
-        new Blob([buildDelimitedFromGrid(result, '\t')], { type: 'text/tab-separated-values;charset=utf-8' }),
-        `${baseName}.tsv`,
-      );
-    } else {
-      triggerBlobDownload(
-        new Blob([buildMarkdownFromGrid(result)], { type: 'text/markdown;charset=utf-8' }),
-        `${baseName}.md`,
-      );
-    }
   };
 
   const duplicateSelectedRows = () => {
@@ -1760,7 +1729,7 @@ export function ResultsGrid({
 
     if (mod && e.shiftKey && key === 'c' && selectedCell) {
       e.preventDefault();
-      copySelectedRows('insert');
+      copyRows('insert', pickSelected());
       return;
     }
 
@@ -2229,19 +2198,18 @@ export function ResultsGrid({
   const editsJsonText = selectedKey !== null && valueEditing === selectedKey;
   const showJsonTree = selectedIsJson && !editsJsonText && isJsonText(valueDraft);
 
-  const formatLabel =
-    exportFormat === 'csv'
-      ? 'CSV'
-      : exportFormat === 'json'
-        ? 'JSON'
-        : exportFormat === 'sql'
-          ? 'SQL'
-          : exportFormat === 'tsv'
-            ? 'TSV'
-            : 'MD';
-
   return (
-    <div className="results-pane" ref={rootRef} tabIndex={-1} onKeyDown={handleGridKeyDown}>
+    <div
+      className="results-pane"
+      ref={rootRef}
+      tabIndex={-1}
+      onKeyDown={handleGridKeyDown}
+      onPaste={(e) => {
+        if (editing || (e.target as Element).closest('input, textarea, select, [contenteditable="true"]')) return;
+        e.preventDefault();
+        pasteText(e.clipboardData.getData('text/plain'));
+      }}
+    >
       {explainPlan && (
         <div className="grid-toolbar">
           <div className="grid-toolbar-left">
@@ -2503,108 +2471,15 @@ export function ResultsGrid({
           </div>
 
           <div className="grid-toolbar-right">
-            <div className="export-dropdown" ref={exportMenuRef}>
-              <button
-                type="button"
-                className="btn btn-ghost dg-text-btn"
-                onClick={() => setShowExportMenu((v) => !v)}
-                disabled={exporting}
-                title="Select export format"
-              >
-                <span>{formatLabel}</span>
-                <ChevronDownIcon size={10} />
-              </button>
-              {showExportMenu && (
-                <div className="export-menu" role="menu">
-                  {summary.rows.length > 0 && (
-                    <>
-                      {ROW_FORMATS.filter((f) => !f.existingOnly || selectedRefs.existing.length > 0).map((f) => (
-                        <button
-                          key={f.id}
-                          type="button"
-                          className="export-menu-item"
-                          onClick={() => {
-                            setShowExportMenu(false);
-                            downloadSelectedRows(f.id);
-                          }}
-                        >
-                          Selected {rowsLabel(summary.rows.length)} — {f.label}
-                        </button>
-                      ))}
-                      <div className="export-menu-divider" />
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    className="export-menu-item"
-                    onClick={() => handleCurrentGridExport('csv')}
-                  >
-                    Current Grid — CSV (.csv)
-                  </button>
-                  <button
-                    type="button"
-                    className="export-menu-item"
-                    onClick={() => handleCurrentGridExport('json')}
-                  >
-                    Current Grid — JSON (.json)
-                  </button>
-                  <button
-                    type="button"
-                    className="export-menu-item"
-                    onClick={() => handleCurrentGridExport('sql')}
-                  >
-                    Current Grid — SQL Inserts (.sql)
-                  </button>
-                  <button
-                    type="button"
-                    className="export-menu-item"
-                    onClick={() => handleCurrentGridExport('tsv')}
-                  >
-                    Current Grid — TSV (.tsv)
-                  </button>
-                  <button
-                    type="button"
-                    className="export-menu-item"
-                    onClick={() => handleCurrentGridExport('md')}
-                  >
-                    Current Grid — Markdown (.md)
-                  </button>
-                  <div className="export-menu-divider" />
-                  <button
-                    type="button"
-                    className="export-menu-item"
-                    disabled={!canFullExport}
-                    onClick={() => {
-                      setShowExportMenu(false);
-                      onFullExport('csv');
-                    }}
-                  >
-                    Full Query / Table — CSV (.csv)
-                  </button>
-                  <button
-                    type="button"
-                    className="export-menu-item"
-                    disabled={!canFullExport}
-                    onClick={() => {
-                      setShowExportMenu(false);
-                      onFullExport('json');
-                    }}
-                  >
-                    Full Query / Table — JSON (.json)
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <button
-              type="button"
-              className="btn btn-icon btn-ghost dg-tb-btn"
-              disabled={exporting}
-              onClick={() => handleCurrentGridExport(exportFormat)}
-              title={`Export current grid as ${formatLabel}`}
-            >
-              {exporting ? <span className="spinner" /> : <DownloadIcon size={13} />}
-            </button>
+            <CopyFormatPicker onPicked={() => rootRef.current?.focus()} />
+            <ExportButton
+              exporting={exporting || saving}
+              selectedRows={summary.rows.length}
+              shownRows={order.rows.length}
+              canExportAll={canFullExport}
+              allLabel={isTableTab ? (whereClause.trim() ? 'All matching' : 'Whole table') : 'Whole query'}
+              onExport={(format, scope) => void handleExport(format, scope)}
+            />
 
             <div className="export-dropdown" ref={colMenuRef}>
               <button
@@ -2774,6 +2649,15 @@ export function ResultsGrid({
             onClick={onDismissExportError}
             aria-label="Dismiss export error"
           >
+            <CloseIcon size={11} />
+          </button>
+        </div>
+      )}
+
+      {problem && (
+        <div className="inline-banner error" role="alert">
+          <span style={{ flex: 1 }}>{problem}</span>
+          <button type="button" className="btn btn-icon btn-ghost" onClick={() => setProblem(null)} aria-label="Dismiss">
             <CloseIcon size={11} />
           </button>
         </div>
@@ -3193,10 +3077,10 @@ export function ResultsGrid({
                         className="export-menu-item"
                         onClick={() => {
                           setShowPageMoreMenu(false);
-                          void handleCopyText(buildSQLInsertsFromGrid(result), false, 'Copied page SQL INSERTs');
+                          copyRows(copySettings.format, { rows: order.rows.flatMap(exportRow), cols: order.cols });
                         }}
                       >
-                        Copy Page as SQL Inserts
+                        Copy Page as {formatInfo(copySettings.format).label}
                       </button>
                     </div>
                   )}
@@ -3510,7 +3394,6 @@ export function ResultsGrid({
           : target.kind === 'insert'
             ? `NEW Row · ${target.colName}`
             : `Row #${target.rowIndex + 1} · ${target.colName}`;
-        const insertTitle = result.table ? `INSERT ${result.table.name}` : 'SQL INSERT';
         const formats = ROW_FORMATS.filter((f) => !f.existingOnly || selectedRefs.existing.length > 0);
         const conditions =
           isTableTab && onApplyWhereOrder && info
@@ -3530,7 +3413,24 @@ export function ResultsGrid({
         const defaultCount = defaults.existing.length + defaults.inserts.length;
         const nullCount = nulls.existing.length + nulls.inserts.length;
         const rowsText = nRows > 1 ? `${nRows} Rows` : 'Row';
-        const formatSubmenu = (label: string, icon: JSX.Element, run: (format: RowFormat) => void) => (
+        const close = () => setGridCtxMenu(null);
+        const item = (label: string, icon: JSX.Element | null, run: () => void, shortcut?: string) => (
+          <button
+            key={label}
+            type="button"
+            role="menuitem"
+            className="context-menu-item"
+            onClick={() => {
+              close();
+              run();
+            }}
+          >
+            {icon}
+            <span>{label}</span>
+            {shortcut && <span className="ctx-shortcut">{shortcut}</span>}
+          </button>
+        );
+        const submenu = (label: string, icon: JSX.Element, items: JSX.Element[]) => (
           <div className="context-submenu-wrap">
             <button type="button" className="context-menu-item" aria-haspopup="menu">
               {icon}
@@ -3540,22 +3440,12 @@ export function ResultsGrid({
               </span>
             </button>
             <div className="context-menu context-submenu" role="menu">
-              {formats.map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  className="context-menu-item"
-                  onClick={() => {
-                    run(f.id);
-                    setGridCtxMenu(null);
-                  }}
-                >
-                  <span>{f.label}</span>
-                </button>
-              ))}
+              {items}
             </div>
           </div>
         );
+        const cells = (n: number) => (n > 1 ? ` (${n} cells)` : '');
+        const asValue = !multi && selection.anchor?.kind !== 'row';
 
         return (
           <div
@@ -3565,194 +3455,76 @@ export function ResultsGrid({
             role="menu"
           >
             <div className="context-menu-header">{headerLabel}</div>
-            <button
-              type="button"
-              className="context-menu-item"
-              onClick={() => {
-                copySelection();
-                setGridCtxMenu(null);
-              }}
-            >
-              <CopyIcon size={12} />
-              <span>{multi ? 'Copy Selection (Ctrl+C)' : 'Copy Value (Ctrl+C)'}</span>
-            </button>
-            {conditions.length > 0 && onApplyWhereOrder && (
-              <div className="context-submenu-wrap">
-                <button type="button" className="context-menu-item" aria-haspopup="menu">
-                  <FilterIcon size={12} />
-                  <span>Filter By</span>
-                  <span className="context-submenu-arrow">
-                    <ChevronDownIcon size={10} />
-                  </span>
-                </button>
-                <div className="context-menu context-submenu" role="menu">
-                  {conditions.map((c) => (
-                    <button
-                      key={c.sql}
-                      type="button"
-                      className="context-menu-item"
-                      onClick={() => {
-                        onApplyWhereOrder(addCondition(whereClause, c.sql), orderByClause);
-                        setGridCtxMenu(null);
-                      }}
-                    >
-                      <span>{c.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
+            {item(
+              asValue ? 'Copy Value' : `Copy as ${formatInfo(copySettings.format).label}`,
+              <CopyIcon size={12} />,
+              copySelection,
+              'Ctrl+C',
             )}
-            {foreign.map((r, i) => (
-              <button
-                key={`${r.schema}.${r.table}.${r.where}`}
-                type="button"
-                className="context-menu-item"
-                onClick={() => {
-                  onOpenRelated?.(r);
-                  setGridCtxMenu(null);
-                }}
-              >
-                <ChevronRightIcon size={12} />
-                <span>
-                  Go to {r.table}: {r.summary}
-                  {i === 0 ? ' (F4)' : ''}
-                </span>
-              </button>
-            ))}
-            {referencing.length > 0 && (
-              <div className="context-submenu-wrap">
-                <button type="button" className="context-menu-item" aria-haspopup="menu">
-                  <TableIcon size={12} />
-                  <span>Rows That Reference This</span>
-                  <span className="context-submenu-arrow">
-                    <ChevronDownIcon size={10} />
-                  </span>
-                </button>
-                <div className="context-menu context-submenu" role="menu">
-                  {referencing.map((r) => (
-                    <button
-                      key={`${r.schema}.${r.table}.${r.where}`}
-                      type="button"
-                      className="context-menu-item"
-                      onClick={() => {
-                        onOpenRelated?.(r);
-                        setGridCtxMenu(null);
-                      }}
-                    >
-                      <span>
-                        {r.table}: {r.summary}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
+            {submenu(multi ? 'Copy As' : 'Copy Row As', <TableIcon size={12} />, [
+              ...formats.map((f) =>
+                item(f.label, null, () => copyRows(f.id, pickSelected()), f.id === 'insert' ? 'Ctrl+Shift+C' : undefined),
+              ),
+              ...(onOpenCustomSQL
+                ? [
+                    <div key="divider" className="context-menu-divider" />,
+                    item('SQL INSERT in New Console', <ConsoleIcon size={12} />, () => {
+                      const { rows, cols } = pickSelected();
+                      onOpenCustomSQL(
+                        result.table ? `INSERT ${result.table.name}` : 'SQL INSERT',
+                        buildRowsText('insert', result, rows, { cols }),
+                        false,
+                      );
+                    }),
+                  ]
+                : []),
+            ])}
+            {canEdit && item('Paste', <PasteIcon size={12} />, () => void pasteFromMenu(), 'Ctrl+V')}
+            {(conditions.length > 0 || foreign.length > 0 || referencing.length > 0) && (
+              <div className="context-menu-divider" />
             )}
-            {nRows > 0 && (
-              <>
-                <button
-                  type="button"
-                  className="context-menu-item"
-                  onClick={() => {
-                    copySelectedRows('insert');
-                    setGridCtxMenu(null);
-                  }}
-                >
-                  <ConsoleIcon size={12} />
-                  <span>Copy {rowsText} as SQL INSERT</span>
-                </button>
-                {formatSubmenu(`Copy ${rowsText} As`, <CopyIcon size={12} />, copySelectedRows)}
-                {formatSubmenu(`Export ${rowsText} to File`, <DownloadIcon size={12} />, downloadSelectedRows)}
-              </>
-            )}
-            <div className="context-menu-divider" />
-            {nRows > 0 && onOpenCustomSQL && (
-              <button
-                type="button"
-                className="context-menu-item"
-                onClick={() => {
-                  const sql = buildRowsText('insert', result, selectedExportRows());
-                  onOpenCustomSQL(insertTitle, sql, false);
-                  setGridCtxMenu(null);
-                }}
-              >
-                <PlusIcon size={12} />
-                <span>Open in New Console: SQL INSERT</span>
-              </button>
-            )}
-            <button
-              type="button"
-              className="context-menu-item"
-              onClick={() => {
-                setShowValuePanel(true);
-                setGridCtxMenu(null);
-              }}
-            >
-              <SidebarRightIcon size={12} />
-              <span>Open in Value Editor</span>
-            </button>
-            {canEdit && (
-              <>
-                <div className="context-menu-divider" />
-                {nullCount > 0 && (
-                  <button
-                    type="button"
-                    className="context-menu-item"
-                    onClick={() => {
-                      onSetCellsTo(nulls, null);
-                      setGridCtxMenu(null);
-                    }}
-                  >
-                    <CloseIcon size={11} />
-                    <span>Set NULL{nullCount > 1 ? ` (${nullCount} cells)` : ' (Ctrl+Alt+N)'}</span>
-                  </button>
-                )}
-                {defaultCount > 0 && (
-                  <button
-                    type="button"
-                    className="context-menu-item"
-                    onClick={() => {
-                      onSetCellsTo(defaults, undefined);
-                      setGridCtxMenu(null);
-                    }}
-                  >
-                    <UndoIcon size={11} />
-                    <span>Set DEFAULT{defaultCount > 1 ? ` (${defaultCount} cells)` : ' (Ctrl+Alt+D)'}</span>
-                  </button>
-                )}
-              </>
-            )}
+            {conditions.length > 0 &&
+              onApplyWhereOrder &&
+              submenu(
+                'Filter By',
+                <FilterIcon size={12} />,
+                conditions.map((c) =>
+                  item(c.label, null, () => onApplyWhereOrder(addCondition(whereClause, c.sql), orderByClause)),
+                ),
+              )}
+            {(foreign.length > 0 || referencing.length > 0) &&
+              submenu('Go To Related Rows', <ChevronRightIcon size={12} />, [
+                ...foreign.map((r, i) =>
+                  item(`${r.table}: ${r.summary}`, null, () => onOpenRelated?.(r), i === 0 ? 'F4' : undefined),
+                ),
+                ...(foreign.length > 0 && referencing.length > 0
+                  ? [<div key="divider" className="context-menu-divider" />]
+                  : []),
+                ...referencing.map((r) => item(`Referenced by ${r.table}: ${r.summary}`, null, () => onOpenRelated?.(r))),
+              ])}
+            {canEdit && (nullCount > 0 || defaultCount > 0 || isEditableTable) && <div className="context-menu-divider" />}
+            {(nullCount > 0 || defaultCount > 0) &&
+              submenu('Set Value', <EditIcon size={12} />, [
+                ...(nullCount > 0
+                  ? [item(`NULL${cells(nullCount)}`, null, () => onSetCellsTo(nulls, null), 'Ctrl+Alt+N')]
+                  : []),
+                ...(defaultCount > 0
+                  ? [item(`DEFAULT${cells(defaultCount)}`, null, () => onSetCellsTo(defaults, undefined), 'Ctrl+Alt+D')]
+                  : []),
+              ])}
             {isEditableTable && (
               <>
-                {onDuplicateRows && (
-                  <button
-                    type="button"
-                    className="context-menu-item"
-                    onClick={() => {
-                      duplicateSelectedRows();
-                      setGridCtxMenu(null);
-                    }}
-                  >
-                    <DuplicateIcon size={12} />
-                    <span>Duplicate {rowsText} (Ctrl+D)</span>
-                  </button>
+                {onDuplicateRows && item(`Duplicate ${rowsText}`, <DuplicateIcon size={12} />, duplicateSelectedRows, 'Ctrl+D')}
+                {item(
+                  selectedAllDeleted
+                    ? `Restore ${rowsText}`
+                    : selectedRefs.existing.length === 0
+                      ? `Discard NEW ${rowsText}`
+                      : `Delete ${rowsText}`,
+                  selectedAllDeleted ? <UndoIcon size={12} /> : <TrashIcon size={12} />,
+                  deleteSelectedRows,
+                  'Delete',
                 )}
-                <button
-                  type="button"
-                  className="context-menu-item"
-                  onClick={() => {
-                    deleteSelectedRows();
-                    setGridCtxMenu(null);
-                  }}
-                >
-                  {selectedAllDeleted ? <UndoIcon size={12} /> : <TrashIcon size={12} />}
-                  <span>
-                    {selectedAllDeleted
-                      ? `Restore ${rowsText}`
-                      : selectedRefs.existing.length === 0
-                        ? `Discard NEW ${rowsText}`
-                        : `Delete ${rowsText}`}
-                  </span>
-                </button>
               </>
             )}
           </div>

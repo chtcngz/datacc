@@ -212,19 +212,3 @@ export function summarizeSelection(sel: GridSelection, order: GridOrder): Select
   }
   return { rows, cols: order.cols.filter((c) => used.has(c)), cellCount };
 }
-
-/** The selected cells as tab-separated text, the form spreadsheets paste. */
-export function selectionToTSV(
-  sel: GridSelection,
-  summary: SelectionSummary,
-  cellText: (row: string, col: number) => string,
-): string {
-  const quote = (s: string) => (/[\t\r\n]|^"/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-  return summary.rows
-    .map((row) =>
-      summary.cols
-        .map((col) => (isCellSelected(sel, row, col) ? quote(cellText(row, col)) : ''))
-        .join('\t'),
-    )
-    .join('\n');
-}

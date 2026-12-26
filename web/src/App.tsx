@@ -11,6 +11,7 @@ import {
   fetchQueryStatus,
   executeQuery,
   exportQueryBlob,
+  type ServerFormat,
   fetchHealth,
   fetchKafkaSession,
   fetchNatsSession,
@@ -80,7 +81,9 @@ import {
   valuesEqual,
 } from './sqlPreview';
 import type { RelatedRows } from './cellCondition';
-import { setCellsTo, setRowsDeleted, type CellEdits } from './pendingEdits';
+import { readCopySettings, setCopySettings, useCopySettings } from './copyFormat';
+import { setCellsTo, setCellValues, setRowsDeleted, type CellEdits } from './pendingEdits';
+import type { PastePlan } from './gridPaste';
 import { decodeText } from './importFile';
 import { fillParams, findParams, type ParamValue, type QueryParam } from './queryParams';
 import { DoubleShift } from './searchRank';
@@ -152,7 +155,7 @@ function buildTableSelectSQL(
   tableName: string,
   whereClause: string,
   orderByClause: string,
-  limit: number,
+  limit: number | null,
   page: number,
   primaryKey: string[],
 ): string {
@@ -161,6 +164,7 @@ function buildTableSelectSQL(
   if (w) parts.push(`WHERE ${w}`);
   const o = pagedOrderBy(orderByClause, primaryKey);
   if (o) parts.push(`ORDER BY ${o}`);
+  if (limit === null) return `${parts.join(' ')};`;
   // Request limit + 1 so backend detects whether another page exists (truncated = true).
   parts.push(`LIMIT ${limit + 1}`);
   const offset = Math.max(0, page) * limit;
@@ -308,12 +312,13 @@ export default function App() {
   tabsRef.current = tabs;
 
   /** Set once the tabs of before the page load are back; until then nothing is saved over them. */
+  const copySettings = useCopySettings();
   const workspaceReadRef = useRef(false);
   const savedJSONRef = useRef('');
   const flushWorkspaceRef = useRef(() => {});
   flushWorkspaceRef.current = () => {
     if (!workspaceReadRef.current) return;
-    const workspace = saveWorkspace(tabs, activeTabId);
+    const workspace = saveWorkspace(tabs, activeTabId, copySettings);
     const json = JSON.stringify(workspace);
     if (json === savedJSONRef.current) return;
     savedJSONRef.current = json;
@@ -322,7 +327,7 @@ export default function App() {
   useEffect(() => {
     const id = window.setTimeout(() => flushWorkspaceRef.current(), 600);
     return () => window.clearTimeout(id);
-  }, [tabs, activeTabId]);
+  }, [tabs, activeTabId, copySettings]);
 
   const applyDefaultTheme = useCallback((mode: ThemeMode) => {
     if (!hasURLThemeRef.current) {
@@ -476,6 +481,7 @@ export default function App() {
         const saved = readWorkspace(await openWorkspace().catch(() => null));
         workspaceReadRef.current = true;
         if (saved) {
+          setCopySettings(readCopySettings(saved.copy));
           const restored = saved.tabs.map(restoreTab);
           setTabs(restored);
           setActiveTabId(restored[saved.active].id);
@@ -1361,6 +1367,22 @@ export default function App() {
     );
   }, []);
 
+  const handlePaste = useCallback((tabId: string, plan: PastePlan) => {
+    const added = plan.added.map((values) => ({ tempId: generateQueryId(), values }));
+    setTabs((prev) =>
+      prev.map((t) =>
+        t.id === tabId && t.result
+          ? {
+              ...t,
+              mutateError: null,
+              applyNotice: null,
+              pendingChanges: setCellValues(t.pendingChanges, t.result, plan, added),
+            }
+          : t,
+      ),
+    );
+  }, []);
+
   const handleRemoveInsertRows = useCallback((tabId: string, tempIds: string[]) => {
     setTabs((prev) =>
       prev.map((t) => {
@@ -1774,11 +1796,12 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [stage, activeTabId, handleApplyChanges]);
 
-  const handleFullExport = useCallback(async (tabId: string, format: 'csv' | 'json') => {
+  const handleFullExport = useCallback(async (tabId: string, format: ServerFormat) => {
     const tab = tabsRef.current.find((t) => t.id === tabId);
     if (!tab) return;
+    const { schema: s = '', table: t = '' } = tab.sourceTablePreview ?? {};
     const exportSQL = tab.sourceTablePreview
-      ? `SELECT * FROM ${quoteIdent(tab.sourceTablePreview.schema)}.${quoteIdent(tab.sourceTablePreview.table)}`
+      ? buildTableSelectSQL(s, t, tab.whereClause ?? '', tab.orderByClause ?? '', null, 0, primaryKeyOfRef.current(tab.database, s, t))
       : shownSql(tab);
     if (!exportSQL.trim()) return;
 
@@ -2027,7 +2050,7 @@ export default function App() {
   const handleImport = (schemaName: string, table: TableInfo | null, database: string) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.csv,.tsv,.txt,.json,.jsonl,.ndjson,.sql';
+    input.accept = '.csv,.tsv,.txt,.xlsx,.xls,.json,.jsonl,.ndjson,.sql';
     input.onchange = () => {
       const file = input.files?.[0];
       if (!file) return;
@@ -2660,6 +2683,7 @@ export default function App() {
                   onDuplicateRows={handleDuplicateRows}
                   onSetRowsDeleted={handleSetRowsDeleted}
                   onSetCellsTo={handleSetCellsTo}
+                  onPaste={handlePaste}
                   onRemoveInsertRows={handleRemoveInsertRows}
                   onUpdateCell={handleUpdateCell}
                   onUpdateInsertCell={handleUpdateInsertCell}

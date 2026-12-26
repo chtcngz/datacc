@@ -322,6 +322,12 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, apiPath string
 			return
 		}
 		s.handleExport(w, r)
+	case "/api/xlsx":
+		if r.Method != http.MethodPost {
+			writeMethodNotAllowed(w)
+			return
+		}
+		s.handleXLSX(w, r)
 	case "/api/redis/session":
 		if r.Method != http.MethodGet {
 			writeMethodNotAllowed(w)

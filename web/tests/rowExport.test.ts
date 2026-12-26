@@ -4,6 +4,7 @@ import { setCellsTo, setRowsDeleted } from '../src/pendingEdits.ts';
 import { buildPreviewSQL, changesByTable } from '../src/sqlPreview.ts';
 import { buildRowsText, type ExportRow } from '../src/rowExport.ts';
 import { emptyPendingChanges } from '../src/sqlPreview.ts';
+import { parseCsv } from '../src/importFile.ts';
 import type { QueryResponse } from '../src/types.ts';
 
 const col = (name: string, dataType: string) => ({ name, dataType, typeOid: 0, editable: true, source: { table: 0, column: name } });
@@ -56,9 +57,9 @@ test('DELETE without the whole primary key tests every column', () => {
 test('text formats', () => {
   const rows = [stored(0), stored(2)];
   assert.equal(buildRowsText('csv', result, rows), `id,name,meta\r\n1,O'Neil,"{""a"":1}"\r\n3,c|d,\r\n`);
-  assert.equal(buildRowsText('tsv', result, rows), `id\tname\tmeta\n1\tO'Neil\t{"a":1}\n3\tc|d\t`);
+  assert.equal(buildRowsText('tsv', result, rows), `id\tname\tmeta\n1\tO'Neil\t{"a":1}\n3\tc|d\t\n`);
   assert.equal(JSON.parse(buildRowsText('json', result, rows)).length, 2);
-  assert.match(buildRowsText('md', result, rows), /\| 3 \| c\\\|d \| NULL \|$/);
+  assert.match(buildRowsText('md', result, rows), /\| 3 \| c\\\|d \| NULL \|\n$/);
 });
 
 test('rows are deleted and restored together', () => {
@@ -99,4 +100,31 @@ test('DEFAULT is sent as a column name and written as DEFAULT', () => {
     { pk: { id: 1 }, changes: {}, defaults: ['name'] },
   ]);
   assert.match(buildPreviewSQL(result, next), /SET "name" = DEFAULT WHERE "id" = 1;/);
+});
+
+test('only the selected columns are written, in the order of the grid', () => {
+  const picked = (i: number, ...cols: number[]): ExportRow => ({ ...stored(i), picked: new Set(cols) });
+  assert.equal(
+    buildRowsText('insert', result, [picked(0, 1, 0), picked(1, 0)], { cols: [1, 0] }),
+    `INSERT INTO "public"."users" ("name", "id") VALUES ('O''Neil', 1);\nINSERT INTO "public"."users" ("id") VALUES (2);\n`,
+  );
+  assert.equal(
+    buildRowsText('multiInsert', result, [picked(0, 1), picked(2, 1)], { cols: [1] }),
+    `INSERT INTO "public"."users" ("name") VALUES\n  ('O''Neil'),\n  ('c|d');\n`,
+  );
+  // The key finds the row even if it is not selected, and is not set.
+  assert.equal(
+    buildRowsText('update', result, [picked(2, 0, 1)], { cols: [0, 1] }),
+    `UPDATE "public"."users" SET "name" = 'c|d' WHERE "id" = 3;\n`,
+  );
+  assert.equal(buildRowsText('tsv', result, [picked(0, 0), picked(2, 1)], { cols: [0, 1], header: false }), `1\t\n\tc|d\n`);
+  assert.deepEqual(JSON.parse(buildRowsText('json', result, [picked(1, 1)], { cols: [1] })), [{ name: null }]);
+});
+
+test('CSV and TSV come back as they were, NULL and empty text apart', () => {
+  const texts = [['', null], ['a\tb\nc', '"q"'], ['x,y', ' ']];
+  const grid = { ...result, columns: [col('a', 'text'), col('b', 'text')] } as QueryResponse;
+  const rows = texts.map((effectiveRow) => ({ effectiveRow }));
+  assert.deepEqual(parseCsv(buildRowsText('csv', grid, rows, { header: false }), ','), texts);
+  assert.deepEqual(parseCsv(buildRowsText('tsv', grid, rows, { header: false }), '\t'), texts);
 });

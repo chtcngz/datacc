@@ -254,6 +254,7 @@ type ExportOutcome struct {
 	Rows      int    `json:"rows"`
 	Truncated bool   `json:"truncated"` // there were more rows than the limit
 	Error     string `json:"error,omitempty"`
+	CutCells  int    `json:"cutCells,omitempty"` // texts too long for a cell of Excel
 }
 
 // QueryRequest matches the POST /api/query request body.

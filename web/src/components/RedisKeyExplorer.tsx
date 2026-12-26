@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildRedisUrl } from '../api';
+import { writeClipboard } from '../clipboard';
 import { isToggleClick } from '../treeClick';
 import type { RedisDataSourceConfig, RedisKeySummary, RedisKeyType } from '../types';
 import {
@@ -803,7 +804,7 @@ export function RedisKeyExplorer({
             type="button"
             className="context-menu-item"
             onClick={() => {
-              void navigator.clipboard?.writeText(buildRedisUrl(ctxMenu.ds)).catch(() => {});
+              void writeClipboard(buildRedisUrl(ctxMenu.ds)).catch(() => {});
               flashToast('Copied Redis URL');
               setCtxMenu(null);
             }}
@@ -856,7 +857,7 @@ export function RedisKeyExplorer({
             type="button"
             className="context-menu-item"
             onClick={() => {
-              void navigator.clipboard?.writeText(ctxMenu.folderPath).catch(() => {});
+              void writeClipboard(ctxMenu.folderPath).catch(() => {});
               flashToast('Copied namespace');
               setCtxMenu(null);
             }}
@@ -903,7 +904,7 @@ export function RedisKeyExplorer({
             type="button"
             className="context-menu-item"
             onClick={() => {
-              void navigator.clipboard?.writeText(ctxMenu.keyName).catch(() => {});
+              void writeClipboard(ctxMenu.keyName).catch(() => {});
               flashToast('Copied key name');
               setCtxMenu(null);
             }}
@@ -915,8 +916,7 @@ export function RedisKeyExplorer({
             type="button"
             className="context-menu-item"
             onClick={() => {
-              void navigator.clipboard
-                ?.writeText(`GET "${ctxMenu.keyName.replace(/"/g, '\\"')}"`)
+              void writeClipboard(`GET "${ctxMenu.keyName.replace(/"/g, '\\"')}"`)
                 .catch(() => {});
               flashToast('Copied GET command');
               setCtxMenu(null);

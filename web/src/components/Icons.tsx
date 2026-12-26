@@ -224,6 +224,15 @@ export function CopyIcon({ size = 13, ...props }: IconProps) {
   );
 }
 
+export function PasteIcon({ size = 13, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <rect x="2.8" y="3" width="10.4" height="11.5" rx="1.2" />
+      <path d="M5.8 4.5v-3h4.4v3z" />
+    </svg>
+  );
+}
+
 export function PowerIcon({ size = 14, ...props }: IconProps) {
   return (
     <svg {...baseProps(size, props)}>

@@ -8,7 +8,6 @@ import {
   parseRowKey,
   selectAll,
   selectCell,
-  selectionToTSV,
   startSelection,
   tabSelection,
   summarizeSelection,
@@ -108,12 +107,6 @@ test('arrows skip a hidden column', () => {
 test('Shift+arrow after a row click extends by whole rows', () => {
   const sel = moveSelection(click(row('e1')), order, 1, 0, true);
   assert.deepEqual(summarizeSelection(sel, order), { rows: ['e1', 'e2'], cols: [0, 1, 2], cellCount: 6 });
-});
-
-test('copied cells are tab-separated, with gaps for unselected ones', () => {
-  const sel = ctrl(click(cell('e0', 0)), cell('e1', 1));
-  const text = (r: string, c: number) => (c === 1 ? 'a\tb "c"' : `${r}${c}`);
-  assert.equal(selectionToTSV(sel, summarizeSelection(sel, order), text), 'e00\t\n\t"a\tb ""c"""');
 });
 
 test('row keys', () => {

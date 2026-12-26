@@ -6,6 +6,7 @@ import {
   redisConnectPayload,
   testRedisConnection,
 } from '../api';
+import { writeClipboard } from '../clipboard';
 import type { DataSourceColor, RedisDataSourceConfig } from '../types';
 import {
   CloseIcon,
@@ -508,7 +509,7 @@ export function RedisPropertiesModal({
                       type="button"
                       className="btn"
                       onClick={() => {
-                        void navigator.clipboard?.writeText(urlDraft).catch(() => {});
+                        void writeClipboard(urlDraft).catch(() => {});
                         setCopiedUrl(true);
                         window.setTimeout(() => setCopiedUrl(false), 1400);
                       }}

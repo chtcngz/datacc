@@ -10,7 +10,8 @@
 | `POST` | `/api/query` | Token | Execute SQL with lossless type conversion & editability metadata |
 | `POST` | `/api/query/{queryId}/cancel` | Token | Cancel an active PostgreSQL query |
 | `POST` | `/api/data/mutate` | Token | Atomic PK-based bulk `DELETE` → `UPDATE` → `INSERT` transaction |
-| `POST` | `/api/export` | Token | Streaming CSV / JSON export (up to `100,000` rows) |
+| `POST` | `/api/export` | Token | Streaming CSV / JSON / Excel export (up to `100,000` rows) |
+| `POST` | `/api/xlsx` | Token | Makes an Excel file of the rows in the body |
 | `GET` | `/api/redis/session` | Token | Current Redis session & stats |
 | `POST` | `/api/redis/session/connect` | Token | Open in-memory Redis connection |
 | `POST` | `/api/redis/db` | Token | Switch active Redis logical DB (`SELECT`) |

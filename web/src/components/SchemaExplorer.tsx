@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { buildJdbcUrl, quoteIdent } from '../api';
+import { writeClipboard } from '../clipboard';
 import { isToggleClick } from '../treeClick';
 import type { SqlObject } from '../sqlObjects';
 import { qualified, type ObjectRef } from '../tableSql';
@@ -554,7 +555,7 @@ export function SchemaExplorer({
     (needle.length > 0 && forceWhenFiltering) || expanded.has(key);
 
   const copyText = (text: string, what = `'${text}'`) => {
-    void navigator.clipboard?.writeText(text).catch(() => {});
+    void writeClipboard(text).catch(() => {});
     flashToast(`Copied ${what}`);
   };
 
@@ -760,7 +761,7 @@ export function SchemaExplorer({
   const handleCopyQuotedName = async (schemaName: string, tableName: string) => {
     const qualified = `${quoteIdent(schemaName)}.${quoteIdent(tableName)}`;
     try {
-      await navigator.clipboard.writeText(qualified);
+      await writeClipboard(qualified);
     } catch {
       // Ignore clipboard failures in restricted iframes.
     }
@@ -1648,7 +1649,7 @@ export function SchemaExplorer({
             type="button"
             className="context-menu-item"
             onClick={() => {
-              void navigator.clipboard?.writeText(buildJdbcUrl(ctxMenu.ds)).catch(() => {});
+              void writeClipboard(buildJdbcUrl(ctxMenu.ds)).catch(() => {});
               flashToast('Copied JDBC URL');
               setCtxMenu(null);
             }}

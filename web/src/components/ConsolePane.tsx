@@ -23,6 +23,9 @@ import {
 import { ResultsGrid } from './ResultsGrid';
 import { SqlEditor, type CursorPosition } from './SqlEditor';
 import { countPendingChanges } from '../sqlPreview';
+import type { ServerFormat } from '../api';
+import { writeClipboard } from '../clipboard';
+import type { PastePlan } from '../gridPaste';
 import type { CellEdits } from '../pendingEdits';
 import { formatSQL } from '../sqlFormat';
 import type { RelatedRows } from '../cellCondition';
@@ -58,6 +61,7 @@ interface ConsolePaneProps {
   onDuplicateRows: (tabId: string, rows: Record<string, unknown>[]) => void;
   onSetRowsDeleted: (tabId: string, rowIndexes: number[], deleted: boolean) => void;
   onSetCellsTo: (tabId: string, edits: CellEdits, value: null | undefined) => void;
+  onPaste: (tabId: string, plan: PastePlan) => void;
   onRemoveInsertRows: (tabId: string, tempIds: string[]) => void;
   onUpdateCell: (tabId: string, rowIndex: number, colName: string, colIndex: number, value: unknown) => void;
   onUpdateInsertCell: (tabId: string, tempId: string, colName: string, value: unknown | undefined) => void;
@@ -66,7 +70,7 @@ interface ConsolePaneProps {
   onDismissMutateError: (tabId: string) => void;
   onDismissApplyNotice: (tabId: string) => void;
   onDismissExportError: () => void;
-  onFullExport: (tabId: string, format: 'csv' | 'json') => void;
+  onFullExport: (tabId: string, format: ServerFormat) => void;
   onOpenCustomSQL: (title: string, sql: string, autoRun: boolean) => void;
   onExplainSQL: (tabId: string, sql: string) => void;
   /** Runs again the statement whose result is in view. */
@@ -127,6 +131,7 @@ export function ConsolePane({
   onDuplicateRows,
   onSetRowsDeleted,
   onSetCellsTo,
+  onPaste,
   onRemoveInsertRows,
   onUpdateCell,
   onUpdateInsertCell,
@@ -330,6 +335,7 @@ export function ConsolePane({
       onDuplicateRows={(rows) => onDuplicateRows(activeTab.id, rows)}
       onSetRowsDeleted={(rowIndexes, deleted) => onSetRowsDeleted(activeTab.id, rowIndexes, deleted)}
       onSetCellsTo={(edits, value) => onSetCellsTo(activeTab.id, edits, value)}
+      onPaste={(plan) => onPaste(activeTab.id, plan)}
       onRemoveInsertRows={(tempIds) => onRemoveInsertRows(activeTab.id, tempIds)}
       onUpdateCell={(rowIndex, colName, colIndex, value) =>
         onUpdateCell(activeTab.id, rowIndex, colName, colIndex, value)
@@ -737,7 +743,7 @@ export function ConsolePane({
                           className="btn btn-icon"
                           style={{ width: 22, height: 20 }}
                           title="Copy SQL"
-                          onClick={() => void navigator.clipboard?.writeText(h.sql).catch(() => {})}
+                          onClick={() => void writeClipboard(h.sql).catch(() => {})}
                         >
                           <CopyIcon size={10} />
                         </button>

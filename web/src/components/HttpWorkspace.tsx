@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import { fetchHttpStore, saveHttpStore, sendHttp } from '../api';
+import { writeClipboard } from '../clipboard';
 import { buildRequest, draftTitle, fromCurl, newDraft, newId, toCurl, type HttpDraft } from '../httpRequest';
 import {
   addImport,
@@ -155,7 +156,7 @@ export function HttpWorkspace({ hidden, showExplorer }: { hidden: boolean; showE
   const copyCurl = () => {
     const built = buildRequest(draft, variablesOf(store));
     if (typeof built === 'string') return setNotice(built);
-    void navigator.clipboard.writeText(toCurl(built.payload)).then(
+    void writeClipboard(toCurl(built.payload)).then(
       () => setNotice('Copied, with the login and the values of the environment in it.'),
       () => setNotice('The browser did not allow copying.'),
     );
