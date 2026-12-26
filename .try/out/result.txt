@@ -1,0 +1,22 @@
+ok   window opens 
+ok   download 
+ok   connected 
+ok   no quit button in the window 
+ok   second start ends 
+ok   first goes on 
+ok   closes 
+ok   exit code 0 
+ok   no clear password 
+ok   size kept 
+ok   tabs back 
+ok   waits for the answer 
+ok   stays 
+ok   closes after the answer 
+ok   browser edition runs 
+ok   secret needed 
+ok   desktop start hands over 
+ok   window of the browser edition 
+ok   goes on without the window 
+ok   window opens again 
+ok   quits with a window open 
+ok   running.json gone 
