@@ -53,9 +53,11 @@ datacc/
 ├── go.mod
 ├── go.sum
 ├── cmd/
+│   ├── app/                 # Kişinin kendi bilgisayarındaki datacc: tarayıcıda ya da kendi penceresinde (bkz. 5.13)
 │   └── server/
 │       └── main.go          # Giriş noktası, ENV okuma, HTTP sunucu, -healthcheck flag, SIGTERM/SIGINT zarif kapanış
 ├── internal/
+│   ├── keep/                # cmd/app'in şifreli dosyası (AES-256-GCM, anahtarı işletim sisteminin parola kasasında)
 │   ├── db/                  # pgx/v5 havuz yönetimi, otomatik/manuel bağlantı, katalog ağacı, sorgu yürütme, tip dönüşümü, aktif sorgu kaydı ve iptali
 │   └── api/                 # HTTP router, subpath uyumluluğu, X-Auth-Token middleware, API handler'ları, //go:embed all:dist ile SPA sunumu
 │       └── dist/            # Gömülü frontend derleme çıktısı (Kapı 2 için minimal placeholder index.html; Kapı 3/4'te Vite çıktısı)
@@ -583,6 +585,14 @@ Dosya kaydetme ve `.creds` listesi dışındaki iletiler 5.9 – 5.11'dedir. Dı
 - **Dosyalar:** Adresin `#` kısmında `save=./<yol>` varsa indirilecek her dosya `POST ./<yol>?name=<ad>` ile (gövde: dosyanın baytları) dıştaki programa verilir, tarayıcı indirmesi yapılmaz: bazı pencereler indirmeyi sessizce yutar. Yalnızca datacc'nin kendi adresinin altındaki bir yol kabul edilir. 2xx dışındaki yanıt "kaydedilmedi" demektir; bir NATS snapshot'ı o durumda alınmış sayılmaz ve stream silinemez.
 - **`.creds` dosyaları:** NATS formu `nats-creds-load` gönderir, yanıtı `nats-creds {files: [{id, name, user, system, expired}]}`'dir. İçerik ancak kullanıcı birini seçince istenir: `nats-creds-read {id}`, yanıtı `nats-creds-text {id, text}`.
 - **Servisler arası geçiş:** Adresin `#` kısmında `engines=host` varsa soldaki şeritten (ve aramadan) başka bir motora geçiş önce dıştaki programa sorulur: `engine-open {engine, host}`. `host`, datacc'nin o motorda bağlı olduğu sunucunun adıdır (portsuz), bağlı değilse `""`. Program o servisi kendi sayfasında açar ve yanıt vermez; açmayacaksa `engine-stay {engine}` der, datacc motoru kendi içinde gösterir. `engines=host` yoksa geçiş hep datacc'nin içindedir.
+
+### 5.13 Kişinin kendi bilgisayarında (`cmd/app`): saklanan bağlantılar
+Yalnızca `cmd/app` bir saklama yeri verir; Docker imajında (`cmd/server`) bu uç noktalar 404 döner ve hiçbir şey diske yazılmaz. `GET /api/session` yanıtındaki `keeps` saklamanın, `canQuit` kapatma düğmesinin olup olmadığını söyler. Çalışma alanı (5.4) ve API istemcisinin deposu (5.11) da saklanır.
+- `GET /api/keep` — `{connections: [{id, engine, name, at, data, secrets}], problem}`. `secrets` yalnızca saklanan gizli alanların adlarıdır, değerleri sayfaya hiç gönderilmez. `problem` doluysa bu açılışta diske yazılamıyordur (ör. parola kasası yok), her şey bellekte kalır.
+- `PUT | DELETE /api/keep/connections/{id}` — Bağlantıyı yazar ya da unutur; `PUT` gövdesi `{engine, name, data, keep, from, used}`. `keep`, değeri gönderilmeden korunacak gizli alanlar; `from`, bunların alınacağı kayıttır (kopyalarken). `PUT /api/keep/theme` temayı saklar.
+- Bağlanma ve deneme isteklerine `keptId` ve `keptSecrets` eklenebilir: adı geçen boş gizli alanlar o kayıttan doldurulur, ama yalnızca sunucu, port ve kullanıcı kayıttakiyle aynıysa.
+- `POST /api/app/quit` — Programı kapatır.
+- **Adres:** Program yalnızca `127.0.0.1`'i dinler; yolun başındaki rastgele gizli bölüm olmadan her istek 404 alır, `Host` ve `Origin` denetlenir. Tarayıcı, 60 saniye geçerli tek kullanımlık bir adresle açılır.
 
 ## 6. PostgreSQL Tip Dönüşüm Kuralları (Kayıpsız & Bozulmasız)
 

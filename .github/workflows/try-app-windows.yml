@@ -2,6 +2,8 @@ name: Try the app on Windows
 on:
   push:
     branches: [claude/project-thread-979heh]
+permissions:
+  contents: write
 jobs:
   try:
     runs-on: windows-latest
@@ -22,9 +24,15 @@ jobs:
           Get-Service postgresql* | Set-Service -StartupType Manual
           Get-Service postgresql* | Start-Service
           cd .try
-          npm init -y | Out-Null
+          $k = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item $k -Force | Out-Null
+          foreach ($e in 'datacc-desktop.exe', 'datacc-browser.exe') { New-ItemProperty $k -Name $e -Value '--remote-debugging-port=9333' -Force | Out-Null }
           npm i playwright-core | Out-Null
           node try.mjs
-      - uses: actions/upload-artifact@v4
+      - shell: bash
         if: always()
-        with: { name: try, path: .try/out, include-hidden-files: true }
+        run: |
+          git config user.name try && git config user.email try@users.noreply.github.com
+          git checkout -q -- internal/api/dist
+          git add -f .try/out && git commit -qm "try: screenshots [skip ci]"
+          git pull -q --rebase origin "$GITHUB_REF_NAME" && git push -q origin "HEAD:$GITHUB_REF_NAME"

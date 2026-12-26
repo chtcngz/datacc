@@ -8,6 +8,11 @@
 - **SQL injection protection:** Visual mutations (`POST /api/data/mutate`) validate target tables and primary keys against `pg_catalog`, double-quote all identifiers, and bind every value using parameterized queries (`$1, $2, ...`).
 - **Hardened container:** Runs `FROM scratch` as non-root `USER 65532:65532` with no shell, package manager, or unnecessary OS binaries.
 
+The programs for people's own computers (`cmd/app`) differ in this:
+- **Encrypted storage:** saved connections, tabs and API requests are in one AES-256-GCM file. The key is in the system's password store; without one, nothing is written. The page never gets a saved secret back, and a saved secret is only used for the host, port and user it was saved for.
+- **Local only:** they listen on `127.0.0.1`, at a path that starts with a random secret, and check `Host` and `Origin`. The browser is opened with an address that works once, for 60 seconds, so the secret is not on a command line.
+- They do not protect against other programs that run as the same user of the computer.
+
 ## Reporting a Vulnerability
 Please do **not** open a public GitHub issue for security vulnerabilities.
 Instead, use GitHub's **Private Vulnerability Reporting** feature on the repository (`Security` tab → `Report a vulnerability`), including steps to reproduce and potential impact.

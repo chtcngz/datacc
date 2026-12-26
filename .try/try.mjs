@@ -52,6 +52,11 @@ try {
   let p = start('datacc-desktop.exe');
   const target = await cdp();
   ok('window opens', !!target);
+  if (!target) {
+    shot('0-no-cdp');
+    console.log(ps("Get-CimInstance Win32_Process -Filter \"name='msedgewebview2.exe'\" | Select-Object -First 2 -ExpandProperty CommandLine"));
+    console.log(await fetch('http://127.0.0.1:9333/json').then((r) => r.text(), String));
+  }
   console.log('ms', Date.now() - t0, 'title', title(p));
   // A download as WebView2 itself does it, before Playwright changes that.
   const ws = new WebSocket(target.webSocketDebuggerUrl);

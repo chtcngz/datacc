@@ -57,6 +57,37 @@ jobs:
           go vet ./...
           go test -race ./...
 
+  # The programs for people's own computers, added to the GitHub release.
+  publish-apps:
+    runs-on: ubuntu-latest
+    needs: [release-please, test]
+    if: always() && needs.test.result == 'success' && (needs.release-please.outputs.release_created == 'true' || startsWith(github.ref, 'refs/tags/v'))
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.release-please.outputs.tag_name || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: true
+      - name: Build frontend
+        working-directory: web
+        run: npm ci && npm run build
+      - name: Build the programs
+        run: sh scripts/build-apps.sh "${TAG#v}" apps
+      - name: Add them to the release
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --generate-notes
+          gh release upload "$TAG" apps/* --clobber
+
   publish-docker:
     runs-on: ubuntu-latest
     needs: [release-please, test]

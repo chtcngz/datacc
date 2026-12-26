@@ -30,7 +30,24 @@
 | **API client** | Requests, collections, environments and history; reads curl commands and Postman files. |
 | **DataGrip-inspired UI** | Islands **Dark & Light** themes, resizable panels, virtualized grid, direct in-cell editing, visual `EXPLAIN` plan tree, and SQL generators. |
 | **Sidecar & iframe native** | Relative `./assets/` and `./api/` paths, subpath-tolerant router (`/explorer/<id>/`), no `X-Frame-Options` or `CSP frame-ancestors`. |
-| **Cookie-less & stateless** | Zero `Set-Cookie`, `localStorage`, or `sessionStorage`; credentials live strictly in memory and are never written to disk. |
+| **Cookie-less & stateless** | Zero `Set-Cookie`, `localStorage`, or `sessionStorage`; credentials live strictly in memory and are never written to disk (the programs for your own computer keep them encrypted). |
+
+---
+
+## On Your Own Computer (No Docker)
+
+One file, nothing to install. Download it from the [latest release](https://github.com/chtcngz/datacc/releases/latest):
+
+| File | |
+|---|---|
+| `datacc-desktop.exe` | Windows, in a window of its own (needs WebView2, which Windows 11 has; opens the browser without it) |
+| `datacc-browser.exe` | Windows, in your browser, with an icon next to the clock |
+| `datacc-browser-macos-*.tar.gz`, `datacc-browser-linux-*.tar.gz` | macOS and Linux, in your browser |
+
+- **Saved connections:** connections, open tabs and API requests are kept in one encrypted file (`%LocalAppData%\datacc`, `~/Library/Application Support/datacc` or `~/.config/datacc`; `DATACC_HOME` changes it). Its key is in the system's own password store (Windows Credential Manager, macOS Keychain, Secret Service). Without such a store nothing is written and datacc says so. A connection can also be used without saving it.
+- **Only this computer:** it listens on `127.0.0.1` and answers only at a secret address.
+- **The two Windows programs share everything:** starting one while the other runs opens it in that one's process.
+- **First start:** the files are not signed, so Windows may show "Windows protected your PC": *More info* → *Run anyway*. On macOS run `xattr -d com.apple.quarantine datacc` once. `SHA256SUMS.txt` holds the checksums.
 
 ---
 
@@ -369,7 +386,11 @@ cd ..
 go vet ./...
 go test -race -v ./...
 
-# 3. Docker build & size check
+# 3. The programs for people's own computers (cmd/app); after the frontend build
+go run ./cmd/app
+sh scripts/build-apps.sh 0.0.0 /tmp/apps
+
+# 4. Docker build & size check
 docker build -t datacc:dev .
 docker image inspect datacc:dev --format '{{.Size}}'
 ```

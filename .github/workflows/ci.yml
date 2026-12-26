@@ -56,6 +56,28 @@ jobs:
       - run: go vet ./...
       - run: go test -race -v ./...
 
+  # The programs for people's own computers (cmd/app): their Windows parts are only compiled and tested here.
+  apps:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: true
+      - run: go vet ./cmd/app ./internal/keep
+      - run: go test -v ./cmd/app ./internal/keep
+      - run: cd web && npm ci && npm run build
+      - run: sh scripts/build-apps.sh 0.0.0 apps
+
   docker:
     runs-on: ubuntu-latest
     needs: [web, go]
