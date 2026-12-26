@@ -3,6 +3,18 @@
 All notable changes to **datacc** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.0](https://github.com/chtcngz/datacc/compare/v0.15.0...v0.16.0) (2026-12-26)
+
+
+### Features
+
+* **ui:** modernize all modules with DataGrip-inspired quiet chrome and visual polish ([eb37889](https://github.com/chtcngz/datacc/commit/eb378893a29cdf574a7d8a5220aaa59623ff7cae))
+
+
+### Bug Fixes
+
+* Shift twice opens one search, not Rıhtım's too ([#54](https://github.com/chtcngz/datacc/issues/54)) ([bf45bfb](https://github.com/chtcngz/datacc/commit/bf45bfb82e1a8afe19606ecbfd6c204cb99bfb46))
+
 ## [0.15.0](https://github.com/chtcngz/datacc/compare/v0.14.0...v0.15.0) (2026-12-25)
 
 
