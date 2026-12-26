@@ -1113,6 +1113,9 @@ textarea {
   align-items: center;
   gap: 6px;
 }
+.editor-toolbar-right {
+  margin-left: auto;
+}
 
 .shortcut-hint {
   font-size: 10.5px;
@@ -2878,11 +2881,6 @@ textarea {
   min-height: 0;
   display: flex;
   flex-direction: column;
-}
-
-.dg-console-toolbar {
-  height: 32px;
-  padding: 0 8px;
 }
 
 .dg-tb-btn {
@@ -6186,8 +6184,10 @@ body,
 }
 
 /* 1-step elevated calm console toolbar band */
+/* In a narrow window the selectors take a second line instead of being cut off. */
 .dg-console-toolbar {
-  height: var(--editor-bar-h);
+  height: auto;
+  flex-wrap: wrap;
   min-height: var(--editor-bar-h);
   padding: 0 8px;
   gap: 3px;
