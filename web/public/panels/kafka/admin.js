@@ -74,9 +74,12 @@ function management(original) {
       field("Permission","Permission","ALLOW");field("Operation","READ / WRITE / DESCRIBE","READ");
       form.append(action("Show ACLs",()=>inspect("acl")));
     }
-    const details=node("pre","");
+    const details=node("div","");
     async function inspect(view){
-      try{details.textContent=JSON.stringify(await apiGet(topicPath(t,view)),null,2);}
+      try{
+        const text=JSON.stringify(await apiGet(topicPath(t,view)),null,2);
+        details.replaceChildren(JsonView.create(text)||node("pre",text));
+      }
       catch(e){details.textContent=e.message;}
     }
     const warning=node("p",turkish?"İşlem doğrudan Kafka’ya uygulanır. Veri veya erişim kaybı olabilir.":"Changes apply immediately. Data or access may be lost.");

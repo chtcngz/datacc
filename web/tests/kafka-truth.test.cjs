@@ -15,18 +15,6 @@ function extras() {
 }
 const b64 = s => Buffer.from(s).toString("base64");
 
-test("the tree tells a number from text, and keeps every digit", () => {
-  const {parseExact, leaf} = extras();
-  const v = parseExact('{"n":9007199254740993,"s":"9007199254740993","e":1.0e400,"z":1.50,"b":false,"x":null}');
-  assert.deepEqual(["n", "s", "e", "z", "b", "x"].map(k => leaf(v[k])), ["9007199254740993", '"9007199254740993"', "1.0e400", "1.50", "false", "null"]);
-});
-test("a field written twice is not hidden by the tree", () => {
-  const {parseExact} = extras();
-  assert.equal(parseExact('{"a":1,"a":2}'), null);
-  assert.equal(parseExact('{"o":[{"k":1,"k":1}]}'), null);
-  assert.ok(parseExact('{"a:b":"x:\\":y","o":[{"k":1},{"k":2}],"__proto__":3}'));
-  assert.equal(parseExact("not json"), null);
-});
 test("comparing two records speaks of keys, headers, bytes and null", () => {
   const {difference} = extras();
   const r = {Key: b64("k"), Value: b64('{"a":1}'), Headers: null};

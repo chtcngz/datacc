@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { executeRedisCommand } from '../api';
+import { resultLines } from '../redisResult';
 import { PlayIcon, TrashIcon } from './Icons';
+import { JsonValue } from './JsonView';
 
 interface RedisConsoleProps {
   /** What to show at the start of the header. */
@@ -34,6 +36,21 @@ const MUTATING_CMDS = new Set([
   'HSET', 'HDEL', 'LPUSH', 'RPUSH', 'LPOP', 'RPOP', 'LSET', 'LREM',
   'SADD', 'SREM', 'ZADD', 'ZREM', 'XADD', 'XDEL', 'SELECT', 'FLUSHDB', 'FLUSHALL',
 ]);
+
+/** A command's result; the values in it that are JSON can be opened. */
+const CommandResult = memo(function CommandResult({ text }: { text: string }) {
+  return (
+    <>
+      {resultLines(text).map((line, i) => (
+        <span key={i}>
+          {i > 0 && '\n'}
+          {line.before}
+          {line.json === null ? line.rest : <JsonValue text={line.json} />}
+        </span>
+      ))}
+    </>
+  );
+});
 
 export function RedisConsole({ tabs, db, onCommandExecuted }: RedisConsoleProps) {
   const [input, setInput] = useState('');
@@ -147,7 +164,7 @@ export function RedisConsole({ tabs, db, onCommandExecuted }: RedisConsoleProps)
                 <span className="redis-cli-time">{entry.durationMs.toFixed(2)} ms</span>
               </div>
               <pre className={`redis-cli-result${entry.resultType === 'error' ? ' is-error' : ''}`}>
-                {entry.formatted}
+                <CommandResult text={entry.formatted} />
               </pre>
             </div>
           ))

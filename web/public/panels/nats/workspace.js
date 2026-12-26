@@ -119,6 +119,18 @@ function nsRows(rows, single) {
   }).join("")}</div>`;
 }
 
+// Bodies that are JSON open as a tree, made when the record is opened.
+function nsJson(rows) {
+  for (const msg of rows.querySelectorAll(".ns-msg")) {
+    const body = msg.querySelector(".ns-body-view > pre:not(.ns-headers)"), peek = msg.querySelector(".ns-peek");
+    if (!body || !JsonView.looksLike(body.textContent)) continue;
+    peek?.replaceChildren(JsonView.inline(peek.textContent));
+    const show = () => { if (msg.open && body.isConnected) JsonView.upgrade(body); };
+    msg.addEventListener("toggle", show);
+    show();
+  }
+}
+
 // write: undefined leaves it as it is; false and true connect again where it is the other.
 function natsWorkspace(root, write) {
   const model = root.model = { conn: null, busy: true };
@@ -369,6 +381,7 @@ function natsWorkspace(root, write) {
         if (r.rows?.length) {
           const rows=add(nsRows(r.rows,single));
           rows.style.setProperty("--seq",rows.dataset.seq+"ch");
+          nsJson(rows);
           out.querySelectorAll("[data-ns-message]").forEach(b=>b.onclick=()=>open("message",{
             stream:cmd.op==="history"?"KV_"+cmd.stream:cmd.stream,sequence:r.rows[Number(b.dataset.nsMessage)].seq}));
         } else if (["live","advisories"].includes(cmd.op)) add(`<p class="ns-dim">${__("No message arrived in 4 seconds. Check the subject, or listen again while messages are sent.")}</p>`);
@@ -392,6 +405,7 @@ function natsWorkspace(root, write) {
         const raw=add(`<details class="ns-raw" ${r.rows?.length||r.facts?.length||r.items?"":"open"}><summary>${__("Raw server answer")}</summary><pre></pre></details>`);
         const pre=raw.querySelector("pre");
         pre.textContent=r.text;
+        if(!r.total)JsonView.upgrade(pre);
         if(r.total){
           // The rest stays in Go. A megabyte of text blocks the window for
           // about a second and is slow to leave its memory.
@@ -405,6 +419,7 @@ function natsWorkspace(root, write) {
               const text=await api().NATSText(conn.id,r.ref);
               if(!pre.isConnected)return;
               pre.textContent=text;
+              JsonView.upgrade(pre);
               cut.remove();
             }catch(e){all.textContent=natsProblem(e);}
           },cut);

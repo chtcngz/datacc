@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { JsonEditor } from './JsonEditor';
 import { METHODS, prettyJson, type HttpAuth, type HttpDraft } from '../httpRequest';
 import { HttpRows, MAX_FILE, readHttpFile } from './HttpRows';
 import { PlayIcon } from './Icons';
@@ -178,7 +179,8 @@ export function HttpRequestEditor({ draft, sending, onChange, onSend, onCancel, 
                 </button>
               )}
             </div>
-            {(draft.bodyType === 'json' || draft.bodyType === 'text') && (
+            {draft.bodyType === 'json' && <JsonEditor label="Body" value={draft.text} onChange={(text) => onChange({ text })} />}
+            {draft.bodyType === 'text' && (
               <textarea className="input http-text" aria-label="Body" spellCheck={false} value={draft.text} onChange={(e) => onChange({ text: e.target.value })} />
             )}
             {(draft.bodyType === 'form' || draft.bodyType === 'multipart') && (
