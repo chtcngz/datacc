@@ -66,6 +66,8 @@ try {
   ws.close();
   shot('1-start');
 
+  const r = JSON.parse(ps(`Add-Type 'using System;using System.Runtime.InteropServices;public class R{[StructLayout(LayoutKind.Sequential)]public struct T{public int L,U,R,B;}[DllImport("user32.dll")]public static extern bool GetWindowRect(IntPtr h,out T r);}' -IgnoreWarnings 3>$null; $t=New-Object R+T; [void][R]::GetWindowRect((Get-Process -Id ${p.pid}).MainWindowHandle,[ref]$t); "[$($t.L),$($t.U),$($t.R),$($t.B)]"`).split('\n').pop());
+  ok('whole window on the screen', r[0] >= 0 && r[1] >= 0 && r[2] <= 1024 && r[3] <= 768 && r[2] > r[0], r);
   let { b, page } = await attach();
   await page.fill('#pg-password', 'root');
   await page.click('text="Connect"');

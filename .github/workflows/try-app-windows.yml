@@ -23,6 +23,8 @@ jobs:
         run: |
           Get-Service postgresql* | Set-Service -StartupType Manual
           Get-Service postgresql* | Start-Service
+          New-Item HKLM:\SOFTWARE\Policies\Microsoft\Edge -Force | Out-Null
+          New-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Edge -Name HideFirstRunExperience -Value 1 -PropertyType DWord -Force | Out-Null
           cd .try
           $k = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
           New-Item $k -Force | Out-Null

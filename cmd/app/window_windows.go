@@ -84,6 +84,7 @@ func (a *app) runWindow() {
 	openWindow = w
 	view.SetSize(900, 600, webview2.HintMin)
 	w.place()
+	procSetForegroundWindow.Call(w.hwnd) // the one who started a second datacc looks at another program
 	w.titleBar(true)
 	w.proc, _, _ = procSetWindowLongPtr.Call(w.hwnd, gwlpWndProc, windowProc)
 
@@ -148,20 +149,80 @@ func (w *window) askPage() {
 	})
 }
 
-// place puts the window where it was, if that is still on a screen.
+// place puts the window where it was, or in the middle of its screen, and always wholly on a screen: with
+// its title bar outside it could not be moved.
 func (w *window) place() {
-	var p placement
-	if json.Unmarshal(w.app.store.Get(keptWindow), &p) != nil || p.Normal.Right-p.Normal.Left < 200 {
+	if w.placeAsKept() {
+		var now placement
+		now.Length = uint32(unsafe.Sizeof(now))
+		procGetWindowPlacement.Call(w.hwnd, uintptr(unsafe.Pointer(&now)))
+		if now.ShowCmd == swMaximize {
+			return
+		}
+		var at rect
+		if ok, _, _ := procGetWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&at))); ok != 0 {
+			w.move(at, at.fit(w.workArea()))
+		}
 		return
 	}
+	dpi := uintptr(96)
+	if procGetDpiForWindow.Find() == nil {
+		dpi, _, _ = procGetDpiForWindow.Call(w.hwnd)
+	}
+	work := w.workArea()
+	w.move(rect{}, middle(work, int32(1440*dpi/96), int32(900*dpi/96)).fit(work))
+}
+
+// placeAsKept is false if nothing is kept, or its screen is gone.
+func (w *window) placeAsKept() bool {
+	var p placement
+	if json.Unmarshal(w.app.store.Get(keptWindow), &p) != nil || p.Normal.Right-p.Normal.Left < 200 {
+		return false
+	}
 	if monitor, _, _ := procMonitorFromRect.Call(uintptr(unsafe.Pointer(&p.Normal)), 0); monitor == 0 {
-		return
+		return false
 	}
 	p.Length = uint32(unsafe.Sizeof(p))
 	if p.ShowCmd != swMaximize {
 		p.ShowCmd = swShow
 	}
-	procSetWindowPlacement.Call(w.hwnd, uintptr(unsafe.Pointer(&p)))
+	ok, _, _ := procSetWindowPlacement.Call(w.hwnd, uintptr(unsafe.Pointer(&p)))
+	return ok != 0
+}
+
+// workArea is the window's screen without the taskbar; empty if Windows does not say.
+func (w *window) workArea() rect {
+	info := struct {
+		Size          uint32
+		Monitor, Work rect
+		Flags         uint32
+	}{}
+	info.Size = uint32(unsafe.Sizeof(info))
+	monitor, _, _ := procMonitorFromWindow.Call(w.hwnd, 2) // the nearest
+	procGetMonitorInfo.Call(monitor, uintptr(unsafe.Pointer(&info)))
+	return info.Work
+}
+
+func (w *window) move(from, to rect) {
+	if from != to {
+		procMoveWindow.Call(w.hwnd, uintptr(to.Left), uintptr(to.Top), uintptr(to.Right-to.Left), uintptr(to.Bottom-to.Top), 1)
+	}
+}
+
+func middle(of rect, width, height int32) rect {
+	left, top := of.Left+(of.Right-of.Left-width)/2, of.Top+(of.Bottom-of.Top-height)/2
+	return rect{left, top, left + width, top + height}
+}
+
+// fit is r moved into area, and made smaller where it is larger.
+func (r rect) fit(area rect) rect {
+	if area.Right <= area.Left || area.Bottom <= area.Top {
+		return r
+	}
+	width, height := min(r.Right-r.Left, area.Right-area.Left), min(r.Bottom-r.Top, area.Bottom-area.Top)
+	left := max(area.Left, min(r.Left, area.Right-width))
+	top := max(area.Top, min(r.Top, area.Bottom-height))
+	return rect{left, top, left + width, top + height}
 }
 
 func (w *window) remember() {
