@@ -301,6 +301,7 @@ func (c *console) open(ctx context.Context, ref ConsoleRef) error {
 	// No named prepared statements: the user's own DISCARD ALL or DEALLOCATE ALL would drop them.
 	cfg.DefaultQueryExecMode = pgx.QueryExecModeDescribeExec
 	g := c.owner.getGuard()
+	keepEncrypted(ctx, &cfg.Config)
 	g.budget.govern(&cfg.Config, consoleReserve)
 	if c.conn, err = pgx.ConnectConfig(ctx, cfg); err != nil {
 		return err

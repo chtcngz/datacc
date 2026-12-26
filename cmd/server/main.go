@@ -37,6 +37,7 @@ type appConfig struct {
 	listenAddr   string
 	port         string
 	authToken    string
+	allowedHosts []string
 	defaultTheme string
 	// defaultEngine is the engine shown first where both are connected.
 	defaultEngine string
@@ -73,6 +74,7 @@ func main() {
 
 	apiSrv, err := api.NewServer(dbMgr, api.Config{
 		AuthToken:     cfg.authToken,
+		AllowedHosts:  cfg.allowedHosts,
 		DefaultTheme:  cfg.defaultTheme,
 		DefaultEngine: cfg.defaultEngine,
 		Version:       Version,
@@ -234,6 +236,7 @@ func loadConfig() appConfig {
 		listenAddr:    listenAddr,
 		port:          port,
 		authToken:     os.Getenv("AUTH_TOKEN"),
+		allowedHosts:  strings.Split(os.Getenv("ALLOWED_HOSTS"), ","),
 		defaultTheme:  normalizeTheme(envOrDefault("DEFAULT_THEME", "dark")),
 		defaultEngine: os.Getenv("DEFAULT_ENGINE"),
 		noHTTPClient:  httpClientOff(),

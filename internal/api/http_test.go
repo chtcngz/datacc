@@ -49,7 +49,7 @@ func TestHTTPClientRoutes(t *testing.T) {
 		{off, "POST", "/api/http/send", "", js, `{"url":"` + other.URL + `"}`, 403, "HTTP_CLIENT"},
 		{off, "GET", "/api/session", "", "", "", 200, `"httpClient":false`},
 	} {
-		r := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+		r := newRequest(tc.method, tc.path, strings.NewReader(tc.body))
 		r.Header.Set("X-Auth-Token", tc.token)
 		r.Header.Set("Content-Type", tc.kind)
 		w := httptest.NewRecorder()

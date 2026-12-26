@@ -72,6 +72,7 @@ func NewManager(ctx context.Context, cfg ConnectParams) *Manager {
 	}
 	defer m.publish()
 	if cfg.Host != "" {
+		m.known = map[string]secrets{serverKey(cfg): secretsOf(cfg)}
 		initCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
 		if err := m.connectLocked(initCtx, cfg); err != nil {
@@ -252,12 +253,12 @@ func (m *Manager) sessionInfoLocked() SessionInfo {
 	}
 }
 
-func (m *Manager) resolveParamsLocked(p ConnectParams) ConnectParams {
+// resolveParamsLocked fills in what an earlier connection to the same server, with the same user, had. missing: it
+// was asked for, but there was none.
+func (m *Manager) resolveParamsLocked(p ConnectParams) (_ ConnectParams, missing bool) {
 	p = normalizeParams(p)
 	saved, ok := m.known[serverKey(p)]
-	if !ok {
-		saved = secretsOf(m.params)
-	}
+	missing = !ok && (p.Password == "" && p.UseCurrentPassword || p.UseCurrentTLS)
 	if p.Password == "" && p.UseCurrentPassword {
 		p.Password = saved.password
 	}
@@ -270,13 +271,13 @@ func (m *Manager) resolveParamsLocked(p ConnectParams) ConnectParams {
 		}
 	}
 	p.UseCurrentPassword, p.UseCurrentTLS = false, false
-	return p
+	return p, missing
 }
 
 // TestConnection verifies Redis connectivity with a temporary connection without changing the active session.
 func (m *Manager) TestConnection(ctx context.Context, p ConnectParams) (TestConnectionResult, error) {
 	m.mu.Lock()
-	resolved := m.resolveParamsLocked(p)
+	resolved, missing := m.resolveParamsLocked(p)
 	m.unlock()
 
 	if resolved.Host == "" {
@@ -289,12 +290,12 @@ func (m *Manager) TestConnection(ctx context.Context, p ConnectParams) (TestConn
 	start := time.Now()
 	c, err := dialRedis(testCtx, resolved)
 	if err != nil {
-		return TestConnectionResult{}, err
+		return TestConnectionResult{}, explainMissing(err, missing)
 	}
 	defer func() { _ = c.close() }()
 
 	if _, err := c.do(testCtx, "PING"); err != nil {
-		return TestConnectionResult{}, err
+		return TestConnectionResult{}, explainMissing(err, missing)
 	}
 	version := ""
 	if v, err := c.do(testCtx, "INFO", "server"); err == nil && v.Kind == RESPBulkString {
@@ -312,12 +313,12 @@ func (m *Manager) TestConnection(ctx context.Context, p ConnectParams) (TestConn
 func (m *Manager) Connect(ctx context.Context, p ConnectParams) (SessionInfo, error) {
 	m.mu.Lock()
 	defer m.unlock()
-	p = m.resolveParamsLocked(p)
+	p, missing := m.resolveParamsLocked(p)
 	if p.Host == "" {
 		return SessionInfo{}, &BadRequestError{Message: "host is required"}
 	}
 	if err := m.connectLocked(ctx, p); err != nil {
-		return SessionInfo{}, err
+		return SessionInfo{}, explainMissing(err, missing)
 	}
 	m.consoles.closeAll()
 	m.EndSubscriptions()

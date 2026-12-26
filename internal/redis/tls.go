@@ -26,6 +26,14 @@ func serverKey(p ConnectParams) string {
 	return net.JoinHostPort(p.Host, strconv.Itoa(p.Port)) + "\n" + p.Username
 }
 
+// explainMissing says that the secrets were left out, where that may be why it failed.
+func explainMissing(err error, missing bool) error {
+	if !missing {
+		return err
+	}
+	return fmt.Errorf("%w. The saved password and certificates are for another server or user: enter them for this one", err)
+}
+
 // tlsConfig returns the TLS settings of a connection. With a CA of its own, only that one is trusted.
 func tlsConfig(p ConnectParams) (*tls.Config, error) {
 	cfg := &tls.Config{ServerName: p.Host, MinVersion: tls.VersionTLS12}

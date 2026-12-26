@@ -24,7 +24,7 @@ func keepServer(t *testing.T, database DB, k Keeper) *Server {
 }
 
 func ask(s *Server, method, path, body string) *httptest.ResponseRecorder {
-	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	r := newRequest(method, path, strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, r)
@@ -87,7 +87,7 @@ func TestWithKept(t *testing.T) {
 		{"no id", "postgres", `{"host":"db","port":5432,"user":"ann","useCurrentPassword":true}`, "useCurrentPassword", "hunter2"},
 	}
 	for _, c := range cases {
-		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(c.body))
+		r := newRequest(http.MethodPost, "/", strings.NewReader(c.body))
 		s.withKept(c.engine, r)
 		var got json.RawMessage
 		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {

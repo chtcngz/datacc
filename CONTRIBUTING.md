@@ -8,7 +8,7 @@ Thank you for your interest in contributing to **datacc**!
 - **Sidecar & security invariants:**
   - Never use `Set-Cookie`, `document.cookie`, `localStorage`, or `sessionStorage`.
   - Keep all frontend asset and API paths strictly relative (`base: './'`, `./api/...`).
-  - Never send `X-Frame-Options` or `CSP frame-ancestors 'none'`.
+  - Never send `X-Frame-Options`, nor `CSP frame-ancestors` where there is an `AUTH_TOKEN`.
   - Keep credentials in memory only; never persist connection secrets to disk. The one exception is the program for people's own computers (`cmd/app`), which keeps them through `internal/keep`: encrypted, with the key in the system's password store. `cmd/server` (the Docker image) must not import `cmd/app`'s packages.
 
 ## Local Development

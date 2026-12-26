@@ -29,7 +29,7 @@ func TestRequestsRunInTheirDatabase(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f := &fakeDB{connected: true, exportName: "x.csv", exportType: "text/csv"}
 			rec := httptest.NewRecorder()
-			newTestServer(t, f, "").Handler().ServeHTTP(rec, httptest.NewRequest(c.method, c.path, strings.NewReader(c.body)))
+			newTestServer(t, f, "").Handler().ServeHTTP(rec, newRequest(c.method, c.path, strings.NewReader(c.body)))
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status = %d: %s", rec.Code, rec.Body)
 			}
@@ -46,7 +46,7 @@ func TestDatabaseThatCannotBeOpened(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f := &fakeDB{connected: true, databaseErr: &pgconn.PgError{Code: "3D000", Message: `database "orders" does not exist`}}
 			rec := httptest.NewRecorder()
-			newTestServer(t, f, "").Handler().ServeHTTP(rec, httptest.NewRequest(c.method, c.path, strings.NewReader(c.body)))
+			newTestServer(t, f, "").Handler().ServeHTTP(rec, newRequest(c.method, c.path, strings.NewReader(c.body)))
 			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "3D000") {
 				t.Fatalf("status = %d: %s", rec.Code, rec.Body)
 			}
