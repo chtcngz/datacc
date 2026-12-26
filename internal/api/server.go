@@ -81,7 +81,10 @@ type KafkaCluster interface {
 
 // Config configures the HTTP API server.
 type Config struct {
-	AuthToken    string
+	AuthToken string
+	// AllowedHosts are the names datacc may be opened by without an AuthToken, beside those that are its own
+	// anyway (see ownName).
+	AllowedHosts []string
 	DefaultTheme string
 	// DefaultEngine is the engine the UI opens with where several are connected: postgres, redis, kafka, nats, or http for the API client;
 	// anything else leaves the choice to the UI.
@@ -108,6 +111,7 @@ type Server struct {
 	noHTTPClient  bool
 	httpStore     httpStore
 	authToken     string
+	allowedHosts  []string
 	defaultTheme  string
 	defaultEngine string
 	version       string
@@ -169,6 +173,7 @@ func NewServer(database DB, cfg Config) (*Server, error) {
 		nats:          cfg.NATS,
 		noHTTPClient:  cfg.NoHTTPClient,
 		authToken:     cfg.AuthToken,
+		allowedHosts:  allowedNames(cfg.AllowedHosts),
 		defaultTheme:  theme,
 		defaultEngine: normalizeEngine(cfg.DefaultEngine),
 		version:       version,
@@ -192,6 +197,17 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	rawPath := r.URL.Path
+
+	if s.authToken == "" {
+		if !strings.HasSuffix(rawPath, "/api/health") && !s.hostAllowed(r) {
+			writeError(w, http.StatusForbidden, ErrorDetail{
+				Code:    "FORBIDDEN",
+				Message: "datacc is not opened by this name. Set AUTH_TOKEN, or name it in ALLOWED_HOSTS",
+			})
+			return
+		}
+		w.Header().Set("Content-Security-Policy", s.framing())
+	}
 
 	// 1. Subpath-tolerant API routing: normalize from first "/api/" segment.
 	if idx := strings.Index(rawPath, "/api/"); idx >= 0 {
@@ -236,6 +252,14 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, apiPath string
 		writeError(w, http.StatusUnauthorized, ErrorDetail{
 			Code:    "UNAUTHORIZED",
 			Message: "missing or invalid authentication token",
+		})
+		return
+	}
+
+	if s.authToken == "" && !s.fromOwnPage(r) {
+		writeError(w, http.StatusForbidden, ErrorDetail{
+			Code:    "FORBIDDEN",
+			Message: "only datacc's own page may use its API without a token",
 		})
 		return
 	}
@@ -523,7 +547,11 @@ func (s *Server) servePanel(w http.ResponseWriter, r *http.Request, panelPath st
 	w.Header().Set("Content-Type", contentTypeForPath(name))
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Content-Security-Policy", "default-src 'self'; object-src 'none'; base-uri 'none'")
+	policy := "default-src 'self'; object-src 'none'; base-uri 'none'"
+	if s.authToken == "" {
+		policy += "; " + s.framing()
+	}
+	w.Header().Set("Content-Security-Policy", policy)
 	w.WriteHeader(http.StatusOK)
 	if r.Method == http.MethodGet {
 		_, _ = w.Write(data)
@@ -551,7 +579,7 @@ func (s *Server) serveStaticOrIndex(w http.ResponseWriter, r *http.Request, rawP
 		}
 	}
 
-	// Serve index.html directly with no 301 redirect and no X-Frame-Options / CSP frame-ancestors.
+	// Serve index.html directly with no 301 redirect and no X-Frame-Options. Frames: see serveHTTP.
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusOK)

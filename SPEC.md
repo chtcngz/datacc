@@ -90,6 +90,7 @@ datacc/
 | `PG_LIVE` | `false` | `true` ise canlı veritabanı modu (bkz. 5.2 Sınırlar). |
 | `PORT` | `8080` | HTTP dinleme portu. `LISTEN_ADDR` tanımlıysa önceliklidir (varsayılan `:8080`). |
 | `AUTH_TOKEN` | `""` | Boşsa kimlik doğrulama kapalıdır. Tanımlıysa `/api/health` ve statik UI dosyaları (`/`, `/assets/*`) hariç tüm `/api/*` uç noktaları doğrulama zorunlu tutar. |
+| `ALLOWED_HOSTS` | `""` | `AUTH_TOKEN` yokken datacc'nin açılabileceği ek adlar, virgülle ayrılmış. |
 | `DEFAULT_THEME` | `dark` | `dark` veya `light`. İstemcide `?theme=dark|light` URL query parametresi varsa `DEFAULT_THEME` değerini ezer. |
 | `DEFAULT_ENGINE` | `""` | `postgres`, `redis`, `kafka` veya `nats`: birden çoğu bağlıyken arayüzün hangisiyle açılacağı. Boşsa ya da seçilen bağlı değilse bu sıradaki ilk bağlı olan açılır. `http`: API istemcisi. |
 | `HTTP_CLIENT` | `true` | `false` ise API istemcisi kapalıdır: ekranda görünmez, `/api/http/*` 403 döner. |
@@ -120,6 +121,12 @@ datacc/
 - Başarısız veya eksik token durumunda `401 Unauthorized` ve standart JSON hata nesnesi (`error.code = "UNAUTHORIZED"`) döner.
 - Frontend ilk yüklemede URL'deki `?token=<değer>` parametresini yalnızca **bellekte (in-memory JS state)** saklar, URL çubuğundan `token` parametresini `history.replaceState` ile temizler (diğer query parametrelerini ve trailing slash'i koruyarak) ve tüm `./api/...` isteklerine `X-Auth-Token` başlığını ekler.
 
+### `AUTH_TOKEN` yokken (`internal/api/origin.go`)
+- `/api/health` dışındaki her istekte `Host` (ve varsa `X-Forwarded-Host`) bir IP adresi, `localhost`, noktasız bir ad, `.localhost` ya da `.internal` altında bir ad veya `ALLOWED_HOSTS`'ta olmalıdır; değilse `403 FORBIDDEN`.
+- `/api/*` yalnızca datacc'nin kendi sayfasına yanıt verir: `Sec-Fetch-Site` `same-origin` ya da `none` olmalı, yoksa `Origin` adresle aynı olmalıdır. İkisi de yoksa (curl) istek kabul edilir.
+- Sayfalar `Content-Security-Policy: frame-ancestors 'self'` ve `ALLOWED_HOSTS` ile gönderilir.
+- `useCurrentPassword` / `useCurrentTls` yalnızca aynı sunucu, port ve kullanıcı için daha önce girilmiş değeri kullanır.
+
 ### `SIGTERM` / `SIGINT` ve `-healthcheck`
 - `cmd/server/main.go`, `-healthcheck` CLI bayrağını destekler: `http://127.0.0.1:<PORT>/api/health` adresine kısa timeout (2 sn) ile `GET` atar; `200 OK` alırsa `0`, aksi halde `1` koduyla çıkar (`FROM scratch` imajında `HEALTHCHECK` için).
 - `SIGTERM` veya `SIGINT` sinyali alındığında:
@@ -143,7 +150,7 @@ datacc/
    - Uzantısı olmayan sayfa istekleri ve `/index.html` istekleri `http.FileServer`'ın `301` yönlendirmesi tetiklenmeden doğrudan `index.html` (`Content-Type: text/html; charset=utf-8`, `Cache-Control: no-cache`) olarak sunulur.
 3. **Iframe başlıkları:**
    - `X-Frame-Options` başlığı **kesinlikle gönderilmez**.
-   - `Content-Security-Policy` ile `frame-ancestors 'none'` gibi gömülmeyi engelleyen başlıklar gönderilmez.
+   - `AUTH_TOKEN` varken gömülmeyi engelleyen `Content-Security-Policy` gönderilmez. Yokken yalnızca datacc'nin kendi adresi ve `ALLOWED_HOSTS` gömebilir.
 4. **Iframe yerleşimi:**
    - Arayüz `100%` genişlik ve yükseklikte (`100vw` / `100vh`, `overflow: hidden`) tek çerçeveye oturmalıdır.
 
@@ -538,7 +545,7 @@ datacc, bağlandığı sunucuya yük olmamalıdır:
 ### 5.8 Faz 3 — Redis API Uç Noktaları (`/api/redis/*`)
 Tüm `/api/redis/*` uç noktaları `AUTH_TOKEN` doğrulaması ve subpath (`/explorer/<id>/api/redis/...`) kurallarına tabidir.
 - `GET /api/redis/session` — Mevcut Redis bağlantı durumu, sürüm, `dbSize`, `usedMemoryHuman`, `databases`.
-- `POST /api/redis/session/connect` — Bellek-içi Redis bağlantısı (`host`, `port`, `username`, `password`, `db`, `tls`; TLS için PEM metni olarak `tlsCa`, `tlsCert`, `tlsKey` ve `tlsServerName`). `useCurrentPassword` / `useCurrentTls`, eksik gizli değerleri aynı sunucu ve kullanıcıyla kurulmuş önceki bağlantıdan, yoksa şu ankinden alır. Oturum yanıtı sertifikaları göstermez, yalnızca verilip verilmediklerini söyler (`tlsCustomCa`, `tlsClientCert`).
+- `POST /api/redis/session/connect` — Bellek-içi Redis bağlantısı (`host`, `port`, `username`, `password`, `db`, `tls`; TLS için PEM metni olarak `tlsCa`, `tlsCert`, `tlsKey` ve `tlsServerName`). `useCurrentPassword` / `useCurrentTls`, eksik gizli değerleri aynı sunucu ve kullanıcıyla kurulmuş önceki bağlantıdan alır; öyle bir bağlantı yoksa eklemez. Oturum yanıtı sertifikaları göstermez, yalnızca verilip verilmediklerini söyler (`tlsCustomCa`, `tlsClientCert`).
 - `POST /api/redis/db` — Bir mantıksal veritabanını doğrular ve oradan görünen oturumu döner (`{ "db": 1 }`). Sunucuda seçim tutulmaz.
 - **Pencereler:** İstekler `X-Redis-DB` başlığıyla mantıksal veritabanını, `X-Window-Id` ile pencereyi söyler; bir pencerenin seçimi diğerlerini etkilemez. Başlık yoksa bağlantının veritabanı geçerlidir. Her pencerenin konsolu kendi bağlantısını kullanır (en çok 8, 5 dakika boşta kalınca kapanır), bu yüzden bekleyen bir komut (`BLPOP`) ya da `MULTI` başkasını etkilemez.
 - **Boyut sınırları:** Metin değerinin ilk 1 MB'ı okunur (`truncated: true`, `size` tam boyut; arayüzde salt okunur). 32 MB'tan büyük yanıt okunmaz, `REDIS_ERROR` döner. 100.000'den çok anahtar varken `KEYS` çalıştırılmaz.

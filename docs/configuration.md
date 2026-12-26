@@ -24,7 +24,7 @@ To try it with an empty PostgreSQL 16 and Redis 7, run `docker compose up --buil
 | `PG_USER` | `postgres` | PostgreSQL username |
 | `PG_PASSWORD` | `""` | PostgreSQL password |
 | `PG_DATABASE` | `postgres` | Initial PostgreSQL database |
-| `PG_SSLMODE` | `prefer` | `disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full` |
+| `PG_SSLMODE` | `prefer` | `disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full`. With `prefer`, a server on the internet must be encrypted. Only the last two also check that it is the right server |
 | `PG_STATEMENT_TIMEOUT` | `30` | Seconds after which a statement is stopped (`0`: no limit) |
 | `PG_LOCK_TIMEOUT` | `5` | Seconds a statement waits for a lock (`0`: no limit) |
 | `PG_IDLE_TX_TIMEOUT` | `300` | Seconds after which an unused open transaction is rolled back |
@@ -56,9 +56,22 @@ To try it with an empty PostgreSQL 16 and Redis 7, run `docker compose up --buil
 | `PORT` | `8080` | HTTP listen port |
 | `LISTEN_ADDR` | `:<PORT>` | Explicit bind address (overrides `PORT` if set) |
 | `AUTH_TOKEN` | `""` | Optional token enforced via `X-Auth-Token` header or `?token=` query param |
+| `ALLOWED_HOSTS` | `""` | Without an `AUTH_TOKEN`: further names datacc may be opened by, separated by commas (`db.example.com`). See [Who may use it](#who-may-use-it) |
 | `DEFAULT_THEME` | `dark` | `dark` or `light` (`?theme=` URL parameter overrides) |
 | `DEFAULT_ENGINE` | `""` | `postgres`, `redis`, `kafka` or `nats`: the screen to open with when several are connected (default: the first of these). `http`: the API client |
 | `HTTP_CLIENT` | `true` | `false` turns the API client off |
+
+## Who may use it
+
+With an `AUTH_TOKEN`, whoever has the token. Without one:
+
+- Only datacc's own page may use its API, not the pages of other sites. Programs such as `curl` still can.
+- datacc opens by an IP address, `localhost`, a name without a dot (`http://datacc:8080`) or one below `.internal`. For any other name, set `AUTH_TOKEN`, or list the name in `ALLOWED_HOSTS`.
+- A page of another site can show datacc in a frame only if its name is in `ALLOWED_HOSTS`.
+
+This does not replace a token where other people reach the port: they can open datacc like you do. Publish it on `127.0.0.1`, as in the examples, or set `AUTH_TOKEN`.
+
+A password that datacc remembers is used only for the server and the user it was entered for.
 
 ## Image tags
 
@@ -106,6 +119,8 @@ Tags published on Docker Hub (`getccapps/datacc`):
 ```
 
 ## Reverse proxy and `iframe`
+
+Behind a name such as `your-app.example.com`, set `AUTH_TOKEN`, or `ALLOWED_HOSTS=your-app.example.com` where the proxy lets in only who may use it.
 
 `datacc` works seamlessly behind a reverse proxy **with or without** stripping the path prefix:
 

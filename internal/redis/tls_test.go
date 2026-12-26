@@ -175,3 +175,26 @@ func TestSecretsOfAnEarlierConnection(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+func TestSavedSecretsStayWithTheirServer(t *testing.T) {
+	ctx := context.Background()
+	m := NewManager(ctx, ConnectParams{Host: "127.0.0.1", Port: 1, Username: "ann", Password: "hunter2", TLSKey: "key"})
+	for _, c := range []struct {
+		p    ConnectParams
+		want string
+	}{
+		{ConnectParams{Host: "127.0.0.1", Port: 1, Username: "ann", DB: 3}, "hunter2"},
+		{ConnectParams{Host: "127.0.0.1", Port: 2, Username: "ann"}, ""},
+		{ConnectParams{Host: "other", Port: 1, Username: "ann"}, ""},
+		{ConnectParams{Host: "127.0.0.1", Port: 1, Username: "bob"}, ""},
+	} {
+		c.p.UseCurrentPassword, c.p.UseCurrentTLS = true, true
+		got, missing := m.resolveParamsLocked(c.p)
+		if got.Password != c.want || (got.TLSKey != "") != (c.want != "") || missing != (c.want == "") {
+			t.Errorf("%s:%d %s: password %q, key %q, missing %v", c.p.Host, c.p.Port, c.p.Username, got.Password, got.TLSKey, missing)
+		}
+	}
+	if _, err := m.Connect(ctx, ConnectParams{Host: "127.0.0.1", Port: 2, UseCurrentPassword: true}); err == nil || !strings.Contains(err.Error(), "another server or user") {
+		t.Errorf("error = %v", err)
+	}
+}

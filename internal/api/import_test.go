@@ -10,7 +10,7 @@ import (
 func TestImportSplitsHeaderAndRows(t *testing.T) {
 	post := func(f *fakeDB, body string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodPost, "/explorer/r1/api/import", strings.NewReader(body))
+		req := newRequest(http.MethodPost, "/explorer/r1/api/import", strings.NewReader(body))
 		newTestServer(t, f, "").Handler().ServeHTTP(rec, req)
 		return rec
 	}

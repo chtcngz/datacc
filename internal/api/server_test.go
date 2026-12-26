@@ -170,7 +170,7 @@ func TestHealthBypassAuthAndSubpath(t *testing.T) {
 
 	for _, p := range []string{"/api/health", "/explorer/abc123/api/health"} {
 		t.Run(p, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, p, nil)
+			req := newRequest(http.MethodGet, p, nil)
 			rec := httptest.NewRecorder()
 			srv.Handler().ServeHTTP(rec, req)
 
@@ -207,7 +207,7 @@ func TestSessionDefaultEngine(t *testing.T) {
 			t.Fatal(err)
 		}
 		rec := httptest.NewRecorder()
-		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/session", nil))
+		srv.Handler().ServeHTTP(rec, newRequest(http.MethodGet, "/api/session", nil))
 		body := rec.Body.String()
 		if rec.Code != http.StatusOK || !strings.Contains(body, want) || (want == "" && strings.Contains(body, "defaultEngine")) {
 			t.Errorf("DefaultEngine %q: status %d, body %s; want %q", in, rec.Code, body, want)
@@ -220,7 +220,7 @@ func TestAuthTokenMiddleware(t *testing.T) {
 	srv := newTestServer(t, f, "top-secret")
 
 	// Missing token -> 401
-	req := httptest.NewRequest(http.MethodGet, "/api/session", nil)
+	req := newRequest(http.MethodGet, "/api/session", nil)
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
@@ -233,7 +233,7 @@ func TestAuthTokenMiddleware(t *testing.T) {
 	}
 
 	// Wrong token -> 401
-	req = httptest.NewRequest(http.MethodGet, "/api/session", nil)
+	req = newRequest(http.MethodGet, "/api/session", nil)
 	req.Header.Set("X-Auth-Token", "wrong")
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -242,7 +242,7 @@ func TestAuthTokenMiddleware(t *testing.T) {
 	}
 
 	// Valid header -> 200
-	req = httptest.NewRequest(http.MethodGet, "/explorer/42/api/session", nil)
+	req = newRequest(http.MethodGet, "/explorer/42/api/session", nil)
 	req.Header.Set("X-Auth-Token", "top-secret")
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -252,7 +252,7 @@ func TestAuthTokenMiddleware(t *testing.T) {
 	assertNoFrameBlockingOrCookies(t, rec)
 
 	// Valid query param -> 200
-	req = httptest.NewRequest(http.MethodGet, "/api/session?token=top-secret", nil)
+	req = newRequest(http.MethodGet, "/api/session?token=top-secret", nil)
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -267,7 +267,7 @@ func TestStaticAssetsAndSPAFallbackNoRedirect(t *testing.T) {
 	// SPA routes must return 200 (never 301).
 	for _, p := range []string{"/", "/index.html", "/explorer/abc/", "/explorer/abc", "/explorer/abc/index.html"} {
 		t.Run("spa_"+p, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, p, nil)
+			req := newRequest(http.MethodGet, p, nil)
 			rec := httptest.NewRecorder()
 			srv.Handler().ServeHTTP(rec, req)
 			if rec.Code != http.StatusOK {
@@ -286,7 +286,7 @@ func TestStaticAssetsAndSPAFallbackNoRedirect(t *testing.T) {
 	// Subpath assets must serve JS with immutable cache header.
 	for _, p := range []string{"/assets/app.js", "/explorer/abc/assets/app.js"} {
 		t.Run("asset_"+p, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, p, nil)
+			req := newRequest(http.MethodGet, p, nil)
 			rec := httptest.NewRecorder()
 			srv.Handler().ServeHTTP(rec, req)
 			if rec.Code != http.StatusOK {
@@ -302,7 +302,7 @@ func TestStaticAssetsAndSPAFallbackNoRedirect(t *testing.T) {
 	}
 
 	// Traversal must return 404.
-	req := httptest.NewRequest(http.MethodGet, "/assets/../../etc/passwd", nil)
+	req := newRequest(http.MethodGet, "/assets/../../etc/passwd", nil)
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
@@ -344,7 +344,7 @@ func TestKafkaRoutes(t *testing.T) {
 		{"GET", "/panels/kafka/missing.js", "", "", "", 404, ""},
 		{"POST", "/panels/kafka/ui.js", "", "", "", 405, ""},
 	} {
-		r := httptest.NewRequest(tc.method, "/", strings.NewReader(tc.body))
+		r := newRequest(tc.method, "/", strings.NewReader(tc.body))
 		r.URL.Path = tc.path
 		r.Header.Set("X-Auth-Token", tc.token)
 		r.Header.Set("Content-Type", tc.kind)
@@ -364,7 +364,7 @@ func TestQueryErrorsAndCancel(t *testing.T) {
 	srv := newTestServer(t, f, "")
 
 	// Empty SQL -> 400 BAD_REQUEST
-	req := httptest.NewRequest(http.MethodPost, "/api/query", bytes.NewBufferString(`{"sql":"   "}`))
+	req := newRequest(http.MethodPost, "/api/query", bytes.NewBufferString(`{"sql":"   "}`))
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -379,7 +379,7 @@ func TestQueryErrorsAndCancel(t *testing.T) {
 		Hint:     "check table name",
 		Position: 15,
 	}
-	req = httptest.NewRequest(http.MethodPost, "/api/query", bytes.NewBufferString(`{"sql":"SELECT * FROM missing"}`))
+	req = newRequest(http.MethodPost, "/api/query", bytes.NewBufferString(`{"sql":"SELECT * FROM missing"}`))
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -395,7 +395,7 @@ func TestQueryErrorsAndCancel(t *testing.T) {
 
 	// Cancelled -> 499 QUERY_CANCELLED
 	f.queryErr = db.ErrQueryCancelled
-	req = httptest.NewRequest(http.MethodPost, "/api/query", bytes.NewBufferString(`{"sql":"SELECT pg_sleep(10)"}`))
+	req = newRequest(http.MethodPost, "/api/query", bytes.NewBufferString(`{"sql":"SELECT pg_sleep(10)"}`))
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != 499 {
@@ -407,7 +407,7 @@ func TestQueryErrorsAndCancel(t *testing.T) {
 
 	// Not connected -> 503 NOT_CONNECTED
 	f.queryErr = db.ErrNotConnected
-	req = httptest.NewRequest(http.MethodPost, "/api/query", bytes.NewBufferString(`{"sql":"SELECT 1"}`))
+	req = newRequest(http.MethodPost, "/api/query", bytes.NewBufferString(`{"sql":"SELECT 1"}`))
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusServiceUnavailable {
@@ -415,7 +415,7 @@ func TestQueryErrorsAndCancel(t *testing.T) {
 	}
 
 	// Cancel missing queryId -> 200 {"queryId":"missing","cancelled":false}
-	req = httptest.NewRequest(http.MethodPost, "/api/query/missing/cancel", nil)
+	req = newRequest(http.MethodPost, "/api/query/missing/cancel", nil)
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -427,7 +427,7 @@ func TestQueryErrorsAndCancel(t *testing.T) {
 	}
 
 	// Cancel active queryId on subpath -> 200 {"queryId":"active-1","cancelled":true}
-	req = httptest.NewRequest(http.MethodPost, "/explorer/s1/api/query/active-1/cancel", nil)
+	req = newRequest(http.MethodPost, "/explorer/s1/api/query/active-1/cancel", nil)
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -449,7 +449,7 @@ func TestSchemaAndConnectAndMethodNotAllowed(t *testing.T) {
 	srv := newTestServer(t, f, "")
 
 	// Schema includeSystem=true
-	req := httptest.NewRequest(http.MethodGet, "/api/schema?includeSystem=true", nil)
+	req := newRequest(http.MethodGet, "/api/schema?includeSystem=true", nil)
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !f.lastInclude {
@@ -457,7 +457,7 @@ func TestSchemaAndConnectAndMethodNotAllowed(t *testing.T) {
 	}
 
 	// Connect success
-	req = httptest.NewRequest(http.MethodPost, "/api/session/connect", bytes.NewBufferString(`{"host":"localhost","port":5432,"user":"postgres","database":"appdb","sslMode":"disable"}`))
+	req = newRequest(http.MethodPost, "/api/session/connect", bytes.NewBufferString(`{"host":"localhost","port":5432,"user":"postgres","database":"appdb","sslMode":"disable"}`))
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -466,7 +466,7 @@ func TestSchemaAndConnectAndMethodNotAllowed(t *testing.T) {
 
 	// Connect error -> 400
 	f.connectErr = errors.New("connection refused")
-	req = httptest.NewRequest(http.MethodPost, "/api/session/connect", bytes.NewBufferString(`{"host":"bad"}`))
+	req = newRequest(http.MethodPost, "/api/session/connect", bytes.NewBufferString(`{"host":"bad"}`))
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -474,7 +474,7 @@ func TestSchemaAndConnectAndMethodNotAllowed(t *testing.T) {
 	}
 
 	// Wrong method -> 405
-	req = httptest.NewRequest(http.MethodPost, "/api/health", nil)
+	req = newRequest(http.MethodPost, "/api/health", nil)
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusMethodNotAllowed {
@@ -490,7 +490,7 @@ func TestMutateEndpoint(t *testing.T) {
 	srv := newTestServer(t, f, "secret")
 
 	// Unauthorized -> 401
-	req := httptest.NewRequest(http.MethodPost, "/api/data/mutate", bytes.NewBufferString(`{"schema":"public","table":"users"}`))
+	req := newRequest(http.MethodPost, "/api/data/mutate", bytes.NewBufferString(`{"schema":"public","table":"users"}`))
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
@@ -499,7 +499,7 @@ func TestMutateEndpoint(t *testing.T) {
 
 	// Authorized on subpath with large integer (must decode as json.Number!)
 	body := `{"schema":"public","table":"users","inserts":[{"values":{"big_id":9223372036854775807,"nick":""}}],"updates":[{"pk":{"id":"1"},"changes":{"nick":null}}]}`
-	req = httptest.NewRequest(http.MethodPost, "/explorer/x/api/data/mutate", bytes.NewBufferString(body))
+	req = newRequest(http.MethodPost, "/explorer/x/api/data/mutate", bytes.NewBufferString(body))
 	req.Header.Set("X-Auth-Token", "secret")
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -519,7 +519,7 @@ func TestMutateEndpoint(t *testing.T) {
 
 	// ROW_CONFLICT -> 409
 	f.mutateErr = db.ErrRowConflict
-	req = httptest.NewRequest(http.MethodPost, "/api/data/mutate", bytes.NewBufferString(body))
+	req = newRequest(http.MethodPost, "/api/data/mutate", bytes.NewBufferString(body))
 	req.Header.Set("X-Auth-Token", "secret")
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -533,7 +533,7 @@ func TestMutateEndpoint(t *testing.T) {
 
 	// BadRequestError -> 400 BAD_REQUEST
 	f.mutateErr = &db.BadRequestError{Message: "missing primary key"}
-	req = httptest.NewRequest(http.MethodPost, "/api/data/mutate", bytes.NewBufferString(body))
+	req = newRequest(http.MethodPost, "/api/data/mutate", bytes.NewBufferString(body))
 	req.Header.Set("X-Auth-Token", "secret")
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -579,7 +579,7 @@ func TestExportEndpoint(t *testing.T) {
 	srv := newTestServer(t, f, "secret")
 
 	// Unauthorized -> 401
-	req := httptest.NewRequest(http.MethodPost, "/api/export", bytes.NewBufferString(`{"sql":"SELECT 1","format":"csv"}`))
+	req := newRequest(http.MethodPost, "/api/export", bytes.NewBufferString(`{"sql":"SELECT 1","format":"csv"}`))
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
@@ -587,7 +587,7 @@ func TestExportEndpoint(t *testing.T) {
 	}
 
 	// Invalid format -> 400 BAD_REQUEST
-	req = httptest.NewRequest(http.MethodPost, "/api/export", bytes.NewBufferString(`{"sql":"SELECT 1","format":"xml"}`))
+	req = newRequest(http.MethodPost, "/api/export", bytes.NewBufferString(`{"sql":"SELECT 1","format":"xml"}`))
 	req.Header.Set("X-Auth-Token", "secret")
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -596,7 +596,7 @@ func TestExportEndpoint(t *testing.T) {
 	}
 
 	// CSV success on subpath
-	req = httptest.NewRequest(http.MethodPost, "/explorer/x/api/export", bytes.NewBufferString(`{"sql":"SELECT id, name FROM users","format":"csv","filename":"users"}`))
+	req = newRequest(http.MethodPost, "/explorer/x/api/export", bytes.NewBufferString(`{"sql":"SELECT id, name FROM users","format":"csv","filename":"users"}`))
 	req.Header.Set("X-Auth-Token", "secret")
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -620,7 +620,7 @@ func TestExportEndpoint(t *testing.T) {
 	f.exportName = "users.json"
 	f.exportType = "application/json; charset=utf-8"
 	f.exportBody = "[\n  {\"id\":1}\n]\n"
-	req = httptest.NewRequest(http.MethodPost, "/api/export", bytes.NewBufferString(`{"sql":"SELECT 1 AS id","format":"json"}`))
+	req = newRequest(http.MethodPost, "/api/export", bytes.NewBufferString(`{"sql":"SELECT 1 AS id","format":"json"}`))
 	req.Header.Set("X-Auth-Token", "secret")
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -630,7 +630,7 @@ func TestExportEndpoint(t *testing.T) {
 
 	// SQL error before headers -> 400 SQL_ERROR JSON without Content-Disposition
 	f.exportErr = &pgconn.PgError{Code: "42P01", Message: `relation "nope" does not exist`}
-	req = httptest.NewRequest(http.MethodPost, "/api/export", bytes.NewBufferString(`{"sql":"SELECT * FROM nope","format":"csv"}`))
+	req = newRequest(http.MethodPost, "/api/export", bytes.NewBufferString(`{"sql":"SELECT * FROM nope","format":"csv"}`))
 	req.Header.Set("X-Auth-Token", "secret")
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -739,7 +739,7 @@ func TestRedisMemoryEndpoint(t *testing.T) {
 	}
 	for method, want := range map[string]int{http.MethodGet: http.StatusOK, http.MethodPost: http.StatusMethodNotAllowed} {
 		rec := httptest.NewRecorder()
-		srv.Handler().ServeHTTP(rec, httptest.NewRequest(method, "/explorer/r1/api/redis/memory?pattern=user:*&cursor=4", nil))
+		srv.Handler().ServeHTTP(rec, newRequest(method, "/explorer/r1/api/redis/memory?pattern=user:*&cursor=4", nil))
 		if rec.Code != want {
 			t.Errorf("%s: %d", method, rec.Code)
 		}
@@ -769,7 +769,7 @@ func TestRedisPubSubEndpoints(t *testing.T) {
 	}
 	call := func(method, path, body string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		srv.Handler().ServeHTTP(rec, httptest.NewRequest(method, "/explorer/r1/api/redis/pubsub/"+path, strings.NewReader(body)))
+		srv.Handler().ServeHTTP(rec, newRequest(method, "/explorer/r1/api/redis/pubsub/"+path, strings.NewReader(body)))
 		return rec
 	}
 	rec := call(http.MethodPost, "subscribe", `{"channels":["news"]}`)
@@ -803,7 +803,7 @@ func TestRedisSlowLogEndpoint(t *testing.T) {
 	}
 	call := func(method, body string) (int, string) {
 		rec := httptest.NewRecorder()
-		srv.Handler().ServeHTTP(rec, httptest.NewRequest(method, "/explorer/r1/api/redis/slowlog", strings.NewReader(body)))
+		srv.Handler().ServeHTTP(rec, newRequest(method, "/explorer/r1/api/redis/slowlog", strings.NewReader(body)))
 		return rec.Code, rec.Body.String()
 	}
 	if code, body := call(http.MethodGet, ""); code != http.StatusOK || !strings.Contains(body, `"slowerThanUs":10000`) || fr.slowLogResets != 0 {
@@ -840,7 +840,7 @@ func TestRedisEndpointsAndSubpathAuth(t *testing.T) {
 	}
 
 	// Health exposes redisConnected & redisAutoConnected
-	req := httptest.NewRequest(http.MethodGet, "/explorer/r1/api/health", nil)
+	req := newRequest(http.MethodGet, "/explorer/r1/api/health", nil)
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	var h healthResponse
@@ -849,7 +849,7 @@ func TestRedisEndpointsAndSubpathAuth(t *testing.T) {
 	}
 
 	// Unauthorized without token
-	req = httptest.NewRequest(http.MethodGet, "/api/redis/keys", nil)
+	req = newRequest(http.MethodGet, "/api/redis/keys", nil)
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
@@ -857,7 +857,7 @@ func TestRedisEndpointsAndSubpathAuth(t *testing.T) {
 	}
 
 	// Authorized keys on subpath
-	req = httptest.NewRequest(http.MethodGet, "/explorer/r1/api/redis/keys?pattern=*", nil)
+	req = newRequest(http.MethodGet, "/explorer/r1/api/redis/keys?pattern=*", nil)
 	req.Header.Set("X-Auth-Token", "sec")
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -867,7 +867,7 @@ func TestRedisEndpointsAndSubpathAuth(t *testing.T) {
 
 	// Missing key -> 404 KEY_NOT_FOUND
 	fr.keyErr = redis.ErrKeyNotFound
-	req = httptest.NewRequest(http.MethodGet, "/api/redis/key?key=missing", nil)
+	req = newRequest(http.MethodGet, "/api/redis/key?key=missing", nil)
 	req.Header.Set("X-Auth-Token", "sec")
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -876,7 +876,7 @@ func TestRedisEndpointsAndSubpathAuth(t *testing.T) {
 	}
 
 	// PUT /api/redis/key
-	req = httptest.NewRequest(http.MethodPut, "/explorer/r1/api/redis/key", bytes.NewBufferString(`{"key":"app:k","type":"string","op":"set","value":"v2"}`))
+	req = newRequest(http.MethodPut, "/explorer/r1/api/redis/key", bytes.NewBufferString(`{"key":"app:k","type":"string","op":"set","value":"v2"}`))
 	req.Header.Set("X-Auth-Token", "sec")
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -885,7 +885,7 @@ func TestRedisEndpointsAndSubpathAuth(t *testing.T) {
 	}
 
 	// A value that someone else changed -> 409 CONFLICT with the value, even if that is empty
-	req = httptest.NewRequest(http.MethodPut, "/api/redis/key", bytes.NewBufferString(`{"key":"app:k","op":"set","value":"v3","expected":{"type":"string","value":"old"}}`))
+	req = newRequest(http.MethodPut, "/api/redis/key", bytes.NewBufferString(`{"key":"app:k","op":"set","value":"v3","expected":{"type":"string","value":"old"}}`))
 	req.Header.Set("X-Auth-Token", "sec")
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -894,7 +894,7 @@ func TestRedisEndpointsAndSubpathAuth(t *testing.T) {
 	}
 
 	// DELETE /api/redis/key
-	req = httptest.NewRequest(http.MethodDelete, "/api/redis/key?key=app:k", nil)
+	req = newRequest(http.MethodDelete, "/api/redis/key?key=app:k", nil)
 	req.Header.Set("X-Auth-Token", "sec")
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -903,7 +903,7 @@ func TestRedisEndpointsAndSubpathAuth(t *testing.T) {
 	}
 
 	// POST /api/redis/command
-	req = httptest.NewRequest(http.MethodPost, "/explorer/r1/api/redis/command", bytes.NewBufferString(`{"command":"PING"}`))
+	req = newRequest(http.MethodPost, "/explorer/r1/api/redis/command", bytes.NewBufferString(`{"command":"PING"}`))
 	req.Header.Set("X-Auth-Token", "sec")
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -912,7 +912,7 @@ func TestRedisEndpointsAndSubpathAuth(t *testing.T) {
 	}
 
 	// GET /api/redis/info
-	req = httptest.NewRequest(http.MethodGet, "/explorer/r1/api/redis/info", nil)
+	req = newRequest(http.MethodGet, "/explorer/r1/api/redis/info", nil)
 	req.Header.Set("X-Auth-Token", "sec")
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -921,7 +921,7 @@ func TestRedisEndpointsAndSubpathAuth(t *testing.T) {
 	}
 
 	// POST /api/redis/session/test
-	req = httptest.NewRequest(http.MethodPost, "/explorer/r1/api/redis/session/test", bytes.NewBufferString(`{"host":"redis","port":6379,"useCurrentPassword":true}`))
+	req = newRequest(http.MethodPost, "/explorer/r1/api/redis/session/test", bytes.NewBufferString(`{"host":"redis","port":6379,"useCurrentPassword":true}`))
 	req.Header.Set("X-Auth-Token", "sec")
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -930,14 +930,14 @@ func TestRedisEndpointsAndSubpathAuth(t *testing.T) {
 	}
 
 	// POST /api/redis/keys/delete-regex (dry run & delete)
-	req = httptest.NewRequest(http.MethodPost, "/explorer/r1/api/redis/keys/delete-regex", bytes.NewBufferString(`{"regex":"^cache:","dryRun":true}`))
+	req = newRequest(http.MethodPost, "/explorer/r1/api/redis/keys/delete-regex", bytes.NewBufferString(`{"regex":"^cache:","dryRun":true}`))
 	req.Header.Set("X-Auth-Token", "sec")
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"matchedCount":2`) || !strings.Contains(rec.Body.String(), `"deletedCount":0`) {
 		t.Fatalf("redis regex dry-run failed: %d %s", rec.Code, rec.Body.String())
 	}
-	req = httptest.NewRequest(http.MethodPost, "/explorer/r1/api/redis/keys/delete-regex", bytes.NewBufferString(`{"regex":"^cache:","dryRun":false}`))
+	req = newRequest(http.MethodPost, "/explorer/r1/api/redis/keys/delete-regex", bytes.NewBufferString(`{"regex":"^cache:","dryRun":false}`))
 	req.Header.Set("X-Auth-Token", "sec")
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -946,7 +946,7 @@ func TestRedisEndpointsAndSubpathAuth(t *testing.T) {
 	}
 
 	// GET /api/table/ddl
-	req = httptest.NewRequest(http.MethodGet, "/explorer/r1/api/table/ddl?schema=public&table=users", nil)
+	req = newRequest(http.MethodGet, "/explorer/r1/api/table/ddl?schema=public&table=users", nil)
 	req.Header.Set("X-Auth-Token", "sec")
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -955,7 +955,7 @@ func TestRedisEndpointsAndSubpathAuth(t *testing.T) {
 	}
 
 	// POST /api/session/test
-	req = httptest.NewRequest(http.MethodPost, "/explorer/r1/api/session/test", bytes.NewBufferString(`{"host":"127.0.0.1","port":5432,"user":"demo","database":"shop","useCurrentPassword":true}`))
+	req = newRequest(http.MethodPost, "/explorer/r1/api/session/test", bytes.NewBufferString(`{"host":"127.0.0.1","port":5432,"user":"demo","database":"shop","useCurrentPassword":true}`))
 	req.Header.Set("X-Auth-Token", "sec")
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -969,7 +969,7 @@ func TestConsoleRequests(t *testing.T) {
 	srv := newTestServer(t, f, "")
 	post := func(path, body string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		srv.serveHTTP(rec, httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)))
+		srv.serveHTTP(rec, newRequest(http.MethodPost, path, strings.NewReader(body)))
 		return rec
 	}
 
@@ -999,7 +999,7 @@ func TestWorkspaces(t *testing.T) {
 	srv := newTestServer(t, &fakeDB{}, "secret")
 	do := func(method, window, body, token string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(method, "/explorer/x/api/workspace?window="+window, strings.NewReader(body))
+		req := newRequest(method, "/explorer/x/api/workspace?window="+window, strings.NewReader(body))
 		req.Header.Set("X-Auth-Token", token)
 		srv.serveHTTP(rec, req)
 		return rec
@@ -1064,7 +1064,7 @@ func TestQueryStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/explorer/x/api/query/q1", nil))
+	srv.Handler().ServeHTTP(rec, newRequest(http.MethodGet, "/explorer/x/api/query/q1", nil))
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"state":"queued","position":2}` {
 		t.Errorf("%d %s", rec.Code, rec.Body.String())
 	}

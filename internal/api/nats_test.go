@@ -44,7 +44,7 @@ func TestNATSRoutes(t *testing.T) {
 		{"POST", "/api/nats/session/disconnect", "secret", js, `{}`, 200, `"connected":false`},
 		{"GET", "/api/session", "secret", "", "", 200, `"defaultEngine":"nats"`},
 	} {
-		r := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+		r := newRequest(tc.method, tc.path, strings.NewReader(tc.body))
 		r.Header.Set("X-Auth-Token", tc.token)
 		r.Header.Set("Content-Type", tc.kind)
 		w := httptest.NewRecorder()
@@ -58,7 +58,7 @@ func TestNATSRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/nats/session", nil))
+	srv.Handler().ServeHTTP(w, newRequest(http.MethodGet, "/api/nats/session", nil))
 	if w.Code != http.StatusNotFound {
 		t.Error("without NATS", w.Code)
 	}

@@ -36,6 +36,7 @@ type Manager struct {
 	params        ConnectParams
 	serverVersion string
 	autoConnected bool
+	passwords     map[string]string   // of the servers that were connected to, by serverKey
 	siblings      map[string]*Manager // other databases of the server, by name (InDatabase)
 
 	connected atomic.Bool
@@ -98,6 +99,7 @@ func NewManager(ctx context.Context, autoCfg ConnectParams) *Manager {
 
 	m.autoConnected = true
 	m.params = normalized
+	m.passwords = map[string]string{serverKey(normalized): normalized.Password}
 
 	pool, err := m.newPool(ctx, normalized, mainIdleTime, m.guard)
 	if err != nil {
@@ -120,20 +122,40 @@ func NewManager(ctx context.Context, autoCfg ConnectParams) *Manager {
 	return m
 }
 
-func (m *Manager) resolveParams(params ConnectParams) ConnectParams {
+// serverKey names the server and the user that a password is for.
+func serverKey(p ConnectParams) string {
+	return net.JoinHostPort(strings.ToLower(p.Host), strconv.Itoa(p.Port)) + "\n" + p.User
+}
+
+// resolveParams normalizes params and fills in the password that an earlier connection to the same server,
+// with the same user, had. missing: it was asked for, but there was none.
+func (m *Manager) resolveParams(params ConnectParams) (_ ConnectParams, missing bool, err error) {
+	if params, err = normalizeConnectParams(params); err != nil {
+		return params, false, err
+	}
 	if params.Password == "" && params.UseCurrentPassword {
 		m.mu.RLock()
-		params.Password = m.params.Password
+		password, ok := m.passwords[serverKey(params)]
 		m.mu.RUnlock()
+		params.Password, missing = password, !ok
 	}
 	params.UseCurrentPassword = false
-	return params
+	return params, missing, nil
+}
+
+func connectError(err error, missing bool) error {
+	if strings.HasSuffix(strings.TrimRight(err.Error(), ")"), "server refused TLS connection") {
+		err = fmt.Errorf("%w. If it may be unencrypted, choose the SSL mode disable", err)
+	}
+	if missing {
+		return fmt.Errorf("connect failed: %w. The saved password is for another server or user: enter the one for this", err)
+	}
+	return fmt.Errorf("connect failed: %w", err)
 }
 
 // TestConnection verifies PostgreSQL connectivity using a temporary pool without altering the active session.
 func (m *Manager) TestConnection(ctx context.Context, params ConnectParams) (TestConnectionResult, error) {
-	resolved := m.resolveParams(params)
-	normalized, err := normalizeConnectParams(resolved)
+	normalized, missing, err := m.resolveParams(params)
 	if err != nil {
 		return TestConnectionResult{}, err
 	}
@@ -152,7 +174,7 @@ func (m *Manager) TestConnection(ctx context.Context, params ConnectParams) (Tes
 	defer tmpPool.Close()
 
 	if err := tmpPool.Ping(testCtx); err != nil {
-		return TestConnectionResult{}, fmt.Errorf("connect failed: %w", err)
+		return TestConnectionResult{}, connectError(err, missing)
 	}
 
 	version, _ := fetchServerVersion(testCtx, tmpPool)
@@ -166,8 +188,7 @@ func (m *Manager) TestConnection(ctx context.Context, params ConnectParams) (Tes
 
 // Connect opens a new in-memory connection pool, verifies it, and atomically swaps out any previous pool.
 func (m *Manager) Connect(ctx context.Context, params ConnectParams) (SessionInfo, error) {
-	resolved := m.resolveParams(params)
-	normalized, err := normalizeConnectParams(resolved)
+	normalized, missing, err := m.resolveParams(params)
 	if err != nil {
 		return SessionInfo{}, err
 	}
@@ -186,7 +207,7 @@ func (m *Manager) Connect(ctx context.Context, params ConnectParams) (SessionInf
 
 	if err := newPool.Ping(connectCtx); err != nil {
 		newPool.Close()
-		return SessionInfo{}, fmt.Errorf("connect failed: %w", err)
+		return SessionInfo{}, connectError(err, missing)
 	}
 
 	version, _ := fetchServerVersion(connectCtx, newPool)
@@ -205,6 +226,10 @@ func (m *Manager) Connect(ctx context.Context, params ConnectParams) (SessionInf
 	m.guard = guard
 	m.siblings = nil
 	m.params = normalized
+	if m.passwords == nil {
+		m.passwords = make(map[string]string)
+	}
+	m.passwords[serverKey(normalized)] = normalized.Password
 	m.serverVersion = version
 	m.mu.Unlock()
 
@@ -322,7 +347,8 @@ func (m *Manager) newPool(ctx context.Context, p ConnectParams, idleTime time.Du
 		m.registry.addNotice(c.PID(), msg)
 	}
 	cfg.ConnConfig.RuntimeParams["application_name"] = "datacc"
-	cfg.BeforeConnect = func(_ context.Context, c *pgx.ConnConfig) error {
+	cfg.BeforeConnect = func(ctx context.Context, c *pgx.ConnConfig) error {
+		keepEncrypted(ctx, &c.Config)
 		g.budget.govern(&c.Config, 0)
 		return nil
 	}
