@@ -1,5 +1,6 @@
 ok   window opens 
 ok   download 
+ok   whole window on the screen 
 ok   connected 
 ok   no quit button in the window 
 ok   second start ends 
