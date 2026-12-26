@@ -1,0 +1,56 @@
+# What datacc can do
+
+The full list, screen by screen. A short tour with pictures is in the [README](../README.md).
+
+## PostgreSQL
+- **All databases of the connection:** every database on the server is in the tree and opens on click; each table tab and console keeps its own database, and a console switches with the selector in its toolbar.
+- **Schema Explorer:** Database → Schema → Table/View/MatView/Foreign Table → Columns (color-coded type icons, `PK`/`NN` badges) & Indexes; search/filter; hover quick-open; right-click actions (`Open Data`, `SELECT columns`, `INSERT` / `UPDATE` / `DELETE` templates, `View DDL`, `Copy Quoted Name`).
+- **SQL Console:** Multi-tab CodeMirror 6 editor with PostgreSQL highlighting and schema-aware autocomplete, `Ctrl+Enter` / `Cmd+Enter` execution, active query cancellation (`POST /api/query/{queryId}/cancel`), safe `Format SQL`, **`Explain`** (`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` visual execution plan tree with timing bars & buffer stats), and in-memory **Query History**. Every statement of a run has its own result tab; `Tx: Manual` with Commit / Rollback; a warning before `UPDATE` / `DELETE` without `WHERE`; find and replace (`Ctrl+F`); open tabs survive a page reload (kept in server memory).
+- **Navigation:** Search everywhere (`Shift` twice), recent tabs (`Ctrl+E`), query history (`Ctrl+Alt+E`), and from the tree, the console or the grid: open data (`F4`), DDL (`Ctrl+B`), quick documentation (`Ctrl+Q`). Pinned tabs and results, code folding, grow and shrink the selection (`Ctrl+W` or `Shift+Alt+Right`, `Shift+Alt+Left`).
+- **Structure:** Functions, types and triggers in the tree; create and modify tables, rename and drop objects through dialogs that show their SQL first. Import of CSV, TSV and JSON files into a table or a new one. Query parameters (`:name`, `$1`, `${name}`) are asked for before a run.
+- **Diagram:** `Show Diagram` on a schema or a table draws the tables and their foreign keys; drag, zoom, keys only, save as SVG.
+- **Compare:** `Compare With…` on a schema or a table shows the differences in structure or data, across databases of the server, and writes the script that makes one side like the other.
+- **Chart:** Bars, lines or dots from the rows of any result, with sums or averages, a series for each value of a column, and save as SVG.
+- **Data Editor Grid & Value Editor:** Virtualized TanStack Table with resizable, movable and pinnable columns, sorting by several columns (`Alt`+click), sums of the selected cells, quick filter, DataGrip-style selection (row numbers, headers for columns, `Ctrl`/`Shift`+click, drag, `Shift`+arrows, `Ctrl+A`), typing over a cell, filtering by a cell's value, foreign key navigation (`F4`, and the rows that reference a row), `Ctrl+F5` reload, editing cells of `JOIN` results, transposed and single-record views (`Ctrl+Shift+Enter`), server-side pagination (`Prev`/`Next` with `LIMIT`/`OFFSET`), direct in-cell editing (`NULL`/`DEFAULT`/bool chips, top-right amber dirty triangle), right-docked **Value Editor** (`Format JSON`/`Minify`), atomic PK-based transactions (`DELETE` → `UPDATE` → `INSERT`, `409 ROW_CONFLICT` guard, DML preview modal).
+- **JSON everywhere:** Every JSON value (cells, Redis values, HTTP answers, Kafka and NATS messages) is colored, opens and closes by depth, and is copied whole or one part at a time, its numbers as they were written.
+- **SQL Generators & Export:** Right-click menu for all selected rows (copy or export to file as SQL `INSERT` / multi-row `INSERT` / `UPDATE` / `DELETE`, CSV, TSV, JSON, Markdown; `Open in New Console: SQL INSERT`, `Set NULL`, `Duplicate`, `Delete`), plus streaming CSV/JSON exports (up to `100,000` rows) and `SQL Inserts (.sql)` download.
+- **Lossless PostgreSQL Types:** Preserves `NULL` vs `""`, exact `NUMERIC`/`BIGINT` precision, `UUID`, `TIMESTAMPTZ`, `JSON`/`JSONB` (including `'null'::jsonb` vs SQL `NULL`), `ARRAY`, and `BYTEA`.
+
+## Redis
+- **Key Explorer:** Safe `SCAN`-based (never `KEYS *`) `:` namespace tree and flat list view, logical DB selector (`db0..dbN`), glob pattern filter (`user:*`), color-coded type badges (`STR`, `HASH`, `LIST`, `SET`, `ZSET`, `STRM`), TTL pills, cursor pagination (`Load More`), and right-click menu.
+- **Type-Specific Editors:**
+  - `STRING`: JSON auto-detection, `Format JSON`/`Minify`, binary hex preview, automatic **`KEEPTTL`** preservation when editing values.
+  - `HASH`, `LIST` (`LPUSH`/`RPUSH`/`LSET`/Lua-free index remove), `SET`, `ZSET`.
+  - `STREAM`: Inspect entries, add entries (`XADD`), and delete entries (`XDEL`).
+  - Inline **TTL editor** (`EXPIRE` / `PERSIST`), inline **Key Rename** (`RENAMENX`), and `+ New Key` modal.
+  - **No silent overwrites:** a change is saved only if what it replaces is still as you saw it (`WATCH`/`MULTI`). Otherwise datacc shows the current value and lets you overwrite or reload, and a key that expired or was deleted does not come back by itself.
+- **Memory Analysis:** which kinds of keys (`user:*:profile`) take the memory, the largest keys, types, and keys that never expire. Small paced steps that slow down when Redis is busy; stops after 50,000 keys with an estimate for the rest.
+- **Pub/Sub:** listen to channels and patterns (`news user:*`) on a connection of its own, filter, publish, and list active channels. Messages that come too fast are counted, not queued in Redis; a subscription that floods ends by itself.
+- **CLI Console & Server `INFO`:** Interactive `redis:db0>` console with command history (`ArrowUp`/`ArrowDown`), quick chips (`PING`, `DBSIZE`, `INFO server`), latency readout, and a `Server` dialog with sectioned live `INFO` stats.
+- **TLS:** custom CA, client certificate (mTLS) and server name, as PEM text or files in the connection dialog, or from the environment.
+- **Slow Log:** the commands the server found slow (`SLOWLOG`), with duration, client, filter and sorting. The threshold can be changed and the log cleared there.
+
+## Kafka
+- **Reads like a visitor:** never joins a consumer group, commits an offset or creates a topic, and shows only committed transactions (`read_committed`). Works with Apache Kafka and Redpanda.
+- **Messages:** topics with favorites, partitions as a scale to jump on, start by offset or time, live follow, scan of all partitions by text, regex or JSONPath, comparison of two records, JSON/CSV export.
+- **Schema Registry:** decodes Avro, Protobuf and JSON Schema (references included) without losing a digit; the raw bytes stay at hand.
+- **Consumer groups & cluster:** lag per partition with its history, members, broker health, missing replicas, message rate and disk use.
+- **Changes only if allowed:** create, expand, configure and delete topics, send messages, reset offsets, delete groups, ACLs. Off by default, and each change asks for its target to be typed.
+- **Security:** TLS, mTLS, SASL PLAIN and SCRAM.
+- Details and limits: [docs/kafka.md](kafka.md).
+
+## NATS
+- **Reads without a trace:** streams, consumers, messages, KV buckets with their history, objects, server reports and a live sample. Browsing never consumes or acknowledges a message.
+- **Changes in two steps:** off until allowed. Each one is previewed with the state it was planned on and confirmed by typing a code; if the target changed in between, nothing is done.
+- **Deleting a stream** needs a current snapshot that you have downloaded. The stream is closed to its writers first and compared again, so that no confirmed message is lost. Snapshots (`.rnats`, up to 64 MiB) are restored from the same screen.
+- **Logins:** user and password, token, `.creds`, TLS and client certificates, JetStream domains.
+- Details and limits: [docs/nats.md](nats.md).
+
+## API client
+- The last button of the rail, and a link on the connection dialog: it needs no connection.
+- Any method, params, headers, login (Bearer, Basic, API key), JSON, text, form, multipart with files and a file as the body.
+- The answer with its status, time, size and headers; JSON is formatted without rounding its numbers, images are shown, everything can be saved.
+- Paste a `curl` command into the address, or copy a request as one. Import Postman collections and environments, and export them (without passwords and tokens; addresses and bodies are exported as they are). Scripts of a collection are not run.
+- `{{name}}` takes its value from the chosen environment.
+- Requests go out from datacc, not from the browser: no CORS, and services of the same Docker network are reached by their names. `HTTP_CLIENT=false` turns it off where people who open datacc should not reach that network.
+- Collections and history are in memory, as everything else: export what you want to keep. Up to 10 MB of an answer, 20 MB of a file.
