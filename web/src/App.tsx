@@ -2121,8 +2121,11 @@ export default function App() {
     const inDialog = () => document.querySelector('.modal-backdrop') !== null;
     const taps = doubleShiftRef.current;
     const onDown = (e: KeyboardEvent) => {
-      taps.down(e.key, e.repeat);
-      if (!inDialog() && activeEngine === 'postgres') shortcutsRef.current.down(e);
+      const second = taps.down(e.key, e.repeat, e.timeStamp);
+      if (inDialog()) return;
+      // Marked as used: Rıhtım, around datacc, has a search on the same keys, and would open it too.
+      if (second) e.preventDefault();
+      if (activeEngine === 'postgres') shortcutsRef.current.down(e);
     };
     const onUp = (e: KeyboardEvent) => {
       if (taps.up(e.key, e.timeStamp) && !inDialog()) shortcutsRef.current.search();

@@ -33,9 +33,11 @@ export class DoubleShift {
   private last = 0;
   private alone = false;
 
-  down(key: string, repeat: boolean): void {
+  /** True when this press can be the second tap. */
+  down(key: string, repeat: boolean, now: number): boolean {
     this.alone = key === 'Shift' && !repeat;
     if (key !== 'Shift') this.last = 0;
+    return this.alone && this.last > 0 && now - this.last < DOUBLE_TAP_MS;
   }
 
   interrupt(): void {
