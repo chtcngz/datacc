@@ -226,6 +226,8 @@ const NATS_TR = {
   "Read the stream": "Akışı oku",
   "Nothing has changed yet. Check, then confirm.": "Henüz bir şey değişmedi. Kontrol edip onaylayın.",
   "Other clients may change the target at the same time. The current state is in the raw answer below.": "Başka istemciler hedefi aynı anda değiştirebilir. Geçerli durum aşağıdaki ham yanıttadır.",
+  "Choose…": "Seçin…",
+  "Another name…": "Başka bir ad…",
   "Type this code to confirm": "Onaylamak için bu kodu yazın",
   "Cancel": "İptal",
   "{0} s left": "{0} sn kaldı",

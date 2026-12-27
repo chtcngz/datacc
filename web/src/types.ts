@@ -625,6 +625,8 @@ export interface RedisKeysResponse {
   hasMore: boolean;
   db: number;
   dbSize: number;
+  /** Keys that were looked at, about: those that do not match too. */
+  scanned: number;
   keys: RedisKeySummary[];
 }
 

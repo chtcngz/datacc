@@ -23,6 +23,9 @@ import type {
 import { forgetKept, forgetMissing, keptNow, useKeepSources } from '../kept';
 import { redisSource, sourceOfSession } from '../keptSources';
 import type { RefusedChange } from '../redisEdit';
+import { useExplorerSize } from '../explorerSize';
+import { afterKeyChange, sortKeys, withKeys } from '../redisKeys';
+import { useTabInView } from '../useTabInView';
 import { CloseIcon } from './Icons';
 import { RedisBulkDeleteModal } from './RedisBulkDeleteModal';
 import { RedisConsole } from './RedisConsole';
@@ -40,6 +43,9 @@ interface RedisWorkspaceProps {
   onSessionChange: (next: RedisSessionResponse) => void;
   onAuthError: () => void;
 }
+
+/** Keys a search or "Load More" brings, when there are as many. */
+const KEYS_AT_ONCE = 200;
 
 interface RedisKeyTab {
   key: string;
@@ -66,12 +72,15 @@ export function RedisWorkspace({
   onSessionChange,
   onAuthError,
 }: RedisWorkspaceProps) {
+  const treeSize = useExplorerSize(24, 16);
   const [pattern, setPattern] = useState('*');
   const [keys, setKeys] = useState<RedisKeySummary[]>([]);
   const [cursor, setCursor] = useState('0');
   const [hasMore, setHasMore] = useState(false);
   const [dbSize, setDbSize] = useState(session?.dbSize ?? 0);
   const [keysLoading, setKeysLoading] = useState(false);
+  /** Keys the search in hand looked at, about. */
+  const [keysScanned, setKeysScanned] = useState(0);
   const [keysError, setKeysError] = useState<string | null>(null);
 
   // Multi-tab key workspace
@@ -121,6 +130,9 @@ export function RedisWorkspace({
   sessionRef.current = session;
   const onSessionChangeRef = useRef(onSessionChange);
   onSessionChangeRef.current = onSessionChange;
+  // The list is read when the screen opens, not again whenever the app around it is drawn.
+  const onAuthErrorRef = useRef(onAuthError);
+  onAuthErrorRef.current = onAuthError;
 
   // Seed initial Redis data source once connected
   useEffect(() => {
@@ -157,41 +169,87 @@ export function RedisWorkspace({
     });
   }, [session]);
 
+  // The search in hand: a newer one, or Stop, takes its place.
+  const scanTurn = useRef(0);
+  /** The pattern the list was read with. The box may say something else by now. */
+  const listedPattern = useRef('*');
+  const keysRef = useRef(keys);
+  keysRef.current = keys;
+
+  /**
+   * Reads keys until there are `atLeast` new ones or no more. The keys come into the list as they are
+   * found; with `quiet` the list stays as it is until all are read.
+   */
   const handleScan = useCallback(
-    async (pat: string, cur = '0', append = false) => {
+    async (
+      pat: string,
+      { from = '0', append = false, atLeast = KEYS_AT_ONCE, quiet = false }: { from?: string; append?: boolean; atLeast?: number; quiet?: boolean } = {},
+    ) => {
+      const turn = ++scanTurn.current;
+      listedPattern.current = pat;
       setKeysLoading(true);
       setKeysError(null);
+      setKeysScanned(0);
+      let found: RedisKeySummary[] = [];
+      let scanned = 0;
+      let next = from;
+      let fresh = !append;
       try {
-        const res = await scanRedisKeys(pat, cur, 200);
-        setCursor(res.cursor);
-        setHasMore(res.hasMore);
-        setDbSize(res.dbSize);
-        const curSess = sessionRef.current;
-        if (curSess && curSess.dbSize !== res.dbSize) {
-          onSessionChangeRef.current({ ...curSess, dbSize: res.dbSize });
+        for (let more = true; more; ) {
+          const res = await scanRedisKeys(pat, next, Math.min(500, atLeast));
+          if (turn !== scanTurn.current) return;
+          next = res.cursor;
+          scanned += res.scanned;
+          found = withKeys(found, res.keys);
+          more = res.hasMore && found.length < atLeast;
+          setDbSize(res.dbSize);
+          const curSess = sessionRef.current;
+          if (curSess && curSess.dbSize !== res.dbSize) {
+            onSessionChangeRef.current({ ...curSess, dbSize: res.dbSize });
+          }
+          if (quiet && more) continue;
+          setKeysScanned(scanned);
+          setCursor(res.cursor);
+          setHasMore(res.hasMore);
+          const all = quiet ? found : res.keys;
+          const replace = fresh;
+          fresh = false;
+          setKeys((prev) => (replace ? sortKeys(all) : withKeys(prev, all)));
         }
-        setKeys((prev) => {
-          if (!append) return res.keys;
-          const map = new Map<string, RedisKeySummary>();
-          for (const k of prev) map.set(k.key, k);
-          for (const k of res.keys) map.set(k.key, k);
-          return Array.from(map.values()).sort((a, b) => a.key.localeCompare(b.key));
-        });
       } catch (err) {
+        if (turn !== scanTurn.current) return;
         if (err instanceof ApiError && err.status === 401) {
-          onAuthError();
+          onAuthErrorRef.current();
           return;
         }
         setKeysError(err instanceof Error ? err.message : 'Failed to scan Redis keys.');
       } finally {
-        setKeysLoading(false);
+        if (turn === scanTurn.current) setKeysLoading(false);
       }
     },
-    [onAuthError],
+    [],
   );
 
+  const stopScan = () => {
+    scanTurn.current += 1;
+    setKeysLoading(false);
+  };
+
+  /** Reads the list again, as far as it was read. */
+  const refreshKeys = () =>
+    handleScan(listedPattern.current, { atLeast: Math.max(KEYS_AT_ONCE, keysRef.current.length), quiet: true });
+
+  /** Brings a change made here into the list, which stays as far as it was read. */
+  const noteKeyChange = (was: string, now: RedisKeySummary | null, added: number) => {
+    setKeys((prev) => afterKeyChange(prev, was, now, listedPattern.current));
+    const curSess = sessionRef.current;
+    const size = Math.max(0, dbSize + added);
+    setDbSize(size);
+    if (added !== 0 && curSess) onSessionChange({ ...curSess, dbSize: size });
+  };
+
   useEffect(() => {
-    void handleScan('*', '0', false);
+    void handleScan('*');
   }, [handleScan]);
 
   const loadKey = useCallback(
@@ -253,7 +311,7 @@ export function RedisWorkspace({
       setSelectedKey(null);
       setDetail(null);
       setRefused(null);
-      await handleScan(pattern, '0', false);
+      await handleScan(pattern);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         onAuthError();
@@ -272,10 +330,12 @@ export function RedisWorkspace({
     try {
       const updated = await mutateRedisKey(payload);
       if (updated.type === 'none') {
+        noteKeyChange(payload.key, null, -1);
         handleCloseTab(payload.key);
         setViewerNotice('Key was removed (collection became empty).');
       } else {
         const oldKey = payload.key;
+        noteKeyChange(oldKey, { key: updated.key, type: updated.type, ttl: updated.ttl }, payload.expected?.type === 'none' ? 1 : 0);
         setDetail(updated);
         setSelectedKey(updated.key);
         setOpenTabs((prev) => {
@@ -290,7 +350,6 @@ export function RedisWorkspace({
         });
         setViewerNotice('Saved.');
       }
-      void handleScan(pattern, '0', false);
       return null;
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to update key.';
@@ -313,9 +372,9 @@ export function RedisWorkspace({
     setSaving(true);
     setViewerError(null);
     try {
-      await deleteRedisKey(key);
+      const { deleted } = await deleteRedisKey(key);
+      noteKeyChange(key, null, -deleted);
       handleCloseTab(key);
-      await handleScan(pattern, '0', false);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         onAuthError();
@@ -333,7 +392,7 @@ export function RedisWorkspace({
     setSelectedKey(null);
     setDetail(null);
     setRefused(null);
-    void handleScan(pattern, '0', false);
+    void refreshKeys();
   };
 
   const handleActivateDataSource = useCallback(
@@ -349,7 +408,7 @@ export function RedisWorkspace({
         setSelectedKey(null);
         setDetail(null);
         setRefused(null);
-        await handleScan('*', '0', false);
+        await handleScan('*');
         setPattern('*');
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
@@ -379,7 +438,7 @@ export function RedisWorkspace({
         setSelectedKey(null);
         setDetail(null);
         setRefused(null);
-        await handleScan('*', '0', false);
+        await handleScan('*');
         setPattern('*');
       } else {
         setDataSources(nextList);
@@ -438,6 +497,17 @@ export function RedisWorkspace({
     setNkScore('0');
   };
 
+  const tabBarRef = useTabInView(selectedKey, openTabs.length);
+
+  useEffect(() => {
+    if (!showNewModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowNewModal(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [showNewModal]);
+
   const activeDB = session?.db ?? 0;
 
   const bottomTabs = (
@@ -474,8 +544,13 @@ export function RedisWorkspace({
       dockSide={dockSide}
       onToggleDockSide={onToggleDockSide}
       onPatternChange={setPattern}
-      onSearch={(override) => void handleScan(override ?? pattern, '0', false)}
-      onLoadMore={() => void handleScan(pattern, cursor, true)}
+      scanned={keysScanned}
+      onSearch={(override) => {
+        const wanted = override ?? pattern;
+        void (wanted === listedPattern.current ? refreshKeys() : handleScan(wanted));
+      }}
+      onStopSearch={stopScan}
+      onLoadMore={() => void handleScan(listedPattern.current, { from: cursor, append: true })}
       onSelectDB={(d) => void handleSelectDB(d)}
       onSelectKey={(k) => void loadKey(k)}
       onDeleteKey={(k) => void handleDelete(k)}
@@ -545,19 +620,19 @@ export function RedisWorkspace({
     <PanelGroup key={`redis-${dockSide}`} direction="horizontal" style={{ height: '100%', width: '100%' }}>
       {showExplorer && dockSide === 'left' && (
         <>
-          <Panel defaultSize={24} minSize={16} maxSize={45} order={1}>
+          <Panel {...treeSize} order={1}>
             <div className="island-panel">{renderExplorer()}</div>
           </Panel>
           <PanelResizeHandle className="resize-handle-h" />
         </>
       )}
 
-      <Panel defaultSize={showExplorer ? 76 : 100} minSize={40} order={2}>
+      <Panel defaultSize={showExplorer ? 100 - treeSize.defaultSize : 100} minSize={40} order={2}>
         <PanelGroup direction="vertical" style={{ height: '100%', width: '100%' }}>
           <Panel defaultSize={64} minSize={24}>
             <div className="island-panel" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
               {openTabs.length > 0 && (
-                <div className="tab-bar dg-tab-bar" role="tablist">
+                <div className="tab-bar dg-tab-bar" role="tablist" ref={tabBarRef}>
                   {openTabs.map((t) => {
                     const active = selectedKey === t.key;
                     return (
@@ -633,7 +708,7 @@ export function RedisWorkspace({
                       void handleSelectDB(db);
                       return;
                     }
-                    void handleScan(pattern, '0', false);
+                    void refreshKeys();
                     if (selectedKey) void loadKey(selectedKey);
                   }}
                 />
@@ -649,7 +724,7 @@ export function RedisWorkspace({
       {showExplorer && dockSide === 'right' && (
         <>
           <PanelResizeHandle className="resize-handle-h" />
-          <Panel defaultSize={24} minSize={16} maxSize={45} order={3}>
+          <Panel {...treeSize} order={3}>
             <div className="island-panel">{renderExplorer()}</div>
           </Panel>
         </>

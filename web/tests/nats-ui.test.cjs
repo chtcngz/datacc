@@ -81,7 +81,11 @@ test("the NATS screen in a browser: navigation, permissions and exact preview", 
       // Records are readable lines, still text and still exact.
       const go=async(tab,id,set)=>{
         document.querySelectorAll("[data-ns-tab]")[tab].click();$('[data-ns-op="'+id+'"]').click();
-        for(const k in set)$(".ns-op form").elements[k].value=set[k];
+        for(const k in set){
+          const box=$(".ns-op form").elements[k];
+          if(box.tagName==="SELECT"&&![...box.options].some(o=>o.value===set[k])){box.selectedIndex=box.options.length-1;box.dispatchEvent(new Event("change",{bubbles:true}));}
+          $(".ns-op form").elements[k].value=set[k];
+        }
         $(".ns-op form").requestSubmit();await wait();
       };
       await go(0,"browse",{});
@@ -146,6 +150,26 @@ test("the NATS screen in a browser: navigation, permissions and exact preview", 
       expect(says("election")&&!says("confirmed the change"),"election called done");
       await commit(5,"deleteStream",{stream:"orders"},{text:"{}"});
       expect(says("confirmed the change"),"verified change");
+      // What only adds something new takes one click, and is then there to choose.
+      const make=async(tab,id,set)=>{
+        window.answer=c=>c.op==="commit"?{text:"{}"}:{text:"{}",challenge:"make it"};
+        await go(tab,id,set);
+        expect(!$("[data-ns-plan] input")&&!$("[data-ns-plan] [type=submit]").disabled,"a code to type for "+id);
+        $("[data-ns-plan] [type=submit]").click();await wait();
+        expect(calls.at(-1).op==="commit"&&calls.at(-1).name==="make it","not made: "+id);
+      };
+      const offered=(tab,id,k)=>{const e=formOf(tab,id)[k];return e.tagName==="SELECT"?[...e.options].map(o=>o.value).filter(Boolean).join():e.tagName;};
+      expect(offered(0,"stream","stream")==="INPUT","the last stream was deleted: "+offered(0,"stream","stream"));
+      await make(5,"createStream",{stream:"invoices",json:"{}"});
+      await make(3,"createKV",{bucket:"settings",history:"5"});
+      await make(4,"createBucket",{bucket:"photos"});
+      expect(offered(5,"purge","stream")==="KV_settings,OBJ_photos,invoices","streams: "+offered(5,"purge","stream"));
+      expect(offered(3,"keys","bucket").endsWith("settings")&&offered(4,"objects","bucket").endsWith("photos"),"buckets");
+      expect(offered(5,"createStream","stream")==="INPUT"&&offered(3,"createKV","bucket")==="INPUT","a new name is typed");
+      // A name that is not listed can be typed all the same.
+      const buckets=formOf(3,"keys").bucket;
+      buckets.selectedIndex=buckets.options.length-1;buckets.dispatchEvent(new Event("change",{bubbles:true}));
+      expect($(".ns-op form").elements.bucket.tagName==="INPUT","no way to type a name");
       // A name an input cannot hold still names the same object, until edited.
       window.answer=c=>c.op==="objects"?{text:"{}",items:["a\\nb","ab"]}:c.op==="deleteObject"?{text:"{}",challenge:"confirm"}:{text:"{}"};
       await go(4,"objects",{bucket:"files"});

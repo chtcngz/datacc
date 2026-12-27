@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,8 +19,11 @@ import (
 )
 
 const (
-	defaultScanCount   = 200
-	maxScanCount       = 500
+	defaultScanCount = 200
+	maxScanCount     = 500
+	// A search goes on over pages without a match, with more keys looked at per SCAN, for this long.
+	searchScanCount    = 1000
+	searchBudget       = 200 * time.Millisecond
 	maxCollectionItems = 500
 	maxStreamEntries   = 100
 )
@@ -359,7 +363,10 @@ func (m *Manager) Close() {
 	m.connected = false
 }
 
-// ScanKeys runs SCAN (never KEYS *) and pipelines TYPE + TTL for every returned key.
+// ScanKeys runs SCAN (never KEYS *) and pipelines TYPE + TTL for every returned key. SCAN answers a
+// pattern with the matches among the keys of one page, often none, so a search goes on until it has
+// `count` keys, has seen all of them, or its time is up; HasMore then tells that there is more to look at.
+// Other requests get their turn between the pages.
 func (m *Manager) ScanKeys(ctx context.Context, pattern, cursor string, count int) (KeysResponse, error) {
 	pattern = strings.TrimSpace(pattern)
 	if pattern == "" {
@@ -375,7 +382,32 @@ func (m *Manager) ScanKeys(ctx context.Context, pattern, cursor string, count in
 	if count > maxScanCount {
 		count = maxScanCount
 	}
+	page := count
+	if pattern != "*" {
+		page = searchScanCount
+	}
 
+	until := time.Now().Add(searchBudget)
+	res, err := m.scanPage(ctx, pattern, cursor, page)
+	res.Scanned = page
+	for err == nil && res.HasMore && len(res.Keys) < count && time.Now().Before(until) {
+		var next KeysResponse
+		next, err = m.scanPage(ctx, pattern, res.Cursor, page)
+		next.Keys = append(res.Keys, next.Keys...)
+		next.Scanned = res.Scanned + page
+		res = next
+	}
+	if err != nil {
+		return KeysResponse{}, err
+	}
+	// SCAN may return a key twice.
+	sort.Slice(res.Keys, func(i, j int) bool { return res.Keys[i].Key < res.Keys[j].Key })
+	res.Keys = slices.CompactFunc(res.Keys, func(a, b KeySummary) bool { return a.Key == b.Key })
+	return res, nil
+}
+
+// scanPage is one SCAN, with the type and TTL of its keys.
+func (m *Manager) scanPage(ctx context.Context, pattern, cursor string, count int) (KeysResponse, error) {
 	m.mu.Lock()
 	defer m.unlock()
 
@@ -427,8 +459,6 @@ func (m *Manager) ScanKeys(ctx context.Context, pattern, cursor string, count in
 		dbSize = v.Int
 		m.dbSize = v.Int
 	}
-
-	sort.Slice(keys, func(i, j int) bool { return keys[i].Key < keys[j].Key })
 
 	return KeysResponse{
 		Cursor:  nextCursor,

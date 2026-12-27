@@ -1,4 +1,4 @@
-import { formatCellPlainText, validateTypedValue } from './cellValue.ts';
+import { formatCellPlainText, isArrayDataType, validateTypedValue } from './cellValue.ts';
 import { parseCsv } from './importFile.ts';
 import type { CellValues } from './pendingEdits';
 
@@ -46,6 +46,8 @@ export interface PasteTarget {
   /** The value as it is in the database. */
   stored: (rowIndex: number, col: number) => unknown;
   canAddRows: boolean;
+  /** Whether this computer writes decimals with a comma: settles what "10,500" is when nothing else does. */
+  commaDecimals?: boolean;
 }
 
 export interface PastePlan extends CellValues {
@@ -63,6 +65,40 @@ function places<T>(selected: T[], all: T[], length: number): (T | null)[] {
   return Array.from({ length }, (_, i) => all[from + i] ?? null);
 }
 
+const isDecimal = (dataType: string) => /^(numeric|decimal|float|real|double)/i.test(dataType) && !isArrayDataType(dataType);
+
+/** What the comma is in a number of a spreadsheet; null when it has none, or could be either. */
+function commaIn(text: string): 'decimal' | 'thousands' | null {
+  const t = text.trim();
+  if (/^[+-]?\d+,(\d{1,2}|\d{4,})$/.test(t) || /^[+-]?0\d*,\d+$/.test(t) || /^[+-]?\d{4,},\d+$/.test(t)) return 'decimal';
+  if (/^[+-]?\d{1,3}(\.\d{3})+,\d+$/.test(t)) return 'decimal';
+  if (/^[+-]?\d{1,3}(,\d{3})+\.\d+$/.test(t) || /^[+-]?\d{1,3}(,\d{3}){2,}$/.test(t)) return 'thousands';
+  return null;
+}
+
+/**
+ * Reads numbers the way the spreadsheet they come from wrote them: 10,5 and 1.234,5 as well as 1,234.5.
+ * `numbers` are all texts that go into columns with decimals: one that is clear settles the unclear ones.
+ */
+function numberReader(numbers: string[], commaDecimals: boolean): (text: string) => string {
+  const signs = new Set(numbers.map(commaIn));
+  const [decimal, thousands] = [signs.has('decimal'), signs.has('thousands')];
+  return (text) => {
+    const t = text.trim();
+    const own = commaIn(t);
+    const unclear = /^[+-]?\d{1,3},\d{3}$/.test(t);
+    if (own === null && !unclear) {
+      // 1.234 beside 10,5 is a whole number with its thousands marked.
+      return decimal && !thousands && /^[+-]?[1-9]\d{0,2}(\.\d{3})+$/.test(t) ? t.replace(/\./g, '') : text;
+    }
+    const comma = own ?? (decimal !== thousands ? (decimal ? 'decimal' : 'thousands') : commaDecimals ? 'decimal' : null);
+    if (comma === null) throw new Error(`could be ${t.replace(',', '.')} or ${t.replace(',', '')}. Write it without the comma`);
+    return comma === 'decimal' ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '');
+  };
+}
+
+const localCommaDecimals = () => /,/.test((1.5).toLocaleString());
+
 /** Where the cells go. Nothing is changed if a value does not fit its column: the reason is thrown. */
 export function planPaste(block: PasteBlock, target: PasteTarget): PastePlan {
   const plan: PastePlan = { existing: [], inserts: [], added: [], cells: 0, skipped: 0 };
@@ -76,6 +112,16 @@ export function planPaste(block: PasteBlock, target: PasteTarget): PastePlan {
   const below = intoNew ? order.rows.filter((r) => target.rowRef(r).kind === 'insert') : order.rows;
   const rows = places(selected.rows, below, block.rows.length);
   const cols = places(selected.cols, order.cols, width);
+
+  const numbers = block.fromGrid
+    ? []
+    : block.rows.flatMap((source) =>
+        cols.flatMap((col, c) => {
+          const raw = source[c % width];
+          return col !== null && isDecimal(columns[col].dataType) && typeof raw === 'string' ? [raw] : [];
+        }),
+      );
+  const readNumber = numberReader(numbers, target.commaDecimals ?? localCommaDecimals());
 
   rows.forEach((row, r) => {
     const source = block.rows[r % block.rows.length];
@@ -101,7 +147,14 @@ export function planPaste(block: PasteBlock, target: PasteTarget): PastePlan {
       } else if (raw === null) {
         value = null;
       } else {
-        const text = formatCellPlainText(raw);
+        let text = formatCellPlainText(raw);
+        if (!block.fromGrid && isDecimal(column.dataType)) {
+          try {
+            text = readNumber(text);
+          } catch (err) {
+            throw new Error(`${column.name}, "${text.slice(0, 30)}": ${(err as Error).message}`);
+          }
+        }
         if (was !== null && was !== undefined && formatCellPlainText(was) === text) {
           value = was;
         } else {

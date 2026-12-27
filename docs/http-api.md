@@ -15,7 +15,7 @@
 | `GET` | `/api/redis/session` | Token | Current Redis session & stats |
 | `POST` | `/api/redis/session/connect` | Token | Open in-memory Redis connection |
 | `POST` | `/api/redis/db` | Token | Switch active Redis logical DB (`SELECT`) |
-| `GET` | `/api/redis/keys` | Token | `SCAN` keys + pipelined `TYPE`/`TTL` |
+| `GET` | `/api/redis/keys` | Token | `SCAN` keys + pipelined `TYPE`/`TTL`; with a pattern it reads on until `count` match or 200 ms have passed (`scanned`: keys read) |
 | `GET` / `PUT` / `DELETE` | `/api/redis/key` | Token | Inspect, create/update/rename/TTL/mutate (`xadd`/`xdel`), or delete keys |
 | `POST` | `/api/redis/command` | Token | Execute arbitrary Redis command |
 | `GET` | `/api/redis/info` | Token | Parsed live Redis `INFO` metrics |

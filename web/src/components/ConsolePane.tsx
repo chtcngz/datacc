@@ -21,6 +21,7 @@ import {
   TableIcon,
 } from './Icons';
 import { ResultsGrid } from './ResultsGrid';
+import { useTabInView } from '../useTabInView';
 import { SqlEditor, type CursorPosition } from './SqlEditor';
 import { countPendingChanges } from '../sqlPreview';
 import type { ServerFormat } from '../api';
@@ -68,6 +69,7 @@ interface ConsolePaneProps {
   onUpdateInsertCell: (tabId: string, tempId: string, colName: string, value: unknown | undefined) => void;
   onRevertChanges: (tabId: string) => void;
   onApplyChanges: (tabId: string) => void;
+  onDismissError: (tabId: string) => void;
   onDismissMutateError: (tabId: string) => void;
   onDismissApplyNotice: (tabId: string) => void;
   onDismissExportError: () => void;
@@ -138,6 +140,7 @@ export function ConsolePane({
   onUpdateInsertCell,
   onRevertChanges,
   onApplyChanges,
+  onDismissError,
   onDismissMutateError,
   onDismissApplyNotice,
   onDismissExportError,
@@ -242,8 +245,11 @@ export function ConsolePane({
     if (run) onRunSQL(activeTab.id, sql);
   };
 
+  const tabBarRef = useTabInView(activeTab.id, tabs.length);
+  const resultTabsRef = useTabInView(activeTab.activeResult, activeTab.results.length);
+
   const renderTabBar = () => (
-    <div className="tab-bar dg-tab-bar" role="tablist">
+    <div className="tab-bar dg-tab-bar" role="tablist" ref={tabBarRef}>
       {tabs.map((tab) => {
         const isActive = tab.id === activeTab.id;
         const pendingTotal = countPendingChanges(tab.pendingChanges).total;
@@ -348,6 +354,7 @@ export function ConsolePane({
       }
       onRevertChanges={() => onRevertChanges(activeTab.id)}
       onApplyChanges={() => onApplyChanges(activeTab.id)}
+      onDismissError={() => onDismissError(activeTab.id)}
       onDismissMutateError={() => onDismissMutateError(activeTab.id)}
       onDismissApplyNotice={() => onDismissApplyNotice(activeTab.id)}
       onDismissExportError={onDismissExportError}
@@ -631,7 +638,7 @@ export function ConsolePane({
           <Panel defaultSize={60} minSize={20}>
             <div className="island-panel" style={{ display: 'flex', flexDirection: 'column' }}>
               {activeTab.results.length > 0 && (
-                <div className="result-tabs" role="tablist" aria-label="Results">
+                <div className="result-tabs" role="tablist" aria-label="Results" ref={resultTabsRef}>
                   {activeTab.results.map((r, i) => {
                     const isActive = i === activeTab.activeResult;
                     return (
