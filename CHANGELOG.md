@@ -3,6 +3,22 @@
 All notable changes to **datacc** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.0](https://github.com/chtcngz/datacc/compare/v0.20.0...v0.21.0) (2026-12-27)
+
+
+### Features
+
+* a clearer Kafka screen, newest records first ([#74](https://github.com/chtcngz/datacc/issues/74)) ([4d96ce0](https://github.com/chtcngz/datacc/commit/4d96ce03aaa6ee6ab770b53ec3c558b239378ba8))
+* IntelliJ's column selection, carets and line keys in the editors ([#73](https://github.com/chtcngz/datacc/issues/73)) ([844452e](https://github.com/chtcngz/datacc/commit/844452e959d44fca2c32ce7787836c4dde5ee0d0))
+* **web:** five more dark palettes, chosen in Rıhtım ([#77](https://github.com/chtcngz/datacc/issues/77)) ([a65b6e1](https://github.com/chtcngz/datacc/commit/a65b6e127bb84c0d211ad26b15a155ef4d2701e6))
+
+
+### Bug Fixes
+
+* Ctrl+Alt+Shift+J selects all the same words on Windows ([#76](https://github.com/chtcngz/datacc/issues/76)) ([735ef10](https://github.com/chtcngz/datacc/commit/735ef10b026c85b4cb081280e2bbf64890a1363d))
+* **web:** softer dark colors, the open tab and its editor are one surface ([#75](https://github.com/chtcngz/datacc/issues/75)) ([a094411](https://github.com/chtcngz/datacc/commit/a09441139043992349e8c75842fac1ec708b9c7a))
+* write generated SQL without needless quotes and color names as names ([#71](https://github.com/chtcngz/datacc/issues/71)) ([c2094e9](https://github.com/chtcngz/datacc/commit/c2094e9865bb27ba2d1d15ef98b6de2aa15094e1))
+
 ## [0.20.0](https://github.com/chtcngz/datacc/compare/v0.19.0...v0.20.0) (2026-12-27)
 
 
