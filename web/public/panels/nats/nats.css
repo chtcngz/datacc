@@ -1,15 +1,15 @@
 /* From Rıhtım: its base for buttons, tabs and notes, then the screen itself. */
 :root {
   color-scheme: dark;
-  --bg: #0b0f14;
-  --panel: #0f141b;
-  --panel-2: #131a23;
-  --raised: #18212c;
-  --border: #222c38;
-  --text: #e7edf3;
-  --data: #bdc6d0;
-  --muted: #9aa7b7;
-  --faint: #8190a5;
+  --bg: #11161d;
+  --panel: #171e27;
+  --panel-2: #222b38;
+  --raised: #242e3b;
+  --border: #2b3645;
+  --text: #eaf0f6;
+  --data: #cfd8e2;
+  --muted: #a7b4c4;
+  --faint: #8c9aad;
   --accent: #a3d65c;
   --green: #3ddc84;
   --amber: #f5b93d;
@@ -21,15 +21,15 @@
   --sans: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
   --fs: 1;
   --ink: 255, 255, 255;
-  --border-hi: #2c3846;
-  --scroll: #2c3846;
+  --border-hi: #364355;
+  --scroll: #364355;
   --on-accent: #11200a;
   --accent-hi: #b4e36f;
   --accent-soft: #b4e36f;
   --warn-text: #e9cf9b;
   --err-text: #f3b3b8;
-  --line-hover: #131c27;
-  --row-hover: #18212c;
+  --line-hover: #222b38;
+  --row-hover: #242e3b;
   --accent-rgb: 163, 214, 92;
 }
 :root[data-theme="light"] {

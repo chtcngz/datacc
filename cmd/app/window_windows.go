@@ -241,7 +241,7 @@ func (w *window) titleBar(dark bool) {
 	var on uint32
 	color := uint32(0x00F8F5F3) // --bg-canvas #f3f5f8, as BGR
 	if dark {
-		on, color = 1, 0x00140F0B // #0b0f14
+		on, color = 1, 0x001D1611 // #11161d
 	}
 	if procDwmSetWindowAttribute.Find() != nil {
 		return
