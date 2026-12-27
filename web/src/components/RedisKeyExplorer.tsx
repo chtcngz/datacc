@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildRedisUrl } from '../api';
 import { writeClipboard } from '../clipboard';
+import { compareNames } from '../redisKeys';
 import { isToggleClick } from '../treeClick';
 import type { RedisDataSourceConfig, RedisKeySummary, RedisKeyType } from '../types';
 import {
@@ -27,6 +28,8 @@ interface RedisKeyExplorerProps {
   keys: RedisKeySummary[];
   hasMore: boolean;
   loading: boolean;
+  /** Keys the search looked at so far, about. */
+  scanned: number;
   error: string | null;
   pattern: string;
   selectedKey: string | null;
@@ -37,6 +40,7 @@ interface RedisKeyExplorerProps {
   onToggleDockSide: () => void;
   onPatternChange: (pattern: string) => void;
   onSearch: (overridePattern?: string) => void;
+  onStopSearch: () => void;
   onLoadMore: () => void;
   onSelectDB: (db: number) => void;
   onSelectKey: (key: string) => void;
@@ -134,6 +138,7 @@ export function RedisKeyExplorer({
   keys,
   hasMore,
   loading,
+  scanned,
   error,
   pattern,
   selectedKey,
@@ -144,6 +149,7 @@ export function RedisKeyExplorer({
   onToggleDockSide,
   onPatternChange,
   onSearch,
+  onStopSearch,
   onLoadMore,
   onSelectDB,
   onSelectKey,
@@ -315,7 +321,7 @@ export function RedisKeyExplorer({
       const aDir = a.leaf ? 1 : 0;
       const bDir = b.leaf ? 1 : 0;
       if (aDir !== bDir) return aDir - bDir;
-      return a.label.localeCompare(b.label);
+      return compareNames(a.label, b.label);
     });
 
     return entries.map(([nodeKey, child]) => {
@@ -526,8 +532,8 @@ export function RedisKeyExplorer({
         <div className="redis-type-chips">
           {TYPE_CHIPS.map((chip) => {
             const cnt = typeCounts[chip.value] ?? 0;
-            if (chip.value !== 'all' && cnt === 0) return null;
             const active = typeFilter === chip.value;
+            if (chip.value !== 'all' && cnt === 0 && !active) return null;
             return (
               <button
                 key={chip.value}
@@ -632,10 +638,14 @@ export function RedisKeyExplorer({
               {dsOpen && (
                 <div className="tree-children-indent">
                   {!error && loading && keys.length === 0 && (
-                    <div className="explorer-message">Scanning keys…</div>
+                    <div className="explorer-message">
+                      Scanning keys…{scanned > 0 && ` ${Math.min(scanned, dbSize)} of ${dbSize}`}
+                    </div>
                   )}
                   {!error && !loading && filteredKeys.length === 0 && (
-                    <div className="explorer-message">No keys match filter.</div>
+                    <div className="explorer-message">
+                      {hasMore ? 'No match among the keys read so far.' : 'No keys match filter.'}
+                    </div>
                   )}
 
                   {viewMode === 'tree'
@@ -672,16 +682,15 @@ export function RedisKeyExplorer({
                         );
                       })}
 
-                  {hasMore && (
+                  {(hasMore || (loading && scanned > 0)) && (
                     <div style={{ padding: '6px 8px' }}>
                       <button
                         type="button"
                         className="btn"
                         style={{ width: '100%' }}
-                        onClick={onLoadMore}
-                        disabled={loading}
+                        onClick={loading ? onStopSearch : onLoadMore}
                       >
-                        {loading ? 'Loading…' : 'Load More Keys (SCAN)'}
+                        {loading ? 'Stop' : 'Load More Keys (SCAN)'}
                       </button>
                     </div>
                   )}

@@ -612,6 +612,12 @@ export function DataSourcesModal({
               )}
             </div>
 
+            {testResult && !testResult.ok && (
+              <div className="ds-test-error" role="alert">
+                {testResult.message}
+              </div>
+            )}
+
             {/* Footer bar matching DataGrip screenshot */}
             <div className="ds-footer">
               <div className="ds-footer-left">
@@ -625,7 +631,7 @@ export function DataSourcesModal({
                 </button>
                 {testResult && (
                   <span className={`ds-test-status${testResult.ok ? ' ok' : ' err'}`}>
-                    {testResult.message}
+                    {testResult.ok ? testResult.message : 'Failed'}
                   </span>
                 )}
                 {!testResult && selected.serverVersion && (

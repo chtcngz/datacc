@@ -259,6 +259,9 @@ export function RedisKeyViewer({
           {renaming ? (
             <form
               className="redis-rename-form"
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setRenaming(false);
+              }}
               onSubmit={(e) => {
                 e.preventDefault();
                 const next = renameDraft.trim();

@@ -145,6 +145,7 @@ interface ResultsGridProps {
   onUpdateInsertCell: (tempId: string, colName: string, value: unknown | undefined) => void;
   onRevertChanges: () => void;
   onApplyChanges: () => void;
+  onDismissError: () => void;
   onDismissMutateError: () => void;
   onDismissApplyNotice: () => void;
   onDismissExportError: () => void;
@@ -432,6 +433,7 @@ export function ResultsGrid({
   onUpdateInsertCell,
   onRevertChanges,
   onApplyChanges,
+  onDismissError,
   onDismissMutateError,
   onDismissApplyNotice,
   onDismissExportError,
@@ -2131,9 +2133,90 @@ export function ResultsGrid({
     );
   }
 
-  if (error) {
+  // Live SQL WHERE / ORDER BY bar
+  const filterBar = isTableTab && onApplyWhereOrder && (
+    <div className="grid-sql-filter-bar">
+      <div className="grid-sql-filter-cell where">
+        <span className="sql-clause-pill">
+          <FilterIcon size={10} />
+          <span>WHERE</span>
+        </span>
+        <input
+          ref={whereInputRef}
+          type="text"
+          className="grid-sql-filter-input"
+          placeholder="status = 'settled' AND total_amount > 100"
+          aria-label="WHERE filter"
+          value={whereDraft}
+          onChange={(e) => setWhereDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              onApplyWhereOrder(whereDraft, orderDraft);
+            } else if (e.key === 'Escape') {
+              setWhereDraft(whereClause);
+              rootRef.current?.focus();
+            }
+          }}
+        />
+        {whereDraft && (
+          <button
+            type="button"
+            className="grid-filter-clear"
+            title="Clear WHERE"
+            onClick={() => {
+              setWhereDraft('');
+              onApplyWhereOrder('', orderDraft);
+            }}
+          >
+            <CloseIcon size={10} />
+          </button>
+        )}
+      </div>
+      <div className="grid-sql-filter-cell order">
+        <span className="sql-clause-pill">
+          <OrderByIcon size={10} />
+          <span>ORDER BY</span>
+        </span>
+        <input
+          type="text"
+          className="grid-sql-filter-input"
+          placeholder="created_at DESC"
+          aria-label="ORDER BY clause"
+          value={orderDraft}
+          onChange={(e) => setOrderDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              onApplyWhereOrder(whereDraft, orderDraft);
+            } else if (e.key === 'Escape') {
+              setOrderDraft(orderByClause);
+              rootRef.current?.focus();
+            }
+          }}
+        />
+        {orderDraft && (
+          <button
+            type="button"
+            className="grid-filter-clear"
+            title="Clear ORDER BY"
+            onClick={() => {
+              setOrderDraft('');
+              onApplyWhereOrder(whereDraft, '');
+            }}
+          >
+            <CloseIcon size={10} />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  // A table whose filter failed keeps its rows and the filter, to be corrected.
+  if (error && !(isTableTab && result)) {
     return (
       <div className="results-pane">
+        {filterBar}
         <div className="results-error-box">
           <div className="results-error-header">
             {error.sqlState && <span className="sqlstate-badge">{error.sqlState}</span>}
@@ -2146,6 +2229,12 @@ export function ResultsGrid({
               {error.hint && <div>Hint: {error.hint}</div>}
               {error.position ? <div>Position: {error.position}</div> : null}
             </div>
+          )}
+          {isTableTab && onRefresh && (
+            <button type="button" className="btn" style={{ marginTop: 10 }} onClick={onRefresh}>
+              <RefreshIcon size={12} />
+              <span>Try again</span>
+            </button>
           )}
         </div>
       </div>
@@ -2533,82 +2622,22 @@ export function ResultsGrid({
         </div>
       )}
 
-      {/* Live SQL WHERE / ORDER BY bar (Screenshot 3) */}
-      {!isNonRowStatement && !explainPlan && isTableTab && onApplyWhereOrder && (
-        <div className="grid-sql-filter-bar">
-          <div className="grid-sql-filter-cell where">
-            <span className="sql-clause-pill">
-              <FilterIcon size={10} />
-              <span>WHERE</span>
+      {!isNonRowStatement && !explainPlan && filterBar}
+
+      {error && (
+        <div className="inline-banner error" role="alert">
+          <div className="grid-failed">
+            {error.sqlState && <span className="sqlstate-badge">{error.sqlState}</span>}
+            <span className="status-mono">
+              {error.message}
+              {error.detail ? ` | Detail: ${error.detail}` : ''}
+              {error.hint ? ` | Hint: ${error.hint}` : ''}
             </span>
-            <input
-              ref={whereInputRef}
-              type="text"
-              className="grid-sql-filter-input"
-              placeholder="status = 'settled' AND total_amount > 100"
-              aria-label="WHERE filter"
-              value={whereDraft}
-              onChange={(e) => setWhereDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  onApplyWhereOrder(whereDraft, orderDraft);
-                } else if (e.key === 'Escape') {
-                  setWhereDraft(whereClause);
-                  rootRef.current?.focus();
-                }
-              }}
-            />
-            {whereDraft && (
-              <button
-                type="button"
-                className="grid-filter-clear"
-                title="Clear WHERE"
-                onClick={() => {
-                  setWhereDraft('');
-                  onApplyWhereOrder('', orderDraft);
-                }}
-              >
-                <CloseIcon size={10} />
-              </button>
-            )}
+            <span>The rows below are those from before.</span>
           </div>
-          <div className="grid-sql-filter-cell order">
-            <span className="sql-clause-pill">
-              <OrderByIcon size={10} />
-              <span>ORDER BY</span>
-            </span>
-            <input
-              type="text"
-              className="grid-sql-filter-input"
-              placeholder="created_at DESC"
-              aria-label="ORDER BY clause"
-              value={orderDraft}
-              onChange={(e) => setOrderDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  onApplyWhereOrder(whereDraft, orderDraft);
-                } else if (e.key === 'Escape') {
-                  setOrderDraft(orderByClause);
-                  rootRef.current?.focus();
-                }
-              }}
-            />
-            {orderDraft && (
-              <button
-                type="button"
-                className="grid-filter-clear"
-                title="Clear ORDER BY"
-                onClick={() => {
-                  setOrderDraft('');
-                  onApplyWhereOrder(whereDraft, '');
-                }}
-              >
-                <CloseIcon size={10} />
-              </button>
-            )}
-          </div>
+          <button type="button" className="btn btn-icon btn-ghost" onClick={onDismissError} aria-label="Dismiss query error">
+            <CloseIcon size={11} />
+          </button>
         </div>
       )}
 

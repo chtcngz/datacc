@@ -104,6 +104,7 @@ type KeysResponse struct {
 	HasMore bool         `json:"hasMore"`
 	DB      int          `json:"db"`
 	DBSize  int64        `json:"dbSize"`
+	Scanned int          `json:"scanned"` // keys that were looked at, about: those that do not match too
 	Keys    []KeySummary `json:"keys"`
 }
 

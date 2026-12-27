@@ -63,6 +63,8 @@ function nsCatalog() {
   ];
 }
 
+// These only add something new, so one click confirms them. Anything else asks for the code.
+const nsCreates = new Set(["createKV", "createBucket", "createStream", "createConsumer"]);
 const nsDanger = new Set(["limits", "deleteMessage", "purge", "deleteStream", "resetConsumer", "deleteConsumer", "removePeer", "deleteKey", "purgeKey", "deleteObject"]);
 
 function nsFactName(key) {
@@ -133,7 +135,7 @@ function nsJson(rows) {
 
 // write: undefined leaves it as it is; false and true connect again where it is the other.
 function natsWorkspace(root, write) {
-  const model = root.model = { conn: null, busy: true };
+  const model = root.model = { conn: null, busy: true, streams: [] };
   const current = () => root.model === model && root.isConnected;
   const again = () => natsWorkspace(root, false);
   const ask = (name, label, value = "", type = "text", extra = "") =>
@@ -167,7 +169,7 @@ function natsWorkspace(root, write) {
       <div class="tabs ns-tabs" role="tablist">${groups.map(([title],i)=>`<button type="button" class="tab" role="tab" data-ns-tab="${i}">${title}</button>`).join("")}</div></div>
       <div class="ns-split"><nav class="ns-ops" aria-label="${__("Operations")}"></nav>
       <div class="ns-work"><div class="ns-op"></div><div class="ns-feedback" aria-live="polite"></div></div></div>
-      <datalist id="ns-streams"></datalist><datalist id="ns-kv"></datalist><datalist id="ns-obj"></datalist>`;
+`;
     const nav=content.querySelector(".ns-ops"), op=content.querySelector(".ns-op"), out=content.querySelector(".ns-feedback");
     const tabs=[...content.querySelectorAll("[data-ns-tab]")];
     const about=content.querySelector(".ns-about");
@@ -179,6 +181,9 @@ function natsWorkspace(root, write) {
     };
     const arm=content.querySelector("[data-ns-write]");
     if (arm) arm.onclick=()=>natsWorkspace(root,true);
+    const pick=(k,names,value)=>`<label data-ns-field="${k}">${labels[k]}<select name="${k}" data-ns-pick required>
+      <option value="">${__("Choose…")}</option>${[...(value&&!names.includes(value)?[value]:[]),...names].map(n=>`<option value="${esc(n)}" ${n===value?"selected":""}>${esc(n)}</option>`).join("")}
+      <option value="" data-ns-other>${__("Another name…")}</option></select></label>`;
     const labels={
       server:__("Server name"),peerID:__("Peer ID"),
       stream:__("Stream"),bucket:__("Bucket"),consumer:__("Consumer"),object:__("Object"),key:__("Key"),subject:__("Subject"),until:__("Until (UTC)"),
@@ -234,20 +239,36 @@ function natsWorkspace(root, write) {
       if (["limits","resetConsumer","deleteConsumer","deleteStream","deleteMessage","purge"].includes(action)) note+=" "+__("File streams require a current snapshot from this session. Memory streams cannot be backed up.");
       const blocked=write&&!conn.write;
       if (blocked) note=conn.account?__("Allow changes above to use this."):__("Writes blocked. This session could not verify the account.");
-      const lists={stream:"ns-streams",dest:"ns-streams",bucket:i===4?"ns-obj":"ns-kv"};
+      const prefix=i===4?"OBJ_":"KV_";
+      // The names there are to choose from. A new one is typed.
+      const choices=k=>{
+        if(nsCreates.has(action)&&k!=="stream"||["createStream","restore"].includes(action))return [];
+        if(k==="stream"||k==="dest")return model.streams;
+        return k==="bucket"?model.streams.filter(n=>n.startsWith(prefix)).map(n=>n.slice(prefix.length)):[];
+      };
       const given=once;
       once={};
       if(seen.last&&seen.stream===values.stream)given.last??=seen.last;
       const start={msgid:newID(),until:new Date(Date.now()+3600e3).toISOString().slice(0,19)+"Z"};
       const input=k=>k==="json"||k==="payload"
         ? `<label class="ns-body">${labels[k]}<textarea name="${k}" rows="4" spellcheck="false" ${k==="json"?"required":""}>${esc(example||"")}</textarea></label>`
-        : ask(k,labels[k],shown(write&&k==="sequence"?"":given[k]??values[k]??start[k]??""),"text",`${optional.includes(k)?"":"required"} ${lists[k]?`list="${lists[k]}"`:""} ${numeric.includes(k)?'inputmode="numeric" pattern="[0-9]+"':""}`);
+        : choices(k).length ? pick(k,choices(k),given[k]??values[k]??"")
+        : ask(k,labels[k],shown(write&&k==="sequence"?"":given[k]??values[k]??start[k]??""),"text",`${optional.includes(k)?"":"required"} ${numeric.includes(k)?'inputmode="numeric" pattern="[0-9]+"':""}`);
       op.innerHTML=`<form class="${write?"":"ns-reads"}"><fieldset><h2>${label}</h2>
         ${note?`<p class="ns-hint ${blocked||nsDanger.has(action)?"ns-warn":""}">${note}</p>`:""}
         ${names.length?`<div class="ns-fields">${names.map(input).join("")}</div>`:""}
         <div class="ns-row ns-act">${names.includes("payload") ? check("binary",__("Content is Base64")) + `<label class="btn ns-file">${__("Load content from a file")}<input type="file"></label><span class="ns-dim" data-ns-file></span><span class="ns-gap"></span>` : ""}
         <button class="btn ${write||!names.length?"":"primary"}" type="submit" ${blocked?"disabled":""}>${write?__("Preview change"):names.length?__("Read"):__("Read again")}</button></div></fieldset></form>`;
       const f=op.querySelector("form");
+      // A name that is not in the list, one this user may not list included, can still be typed.
+      f.querySelectorAll("select[data-ns-pick]").forEach(s=>s.onchange=()=>{
+        if(s.selectedOptions[0].dataset.nsOther===undefined)return;
+        const box=document.createElement("template");
+        box.innerHTML=ask(s.name,labels[s.name],"","text","required");
+        const label=box.content.firstElementChild;
+        s.closest("label").replaceWith(label);
+        label.querySelector("input").focus();
+      });
       const exact={};
       for(const k of names)if(kept.includes(k)&&/[\r\n]/.test(values[k]||""))exact[k]=values[k];
       f.oninput=ev=>{
@@ -324,6 +345,12 @@ function natsWorkspace(root, write) {
       return [];
     }
 
+    // What was just made or deleted here is in the lists, or gone from them, without reading them again.
+    function noteStream({action,stream}) {
+      if(["createStream","restore","createKV","createBucket"].includes(action))model.streams=[...new Set([...model.streams,stream])].sort();
+      if(action==="deleteStream")model.streams=model.streams.filter(n=>n!==stream);
+    }
+
     async function run(cmd,about) {
       if (model.busy || !current()) return;
       model.busy=true;
@@ -343,17 +370,12 @@ function natsWorkspace(root, write) {
         if (r.challenge) plan(r,{...about,before:r.text});
         if (cmd.op==="commit") {
           add(`<p class="note ns-done ${about.action==="publish"?"ns-unproven":""}" role="status">${about.action==="publish"?__("Sent to the server. Delivery to a subscriber is not confirmed."):about.action==="request"?__("A subscriber replied."):/Leader$/.test(about.action)?__("The server started an election. Read again to see the leader."):r.facts?.some(f=>f.key==="duplicate"&&f.value==="true")?__("Nothing new was stored. The same message with this ID is already there."):__("Done. The server confirmed the change.")}</p>`);
+          noteStream(about);
           const id=op.querySelector('[name="msgid"]');
           if(id)id.value=newID();
         }
         if (r.inventory) {
-          const names=(r.inventory.streams||[]).map(s=>s.name);
-          const fill=(id,list)=>{content.querySelector(id).innerHTML=list.map(n=>`<option value="${esc(n)}">`).join("");};
-          if(r.inventory.status==="ok"){
-            fill("#ns-streams",names);
-            fill("#ns-kv",names.filter(n=>n.startsWith("KV_")).map(n=>n.slice(3)));
-            fill("#ns-obj",names.filter(n=>n.startsWith("OBJ_")).map(n=>n.slice(4)));
-          }
+          if(r.inventory.status==="ok")model.streams=(r.inventory.streams||[]).map(s=>s.name);
           const table=document.createElement("div");
           table.className="nats-result";
           out.append(table);
@@ -443,14 +465,14 @@ function natsWorkspace(root, write) {
         fieldset.disabled=false;
         nav.inert=false;
         tabs.forEach(b=>b.disabled=false);
-        out.querySelector("[data-ns-plan] input")?.focus();
+        out.querySelector("[data-ns-plan] input, [data-ns-plan] [type=submit]")?.focus();
       }
     }
 
     // The server side allows 90 seconds from the preview. The clock here only
     // tells how long is left.
     function plan(r,about) {
-      const risk=nsDanger.has(about.action), confirm=document.createElement("form");
+      const risk=nsDanger.has(about.action), typed=!nsCreates.has(about.action), confirm=document.createElement("form");
       confirm.dataset.nsPlan="";
       confirm.className=risk?"ns-danger":"";
       const rows=[[__("Server"),conn.address],[__("Account"),conn.account],...about.fields].filter(([,v])=>v);
@@ -458,22 +480,22 @@ function natsWorkspace(root, write) {
         <dl class="kv">${rows.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v.length>300?v.slice(0,300)+"…":v)}</dd>`).join("")}</dl>
         ${about.note?`<p class="ns-hint ${risk?"ns-warn":""}">${about.note}</p>`:""}
         <p class="ns-hint">${__("Other clients may change the target at the same time. The current state is in the raw answer below.")}</p>
-        <label>${__("Type this code to confirm")} <code>${esc(r.challenge)}</code><input autocomplete="off" spellcheck="false" required></label>
-        <div class="ns-row"><button type="submit" class="btn ${risk?"danger-solid":"primary"}" disabled>${esc(about.label)}</button>
+        ${typed?`<label>${__("Type this code to confirm")} <code>${esc(r.challenge)}</code><input autocomplete="off" spellcheck="false" required></label>`:""}
+        <div class="ns-row"><button type="submit" class="btn ${risk?"danger-solid":"primary"}" ${typed?"disabled":""}>${esc(about.label)}</button>
         <button type="button" class="btn" data-ns-cancel>${__("Cancel")}</button><span class="ns-dim" data-ns-left></span></div>`;
       const input=confirm.querySelector("input"), button=confirm.querySelector("[type=submit]"), left=confirm.querySelector("[data-ns-left]");
       const end=Date.now()+90000;
       const tick=()=>{
         const n=Math.max(0,Math.ceil((end-Date.now())/1000));
         left.textContent=n?__("{0} s left",n):__("Expired. Preview the change again.");
-        if(!n){input.disabled=button.disabled=true;clearInterval(timer);}
+        if(!n){button.disabled=true;if(input)input.disabled=true;clearInterval(timer);}
         if(!confirm.isConnected&&n<90)clearInterval(timer);
       };
       timer=setInterval(tick,1000);
       tick();
-      input.oninput=()=>{button.disabled=input.value!==r.challenge;};
+      if(input)input.oninput=()=>{button.disabled=input.value!==r.challenge;};
       confirm.querySelector("[data-ns-cancel]").onclick=clear;
-      confirm.onsubmit=e=>{e.preventDefault();if(input.value===r.challenge&&!input.disabled)run({op:"commit",name:r.challenge},about);};
+      confirm.onsubmit=e=>{e.preventDefault();if(!button.disabled&&(!input||input.value===r.challenge))run({op:"commit",name:r.challenge},about);};
       out.append(confirm);
     }
     tabs.forEach((b,i)=>b.onclick=()=>show(i));

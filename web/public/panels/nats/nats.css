@@ -157,7 +157,7 @@ textarea { border-radius: 11px; }
 .ns-op fieldset { display: grid; gap: 12px; min-width: 0; margin: 0; border: 0; padding: 0; }
 .ns-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 12px; align-items: end; }
 .ns-fields label { display: grid; gap: 5px; min-width: 0; font-size: calc(12px * var(--fs)); color: var(--muted); }
-.ns-fields label :is(input, textarea) { width: 100%; box-sizing: border-box; color: var(--text); }
+.ns-fields label :is(input, select, textarea) { width: 100%; box-sizing: border-box; color: var(--text); }
 .ns-fields .ns-body { grid-column: 1 / -1; }
 .ns-act { align-items: center; }
 /* Reading is one key, always in the same corner. A change is confirmed below what it sends. */

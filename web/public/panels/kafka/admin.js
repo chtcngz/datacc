@@ -82,11 +82,13 @@ function management(original) {
       }
       catch(e){details.textContent=e.message;}
     }
-    const warning=node("p",turkish?"İşlem doğrudan Kafka’ya uygulanır. Veri veya erişim kaybı olabilir.":"Changes apply immediately. Data or access may be lost.");
-    warning.className="warning";
+    // Making something new takes nothing away, so it needs no typing.
+    const typed=op!=="create";
+    const warning=node("p",!typed?(turkish?"Topic hemen oluşturulur.":"The topic is made at once."):turkish?"İşlem doğrudan Kafka’ya uygulanır. Veri veya erişim kaybı olabilir.":"Changes apply immediately. Data or access may be lost.");
+    warning.className=typed?"warning":"hint";
     form.append(details,warning);
-    const confirm=field("Confirm","Type to confirm"),wanted=node("code","");
-    confirm.before(wanted);
+    const confirm=typed?field("Confirm","Type to confirm"):null,wanted=node("code","");
+    confirm?.before(wanted);
     const submit=node("button",T(choices[op]));submit.type="submit";submit.classList.toggle("danger",fatal.includes(op));
     const error=node("pre","");error.className="error";
     form.append(submit,error);
@@ -98,14 +100,14 @@ function management(original) {
     }
     function check(){
       wanted.textContent=phrase();
-      submit.disabled=confirm.value!==phrase();
+      submit.disabled=typed?confirm.value!==phrase():!fields.Topic.value.trim();
     }
-    form.oninput=e=>{if(e.target!==confirm)confirm.value="";check();};
+    form.oninput=e=>{if(typed&&e.target!==confirm)confirm.value="";check();};
     check();
     form.onsubmit=async e=>{
       e.preventDefault();
-      if(confirm.value!==phrase()||submit.disabled)return;
-      const c={Action:op,Cluster:cluster,Topic:t?.Name,ID:t?.ID,Group:group,Confirm:confirm.value};
+      if(submit.disabled||typed&&confirm.value!==phrase())return;
+      const c={Action:op,Cluster:cluster,Topic:t?.Name,ID:t?.ID,Group:group,Confirm:phrase()};
       try{
         for(const [key,el] of Object.entries(fields)){
           if(el.type==="checkbox")continue;
@@ -114,7 +116,7 @@ function management(original) {
           else if(key==="Key"||key==="Value")c[key]=fields["no"+key].checked?null:fields.binary.checked?el.value:base64(el.value);
           else c[key]=el.value;
         }
-        submit.disabled=true;select.disabled=true;confirm.value="";
+        submit.disabled=true;select.disabled=true;if(typed)confirm.value="";
         const response=await api("manage",{method:"POST",headers:{"Content-Type":"application/json","X-Datacc-Change":"confirm"},body:JSON.stringify(c)});
         if(!response.ok)throw Error(await response.text());
         const result=await response.json();

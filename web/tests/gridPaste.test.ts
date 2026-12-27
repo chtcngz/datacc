@@ -97,3 +97,35 @@ test('pasting what is there already stages nothing', () => {
   assert.deepEqual(next.updates, { 1: { name: 'z' } });
   assert.equal(next.inserts.length, 1);
 });
+
+const prices = (text: string, rows = ['e0'], commaDecimals = false, dataType = 'numeric') =>
+  planPaste(readPaste(text), target(rows, [1], { columns: [column('id', 'int4'), column('price', dataType), column('ok', 'text'), column('data', 'text')], commaDecimals }))
+    .existing.map((e) => e.value);
+
+test('numbers of a spreadsheet are read the way it wrote them', () => {
+  assert.deepEqual(prices('10,5'), ['10.5']);
+  assert.deepEqual(prices('-0,125'), ['-0.125']);
+  assert.deepEqual(prices('1.234,50'), ['1234.50']);
+  assert.deepEqual(prices('1.234.567,8', ['e0'], false, 'float8'), ['1234567.8']);
+  assert.deepEqual(prices('1,234.50'), ['1234.50']);
+  assert.deepEqual(prices('1,234,567'), ['1234567']);
+  assert.deepEqual(prices('10.5'), ['10.5']);
+  assert.deepEqual(prices('10.500'), ['10.500']);
+  assert.deepEqual(prices('1e5'), ['1e5']);
+});
+
+test('a number that could be two is settled by the others, then by this computer, else it is refused', () => {
+  assert.deepEqual(prices('10,500\n3,5\n2.000'), ['10.500', '3.5', '2000']);
+  assert.deepEqual(prices('10,500\n1,234.5'), ['10500', '1234.5']);
+  assert.deepEqual(prices('10,500', ['e0'], true), ['10.500']);
+  assert.throws(() => prices('10,500'), /price, "10,500": could be 10\.500 or 10500/);
+  assert.throws(() => prices('10,500\n3,5\n1,234.5'), /could be/);
+});
+
+test('a comma stays where the column is no number with decimals, or the cell came from a grid', () => {
+  assert.deepEqual(prices('10,5', ['e0'], true, 'text'), ['10,5']);
+  assert.deepEqual(prices('{1,5}', ['e0'], true, 'numeric[]'), ['{1,5}']);
+  rememberCopy('10,5', [['10,5']]);
+  assert.deepEqual(prices('10,5'), ['10,5']);
+  rememberCopy('-', [['-']]);
+});

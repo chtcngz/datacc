@@ -67,6 +67,7 @@ import { inOwnWindow, onWindowClosing, tellTheme } from './ownWindow';
 import { HttpWorkspace } from './components/HttpWorkspace';
 import { askHost, onStay, serverName } from './engineHost';
 import { ENGINE_LABEL, ENGINES } from './engines';
+import { useExplorerSize } from './explorerSize';
 import { truncatedExportNotice } from './exportOutcome';
 import { queuePositionOf } from './queueStatus';
 import type { CursorPosition } from './components/SqlEditor';
@@ -249,6 +250,7 @@ function formatStatusDuration(ms: number): string {
 
 export default function App() {
   const hasURLThemeRef = useRef(initialBootstrap.urlTheme !== null);
+  const treeSize = useExplorerSize(21, 14);
 
   const [stage, setStage] = useState<AppStage>('loading');
   const [authError, setAuthError] = useState('');
@@ -787,6 +789,8 @@ export default function App() {
         resultPage?: number;
         /** For COMMIT and ROLLBACK: the results and staged edits stay. */
         keepResults?: boolean;
+        /** What the tab takes over with the rows. A run that fails leaves it, and the rows, as they were. */
+        applied?: Partial<Pick<ConsoleTab, 'whereClause' | 'orderByClause' | 'totalRowCount' | 'sql'>>;
       },
     ): Promise<boolean> => {
       const trimmed = sqlText.trim();
@@ -866,6 +870,7 @@ export default function App() {
               executedSql: trimmed,
               sourceTablePreview: keepSourcePreview,
               error: null,
+              ...options?.applied,
             };
           }),
         );
@@ -909,6 +914,8 @@ export default function App() {
               activeQueryId: null,
               startedAt: null,
               elapsedMs: dur,
+              // The rows of before are still shown, and so is their page.
+              page: tab.result ? currentTab?.page : tab.page,
               error: info,
               txStatus: info.txStatus ?? tab.txStatus,
               failedRun: options?.docFrom === undefined ? null : { sql: trimmed, from: options.docFrom },
@@ -992,8 +999,8 @@ export default function App() {
       const lim = tab.limit || 500;
       const safePage = Math.max(0, nextPage);
       const sql = buildTableSelectSQL(s, t, tab.whereClause ?? '', tab.orderByClause ?? '', lim, safePage, primaryKeyOfRef.current(tab.database, s, t));
-      setTabs((prev) => prev.map((x) => (x.id === tabId ? { ...x, sql, page: safePage } : x)));
       void handleRunSQL(tabId, sql, {
+        applied: { sql },
         limitOverride: lim,
         pageOverride: safePage,
         sourcePreview: tab.sourceTablePreview,
@@ -1031,14 +1038,8 @@ export default function App() {
       const { schema: s, table: t } = tab.sourceTablePreview;
       const lim = tab.limit || 500;
       const sql = buildTableSelectSQL(s, t, whereClause, orderByClause, lim, 0, primaryKeyOfRef.current(tab.database, s, t));
-      setTabs((prev) =>
-        prev.map((x) =>
-          x.id === tabId
-            ? { ...x, whereClause, orderByClause, page: 0, totalRowCount: null, sql }
-            : x,
-        ),
-      );
       void handleRunSQL(tabId, sql, {
+        applied: { whereClause, orderByClause, totalRowCount: null, sql },
         limitOverride: lim,
         pageOverride: 0,
         sourcePreview: tab.sourceTablePreview,
@@ -2694,7 +2695,7 @@ export default function App() {
             >
               {showExplorer && explorerSide === 'left' && (
                 <>
-                  <Panel defaultSize={21} minSize={14} maxSize={45} order={1}>
+                  <Panel {...treeSize} order={1}>
                     <div className="island-panel">{renderExplorer()}</div>
                   </Panel>
 
@@ -2702,7 +2703,7 @@ export default function App() {
                 </>
               )}
 
-              <Panel defaultSize={showExplorer ? 79 : 100} minSize={40} order={2}>
+              <Panel defaultSize={showExplorer ? 100 - treeSize.defaultSize : 100} minSize={40} order={2}>
                 <ConsolePane
                   tabs={tabs}
                   activeTabId={activeTabId}
@@ -2746,6 +2747,9 @@ export default function App() {
                   onUpdateInsertCell={handleUpdateInsertCell}
                   onRevertChanges={handleRevertChanges}
                   onApplyChanges={(tabId) => void handleApplyChanges(tabId)}
+                  onDismissError={(tabId) =>
+                    setTabs((prev) => prev.map((t) => (t.id === tabId ? { ...t, error: null } : t)))
+                  }
                   onDismissMutateError={(tabId) =>
                     setTabs((prev) =>
                       prev.map((t) => (t.id === tabId ? { ...t, mutateError: null } : t)),
@@ -2792,7 +2796,7 @@ export default function App() {
                 <>
                   <PanelResizeHandle className="resize-handle-h" />
 
-                  <Panel defaultSize={21} minSize={14} maxSize={45} order={3}>
+                  <Panel {...treeSize} order={3}>
                     <div className="island-panel">{renderExplorer()}</div>
                   </Panel>
                 </>
