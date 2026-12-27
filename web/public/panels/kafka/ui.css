@@ -1,7 +1,7 @@
 /* datacc's colors (src/theme.css). datacc passes its theme in the address, and
    Rıhtım its own colors through it; these are the ones without.
    Accent means "here" or "on" and nothing else. */
-:root{color-scheme:dark;--bg:#0b0f14;--panel:#0f141b;--card:#131a23;--line:#222c38;--line2:#2c3846;--text:#e7edf3;--data:#bdc6d0;--dim:#9aa7b7;--accent:#a3d65c;--raised:#18212c;--warn:#f5b93d;--err:#ff8f8f;--ok:#3ddc84;--danger:#cf3040;--scroll:#2c3846;--fs:1;
+:root{color-scheme:dark;--bg:#11161d;--panel:#171e27;--card:#222b38;--line:#2b3645;--line2:#364355;--text:#eaf0f6;--data:#cfd8e2;--dim:#a7b4c4;--accent:#a3d65c;--raised:#242e3b;--warn:#f5b93d;--err:#ff8f8f;--ok:#3ddc84;--danger:#cf3040;--scroll:#364355;--fs:1;
 --sans:Inter,"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;--mono:"JetBrains Mono","Cascadia Mono",Consolas,"SF Mono",Menlo,monospace}
 :root[data-theme=light]{color-scheme:light;--bg:#f3f5f8;--panel:#fff;--card:#fff;--line:#e0e6ed;--line2:#c6d0dc;--text:#121821;--data:#2b313b;--dim:#566373;--accent:#1a8a4a;--raised:#eaeff4;--warn:#9a5f00;--err:#c81e1e;--ok:#15803d;--danger:#c22536;--scroll:#c9d2de}
 @media(prefers-color-scheme:light){:root:not([data-theme]){color-scheme:light;--bg:#f3f5f8;--panel:#fff;--card:#fff;--line:#e0e6ed;--line2:#c6d0dc;--text:#121821;--data:#2b313b;--dim:#566373;--accent:#1a8a4a;--raised:#eaeff4;--warn:#9a5f00;--err:#c81e1e;--ok:#15803d;--danger:#c22536;--scroll:#c9d2de}}

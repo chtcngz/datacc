@@ -53,3 +53,33 @@ test('the dark theme has one accent, the softer lime Rıhtım has too', () => {
     assert.match(css, new RegExp(`--${name}: #a3d65c[0-9a-f]{2};`), name);
   }
 });
+
+test('the dark surfaces are apart without their borders, and none is near-black', () => {
+  const t = tokens('dark');
+  const order = ['bg-canvas', 'bg-panel', 'bg-editor', 'bg-header', 'bg-button', 'bg-button-hover'];
+  for (let i = 1; i < order.length; i++) {
+    assert.ok(luminance(t[order[i]]) > luminance(t[order[i - 1]]), `${order[i]} is lighter than ${order[i - 1]}`);
+  }
+  assert.ok(luminance(t['bg-canvas']) >= 0.007, 'a near-black background tires the eyes');
+  assert.ok(contrast(t['text-primary'], t['bg-editor']) <= 14, 'text on the editor does not glare');
+});
+
+test('the open tab, its toolbar and the editor are one surface, the strip of tabs lies back', () => {
+  const t = tokens('dark');
+  assert.equal(t['bg-tab-active'], t['bg-editor']);
+  assert.equal(t['surface-toolbar'], t['bg-editor']);
+  assert.ok(luminance(t['bg-tab-inactive']) < luminance(t['bg-editor']));
+});
+
+test('the Kafka and NATS screens stand on the same dark colors', () => {
+  const t = tokens('dark');
+  for (const [file, names] of [
+    ['kafka/ui.css', { bg: 'bg-canvas', panel: 'bg-panel', card: 'bg-header', line: 'border', text: 'text-primary', data: 'text-data', dim: 'text-secondary', raised: 'bg-button' }],
+    ['nats/nats.css', { bg: 'bg-canvas', panel: 'bg-panel', 'panel-2': 'bg-header', border: 'border', text: 'text-primary', data: 'text-data', muted: 'text-secondary', raised: 'bg-button' }],
+  ] as const) {
+    const root = /:root\s*\{([^}]*)\}/.exec(readFileSync(new URL(`../public/panels/${file}`, import.meta.url), 'utf8'))![1];
+    for (const [own, token] of Object.entries(names)) {
+      assert.equal(new RegExp(`--${own}:\\s*(#[0-9a-f]{6})`).exec(root)?.[1], t[token], `${file} --${own}`);
+    }
+  }
+});
