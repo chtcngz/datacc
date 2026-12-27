@@ -65,14 +65,14 @@ function paste(text) {
 })();
 `;
 
-async function run(t, body) {
+async function run(t, body, platform = "") {
   const { outputFiles } = await esbuild.build({
     stdin: { contents: entry(body), resolveDir: root, loader: "tsx" }, bundle: true, write: false, format: "iife", jsx: "automatic",
     define: { "process.env.NODE_ENV": '"production"' }, logLevel: "silent",
   });
   const css = fs.readFileSync(path.join(root, "src/theme.css"), "utf8");
   const script = outputFiles[0].text.replaceAll("</script", "<\\/script");
-  return JSON.parse(await runPage(t, `<!doctype html><meta charset="utf-8"><style>${css}</style><div id="pane"></div><script>${script}</script>`));
+  return JSON.parse(await runPage(t, `<!doctype html><meta charset="utf-8"><style>${css}</style><div id="pane"></div><script>${platform && `Object.defineProperty(navigator, "platform", { value: "${platform}" });`}</script><script>${script}</script>`));
 }
 const skip = { skip: !hasBrowser && "no browser" };
 
@@ -146,4 +146,8 @@ test("IntelliJ's line keys edit the lines, and undo and redo go over them", skip
     "Ctrl+Shift+J: one a\n  two| three", "Shift+Enter: one a\n  two\n  |\nthree", "Ctrl+Alt+Enter: one a\n  |\n  two\nthree",
     1, 0, true, "a\nb",
   ]);
+});
+
+test("Ctrl+Alt+Shift+J selects all the same words on Windows too", skip, async (t) => {
+  assert.deepEqual(await run(t, `await sql("id id2\\nid"); at(1); key("Ctrl+Alt+Shift+J"); out.push(see());`, "Win32"), ["[id] id2\n[id]"]);
 });

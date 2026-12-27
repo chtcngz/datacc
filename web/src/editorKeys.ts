@@ -449,6 +449,8 @@ const keys: KeyBinding[] = [
   { key: 'Alt-j', mac: 'Ctrl-g', run: selectSame(false) },
   { key: 'Shift-Alt-j', mac: 'Ctrl-Shift-g', run: (view) => (dropMain(view), true) },
   { key: 'Ctrl-Alt-Shift-j', mac: 'Ctrl-Cmd-g', run: selectSame(true) },
+  // On Windows, CodeMirror takes Ctrl+Alt for AltGr and only knows the key by its capital letter.
+  { win: 'Ctrl-Alt-J', run: selectSame(true) },
   { key: 'Shift-Alt-g', run: caretsAtLineEnds },
   { key: 'Shift-Alt-Insert', mac: 'Cmd-Shift-8', run: (view) => (view.dispatch({ effects: setColumnMode.of(!view.state.field(columnMode)) }), true) },
   { key: 'Shift-ArrowUp', run: extendColumn(-1, 0) },
