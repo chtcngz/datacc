@@ -62,6 +62,7 @@ import { SearchEverywhere, type SearchItem } from './components/SearchEverywhere
 import { addEndpoint } from './natsEndpoints';
 import { forgetKept, forgetMissing, keepConnected, keptNow, loadKept, touchKept, useKept, useKeepSources } from './kept';
 import { keptPayload, lastUsedFirst, pgConnectPayload, pgSource, redisSource, sourceOfSession, type KeptConnection } from './keptSources';
+import { applyPalette, onLook } from './palette';
 import { inOwnWindow, onWindowClosing, tellTheme } from './ownWindow';
 import { HttpWorkspace } from './components/HttpWorkspace';
 import { askHost, onStay, serverName } from './engineHost';
@@ -142,6 +143,7 @@ function bootstrapFromURL(): BootstrapParams {
   if (urlTheme) {
     document.documentElement.dataset.theme = urlTheme;
   }
+  applyPalette(window.location.hash);
   return { urlTheme };
 }
 
@@ -340,6 +342,17 @@ export default function App() {
     document.documentElement.dataset.theme = theme;
     tellTheme(theme);
   }, [theme]);
+
+  // The Kafka and NATS frames read the address as they are drawn: a palette alone draws them again too.
+  const [, setLookCount] = useState(0);
+  useEffect(
+    () =>
+      onLook((mode) => {
+        setTheme(mode);
+        setLookCount((n) => n + 1);
+      }),
+    [],
+  );
 
   useEffect(() => {
     document.title = activeEngine === 'http' ? 'datacc — API Client' : `datacc — ${ENGINE_LABEL[activeEngine]} Explorer`;

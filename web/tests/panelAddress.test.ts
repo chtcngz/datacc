@@ -6,8 +6,8 @@ const read = (hash: string) => Object.fromEntries(new URLSearchParams(hash.slice
 
 test('a panel gets the theme, and what Rıhtım gave datacc', () => {
   assert.deepEqual(read(panelHash('', 'dark')), { theme: 'dark' });
-  const given = '#lang=tr&theme=dark&fs=1.2&bg=%23000&accent=%23fff&other=x';
-  assert.deepEqual(read(panelHash(given, 'dark')), { theme: 'dark', lang: 'tr', fs: '1.2', bg: '#000', accent: '#fff' });
+  const given = '#lang=tr&theme=dark&palette=yosun&fs=1.2&bg=%23000&accent=%23fff&other=x';
+  assert.deepEqual(read(panelHash(given, 'dark')), { theme: 'dark', lang: 'tr', fs: '1.2', palette: 'yosun', bg: '#000', accent: '#fff' });
 });
 
 test('the colors of one theme are not used for the other', () => {
