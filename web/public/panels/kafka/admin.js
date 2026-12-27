@@ -5,12 +5,12 @@ function base64(text) {
   for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192));
   return btoa(raw);
 }
-function management(original) {
+function management(original, listener) {
   if(!writable)return;
-  const body=modal("Manage"), t=selected, group=$("groupList").value;
+  const body=modal("Manage"), t=selected, name=listener||(view==="groups"?group:"");
   const choices={create:"Create topic"};
   if(t)Object.assign(choices,{produce:"Produce",configure:"Edit config",expand:"Add partitions","acl-add":"Add ACL","acl-remove":"Remove ACL",delete:"Delete topic"});
-  if(group){choices["delete-group"]="Delete group";if(t)choices.reset="Reset offset";}
+  if(name){choices["delete-group"]="Delete group";if(t)choices.reset="Reset offset";}
   const select=node("select","");
   // What cannot be undone stands apart, and its button is red.
   const fatal=["delete","delete-group","reset","acl-remove"];
@@ -21,6 +21,7 @@ function management(original) {
   }
   select.setAttribute("aria-label",T("Operation"));select.value="create";
   if(original)select.value="produce";
+  if(listener)select.value="reset";
   const form=node("form","");
   const summary=node("dl","");summary.className="target";
   body.append(select,summary,form);
@@ -29,7 +30,7 @@ function management(original) {
     const op=select.value;
     // Only what this change touches.
     summary.replaceChildren();
-    for(const [k,v] of [["Cluster",cluster],["Topic",!["create","delete-group"].includes(op)&&t?.Name],["Group",["reset","delete-group"].includes(op)&&group]])
+    for(const [k,v] of [["Cluster",cluster],["Topic",!["create","delete-group"].includes(op)&&t?.Name],["Group",["reset","delete-group"].includes(op)&&name]])
       if(v)summary.append(node("dt",T(k)),node("dd",v));
     const fields={};
     function field(k,label,value="",type="text"){
@@ -50,7 +51,7 @@ function management(original) {
       form.append(action("Topic settings",()=>inspect("config")));
     }
     if(op==="reset"||op==="produce"){
-      field("Partition","Partition",original?.Partition??$("partition").value,"number");
+      field("Partition","Partition",original?.Partition??(partition==="all"?t.Partitions[0].Partition:partition),"number");
     }
     if(op==="reset")field("Offset","Offset");
     if(op==="produce"){
@@ -94,8 +95,8 @@ function management(original) {
     form.append(submit,error);
     function phrase(){
       let target=fields.Topic?.value??t?.Name;
-      if(op==="delete-group")target=group;
-      if(op==="reset")target=group+"/"+t.Name+"/"+fields.Partition.value;
+      if(op==="delete-group")target=name;
+      if(op==="reset")target=name+"/"+t.Name+"/"+fields.Partition.value;
       return op+" "+target;
     }
     function check(){
@@ -107,7 +108,7 @@ function management(original) {
     form.onsubmit=async e=>{
       e.preventDefault();
       if(submit.disabled||typed&&confirm.value!==phrase())return;
-      const c={Action:op,Cluster:cluster,Topic:t?.Name,ID:t?.ID,Group:group,Confirm:phrase()};
+      const c={Action:op,Cluster:cluster,Topic:t?.Name,ID:t?.ID,Group:name,Confirm:phrase()};
       try{
         for(const [key,el] of Object.entries(fields)){
           if(el.type==="checkbox")continue;

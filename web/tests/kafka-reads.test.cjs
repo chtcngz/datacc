@@ -60,7 +60,7 @@ test("live reads keep exact cursors, pause safely and never display a superseded
     if (!elements.has(id)) elements.set(id,element());
     return elements.get(id);
   };
-  const ctx = {T:s=>s,preferences:{favorites:[]},favoritesOnly:false,onCluster(){},resetMonitor(){},cancelSearch(){},setView(){},drawScale(){},marked(){},fitColumns(){},view:"messages",document:{getElementById:get, createElement:element},TextDecoder,atob,URLSearchParams,AbortController,
+  const ctx = {T:s=>s,preferences:{favorites:[]},favoritesOnly:false,onCluster(){},resetMonitor(){},cancelSearch(){},setView(){},setTab(){},forgetTopic(){},forgetCounts(){},showCounts(){},countRecords(){},marked(){},fitColumns(){},view:"messages",document:{getElementById:get, createElement:element},TextDecoder,atob,URLSearchParams,AbortController,
     Option:function(text,value){this.value=value;},setTimeout:()=>1,clearTimeout(){},
     fetch:path=>new Promise(resolve=>pending.push({path,resolve}))};
   const respond = async (req,data)=>{
@@ -75,14 +75,16 @@ test("live reads keep exact cursors, pause safely and never display a superseded
   get("topics").children[1].onclick();
   const latest = pending.shift();
   assert.match(latest.path,/id=b-id&cluster=lab/);
-  const page={Records:[],Start:"0",Next:"9007199254740993",End:"9007199254740993"};
-  await respond(latest,{...page,Pending:"3"});
+  const at=(Next,Prev="0")=>({Records:[],Spans:{0:{Start:"0",Prev,Next,End:"9007199254740993"}}});
+  await respond(latest,{...at("9007199254740993"),Pending:"3"});
   assert.match(get("meta").textContent,/⚠ 3 offsets not committed/);
-  await respond(old,{...page,Next:"2"});
+  await respond(old,at("2"));
   get("live").onclick();
   const live=pending.shift();
-  assert.match(live.path,/offset=9007199254740993/);
+  assert.match(live.path,/offset=0%3A9007199254740993/);
   get("live").onclick();
-  await respond(live,{...page,Next:"999"});
-  assert.match(get("status").textContent,/Paused.*9007199254740993/);
+  await respond(live,at("999"));
+  assert.equal(get("status").textContent,"Paused");
+  get("live").onclick();
+  assert.match(pending.shift().path,/offset=0%3A9007199254740993/,"the answer after the pause moved nothing");
 });

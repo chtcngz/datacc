@@ -74,7 +74,7 @@ Keys as a tree, an editor for each type, a console, Pub/Sub, the slow log and a 
 
 ### Kafka
 
-Read messages by offset or time, follow them live, search all partitions, and watch consumer lag. Understands Avro, Protobuf and JSON Schema. It only reads until you allow changes. [More](https://github.com/chtcngz/datacc/blob/main/docs/kafka.md)
+Read messages newest first or from any offset or time, follow them live, search all partitions, and see who listens to a topic, how far behind they are, and its settings. Understands Avro, Protobuf and JSON Schema. It only reads until you allow changes. [More](https://github.com/chtcngz/datacc/blob/main/docs/kafka.md)
 
 ![A Kafka message opened as JSON](https://raw.githubusercontent.com/chtcngz/datacc/main/docs/images/kafka.webp)
 

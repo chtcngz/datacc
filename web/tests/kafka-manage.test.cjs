@@ -10,7 +10,7 @@ test("a topic is made without typing a code, deleting one asks for it; the searc
   const html = load("index.html"), body = html.slice(html.indexOf("<header>"), html.indexOf("<script"));
   const page = `<!DOCTYPE html><meta charset="utf-8"><style>${load("ui.css")}</style>${body}<script>
     const $ = id => document.getElementById(id), T = s => s, turkish = false, writable = true, cluster = "lab", sent = [];
-    let selected = {Name: "orders", ID: "1", Partitions: [{}]};
+    let selected = {Name: "orders", ID: "1", Partitions: [{Partition: 0}]}, view = "messages", group = "", partition = "all";
     const node = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
     const action = (text, act) => { const b = node("button", text); b.type = "button"; b.onclick = act; return b; };
     const modal = () => { $("dialogBody").replaceChildren(); if (!$("modal").open) $("modal").showModal(); return $("dialogBody"); };
@@ -31,7 +31,7 @@ test("a topic is made without typing a code, deleting one asks for it; the searc
       b.click(); await wait();
       seen.sent = sent.map(c => [c.Action, c.Topic, c.Confirm]);
       $("modal").close();
-      $("controls").hidden = $("find").hidden = false;
+      $("messagesTab").hidden = $("controls").hidden = $("find").hidden = false;
       const shown = id => getComputedStyle($(id)).display !== "none", at = id => $(id).getBoundingClientRect();
       for (const width of [1100, 560]) {
         document.body.style.width = width + "px";

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kadm"
@@ -28,6 +30,52 @@ func (g *groupView) add(id, client, host string, assigned kadm.TopicsSet) {
 	g.assigned.Merge(assigned)
 }
 
+func (g *groupView) classic(d kadm.DescribedGroup) {
+	g.State = d.State
+	for _, m := range d.Members {
+		set := kadm.TopicsSet{}
+		if assign, ok := m.Assigned.AsConsumer(); ok {
+			for _, t := range assign.Topics {
+				set.Add(t.Topic, t.Partitions...)
+			}
+		}
+		g.add(m.MemberID, m.ClientID, m.ClientHost, set)
+	}
+}
+
+func (g *groupView) consumer(d kadm.DescribedConsumerGroup) {
+	g.State = d.State
+	for _, m := range d.Members {
+		g.add(m.MemberID, m.ClientID, m.ClientHost, m.Assignment)
+	}
+}
+
+// describeGroups describes many groups in one go, as describeGroup does one.
+// A group that did not answer is left out.
+func describeGroups(ctx context.Context, a *kadm.Client, names []string) map[string]*groupView {
+	views, rest := map[string]*groupView{}, []string{}
+	gs, _ := a.DescribeGroups(ctx, names...)
+	for _, name := range names {
+		if g, ok := gs[name]; ok && g.Err == nil && g.State != "Dead" {
+			views[name] = &groupView{Members: []member{}, assigned: kadm.TopicsSet{}}
+			views[name].classic(g)
+		} else {
+			rest = append(rest, name)
+		}
+	}
+	if len(rest) == 0 {
+		return views
+	}
+	cs, _ := a.DescribeConsumerGroups(ctx, rest...)
+	for _, name := range rest {
+		if c, ok := cs[name]; ok && c.Err == nil {
+			views[name] = &groupView{Members: []member{}, assigned: kadm.TopicsSet{}}
+			views[name].consumer(c)
+		}
+	}
+	return views
+}
+
 func describeGroup(ctx context.Context, a *kadm.Client, group string) (groupView, error) {
 	view := groupView{Members: []member{}, assigned: kadm.TopicsSet{}}
 	if group == "" {
@@ -42,26 +90,14 @@ func describeGroup(ctx context.Context, a *kadm.Client, group string) (groupView
 		err = g.Err
 	}
 	if err == nil && g.State != "Dead" {
-		view.State = g.State
-		for _, m := range g.Members {
-			set := kadm.TopicsSet{}
-			if assign, ok := m.Assigned.AsConsumer(); ok {
-				for _, t := range assign.Topics {
-					set.Add(t.Topic, t.Partitions...)
-				}
-			}
-			view.add(m.MemberID, m.ClientID, m.ClientHost, set)
-		}
+		view.classic(g)
 		return view, nil
 	}
 	// A group of the new consumer protocol answers the old question as if it
 	// were gone, which must not be read as a group without members.
 	cs, newErr := a.DescribeConsumerGroups(ctx, group)
 	if c, ok := cs[group]; newErr == nil && ok && c.Err == nil {
-		view.State = c.State
-		for _, m := range c.Members {
-			view.add(m.MemberID, m.ClientID, m.ClientHost, m.Assignment)
-		}
+		view.consumer(c)
 		return view, nil
 	}
 	if err == nil {
@@ -124,6 +160,50 @@ func listed(offsets kadm.ListedOffsets, listErr error, t string) (map[int32]stri
 	return out, nil
 }
 
+// setting is one of a topic's settings: its value, who set it, and what would
+// hold without a value of the topic's own.
+type setting struct {
+	Key    string
+	Value  *string // nil: Kafka does not tell a secret one
+	Source string  // topic, broker, default, or "" if the broker does not say
+	// Instead is the value under the topic's own; nil if there is none to tell.
+	Instead       *string
+	InsteadSource string
+}
+
+func settingSource(s kmsg.ConfigSource) string {
+	switch s {
+	case kmsg.ConfigSourceDynamicTopicConfig:
+		return "topic"
+	case kmsg.ConfigSourceDynamicBrokerConfig, kmsg.ConfigSourceDynamicDefaultBrokerConfig, kmsg.ConfigSourceStaticBrokerConfig:
+		return "broker"
+	case kmsg.ConfigSourceDefaultConfig:
+		return "default"
+	}
+	return ""
+}
+
+func settingsOf(configs []kadm.Config) []setting {
+	out := make([]setting, 0, len(configs))
+	for _, c := range configs {
+		row := setting{Key: c.Key, Value: c.Value, Source: settingSource(c.Source)}
+		if c.Sensitive {
+			row.Value = nil
+		}
+		if row.Source == "topic" && !c.Sensitive {
+			for _, s := range c.Synonyms {
+				if from := settingSource(s.Source); from != "topic" {
+					row.Instead, row.InsteadSource = s.Value, from
+					break
+				}
+			}
+		}
+		out = append(out, row)
+	}
+	slices.SortFunc(out, func(x, y setting) int { return strings.Compare(x.Key, y.Key) })
+	return out
+}
+
 func topicStats(ctx context.Context, a *kadm.Client, t string, q url.Values) (any, error) {
 	switch q.Get("view") {
 	case "time", "end":
@@ -170,7 +250,7 @@ func topicStats(ctx context.Context, a *kadm.Client, t string, q url.Values) (an
 			return nil, errors.New("no log directory data")
 		}
 		return sizes, nil
-	case "config":
+	case "config", "settings":
 		rs, err := a.DescribeTopicConfigs(ctx, t)
 		if err != nil {
 			return nil, err
@@ -180,6 +260,9 @@ func topicStats(ctx context.Context, a *kadm.Client, t string, q url.Values) (an
 		}
 		if rs[0].Err != nil {
 			return nil, rs[0].Err
+		}
+		if q.Get("view") == "settings" {
+			return settingsOf(rs[0].Configs), nil
 		}
 		config := map[string]string{}
 		for _, c := range rs[0].Configs {

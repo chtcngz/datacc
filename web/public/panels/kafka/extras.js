@@ -4,8 +4,9 @@ const tr = {
   "Read only":"Salt okunur","Changes allowed":"Değişiklik açık","Manage":"Yönet","Manage…":"Yönet…","Refresh cluster (r)":"Kümeyi yenile (r)","Refresh cluster":"Kümeyi yenile","Refresh":"Yenile",
   "Messages":"Mesajlar","Favorites only":"Yalnızca favoriler","Favorite":"Favori","Last 50":"Son 50","Next page":"Sonraki sayfa",
   "Pick a topic on the left to read its messages.":"Mesajlarını okumak için soldan bir topic seçin.","Start or pause live view":"Canlı takibi başlat veya duraklat",
-  "Filter this page":"Bu sayfayı filtrele","Export":"Dışa aktar","First offset":"İlk offset","End offset":"Son offset","Offset":"Offset","Time":"Zaman",
-  "Filter type":"Filtre türü","records on screen":"kayıt ekranda","leader":"lider","replicas":"replikalar","partitions":"partition",
+  "Filter this page":"Bu sayfayı filtrele","Export":"Dışa aktar","First offset":"İlk offset","Last offset":"Son offset","End offset":"Son","records":"kayıt",
+  "Order":"Sıralama","Newest first":"En yeni önce","Oldest first":"En eski önce","Counted from offsets. A compacted or transactional topic holds fewer records.":"Offset'lerden hesaplanır. Compact ya da transaction kullanan topic'lerde gerçek kayıt sayısı daha azdır.","Offset":"Offset","Time":"Zaman",
+  "Filter type":"Filtre türü","records on screen":"kayıt ekranda","leader":"lider","replicas":"replikalar",
   "At most 100 records or about 12 MiB are kept on screen":"Ekranda en çok 100 kayıt veya yaklaşık 12 MiB tutulur",
   "Committed":"Commit","End":"Son","Lag":"Gecikme","Lag is the high watermark minus the committed offset":"Gecikme, high watermark ile commit arasındaki farktır",
   "Members":"Üyeler","Client":"İstemci","Assigned":"Atanan partition’lar","No active members":"Etkin üye yok","Broker":"Broker","Address":"Adres","State":"Durum",
@@ -32,7 +33,7 @@ const tr = {
   "Null key":"Null anahtar","Null value":"Null değer","Topic settings":"Topic ayarları","New total":"Yeni toplam",
   "Filter applied":"Filtre uygulandı","Show ACLs":"ACL listesini göster","Type to confirm":"Onaylamak için yaz",
   "Saved":"Kaydedildi","Stop":"Durdur","Clear":"Temizle","No data":"Veri yok","topics":"topic","offsets not committed yet (open transaction)":"offset henüz commit edilmedi (açık transaction)","Partition unavailable":"Partition şu an erişilemiyor",
-  "Connection settings":"Bağlantı ayarları","Reconnecting…":"Bağlantı yeniden deneniyor…","Incomplete request":"Eksik yanıt","Schema error":"Şema hatası","Saved filter":"Kayıtlı filtre","Search":"Ara","This topic or cluster is no longer the one that was listed.":"Bu topic veya küme, listelenenle artık aynı değil.","Topic name":"Topic adı","View":"Görünüm","Topics":"Topic listesi","Position in the partition":"Partition içindeki konum","Consumer group":"Tüketici grubu",
+  "Connection settings":"Bağlantı ayarları","Reconnecting…":"Bağlantı yeniden deneniyor…","Incomplete request":"Eksik yanıt","Schema error":"Şema hatası","Saved filter":"Kayıtlı filtre","Search":"Ara","This topic or cluster is no longer the one that was listed.":"Bu topic veya küme, listelenenle artık aynı değil.","Topic name":"Topic adı","View":"Görünüm","Consumer group":"Tüketici grubu",
   "Decoded key":"Çözülen anahtar","Key schema error":"Anahtar şema hatası","Decoded":"Çözülen değer",
   "Following · next offset":"İzleniyor · sonraki offset","Paused · next offset":"Duraklatıldı · sonraki offset",
   "No partitions available.":"Partition yok.",
@@ -41,7 +42,14 @@ const tr = {
   "This topic has new partitions. Refresh the cluster.":"Bu topic'e yeni partition eklenmiş. Listeyi yenileyin.",
   "This broker gives topics no id: a topic deleted and made again with the same name cannot be told apart.":"Bu broker topic'lere kimlik vermiyor: silinip aynı adla yeniden oluşturulan topic ayırt edilemez.",
   "Depth":"Derinlik","All":"Hepsi","Open {0} deep":"{0} derinliğe kadar aç","Open everything":"Hepsini aç","Copy":"Kopyala","Copy the whole JSON":"JSON'un tamamını kopyala","Copy this value":"Bu değeri kopyala","Expand":"Aç","Collapse":"Kapat","{0} keys":"{0} alan","{0} items":"{0} öğe","… {0} more":"… {0} tane daha","… {0} more characters":"… {0} karakter daha","Not all of it is open: it is too long.":"Hepsi açılmadı: çok uzun.",
-  "Topics that could not be checked":"Denetlenemeyen topic","State unknown":"Durum bilinmiyor"
+  "Topics that could not be checked":"Denetlenemeyen topic","State unknown":"Durum bilinmiyor",
+  "Topics":"Topic'ler","Listeners":"Dinleyenler","Partitions":"Partition'lar","Go to, search, export":"Git, ara, dışa aktar","Go to":"Git","5 min ago":"5 dk önce","15 min ago":"15 dk önce","1 hour ago":"1 saat önce","Go to offset":"Offset'e git","Newest":"En yeni","Older":"Daha eski","Newer":"Daha yeni",
+  "From the time above, if one is set":"Yukarıda zaman seçiliyse oradan başlar","Select a consumer group":"Tüketici grubu seç","Filter groups":"Grup filtrele","Choose a partition first":"Önce partition seçin","This topic is empty.":"Bu topic boş.",
+  "Partitions that cannot be read":"Okunamayan partition'lar","Paused":"Duraklatıldı","Records":"Kayıt","Leader":"Lider","Replicas":"Replikalar","In sync":"Eşit olanlar (ISR)","member":"üye","members":"üye",
+  "Nobody is listening now":"Şu an dinleyen yok","Lag unknown":"Gecikme bilinmiyor","behind":"kayıt geride","Up to date":"Güncel","Open group":"Grubu aç","Listener":"Dinleyen","no commit":"commit yok","commit expired":"commit silinmiş aralıkta","commit beyond high watermark":"commit, son offset'in ötesinde",
+  "No consumer group reads this topic. A reader without a group cannot be seen here.":"Bu topic'i okuyan tüketici grubu yok. Grupsuz okuyanlar burada görünmez.","Groups that could not be read":"Okunamayan gruplar","Settings":"Ayarlar","Setting":"Ayar","Without it":"Bu olmasaydı","Comes from":"Nereden geliyor","Set on this topic":"Bu topic'e özel","Taken from the cluster":"Genelden gelenler","This topic":"Bu topic","Kafka's default":"Kafka varsayılanı","Not told by the broker":"Broker bildirmiyor",
+  "Nothing is set on this topic itself. All of it comes from the broker or from Kafka.":"Bu topic'e özel ayar yok. Hepsi broker'dan ya da Kafka varsayılanından geliyor.","hidden":"gizli","(empty)":"(boş)","no limit":"sınırsız","same as the topic's retention":"topic'in saklama ayarıyla aynı","days":"gün","hours":"saat","minutes":"dakika","seconds":"saniye",
+  "Stable":"Çalışıyor","Empty":"Üyesiz"
 };
 function T(s) { return turkish && Object.hasOwn(tr,s) ? tr[s] : s; }
 JsonView.settings.t = s => T(s);
@@ -75,7 +83,8 @@ window.addEventListener("message",e=>{
   const data=e.data;
   if (e.source!==parent || data?.type!=="kafka-settings" || data.cluster!==cluster || !data.prefs) return;
   if (Array.isArray(data.prefs.filters) && Array.isArray(data.prefs.favorites)) {
-    preferences=data.prefs; savedOptions(); list();
+    const was=newestFirst(); preferences=data.prefs; savedOptions(); list();
+    if(was!==newestFirst()) reverseRows();
   }
 });
 function savedOptions() {
@@ -250,5 +259,7 @@ function difference(x,y){
 function compareRows(){
   const rows=visibleRows().filter(el=>el.querySelector("input")?.checked);
   if(rows.length!==2)return notice("Select two records",true);
+  // What changed is told from the older record to the newer one.
+  if(newestFirst()) rows.reverse();
   modal("Compare").append(node("pre",difference(rows[0].record,rows[1].record)));
 }

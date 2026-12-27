@@ -30,7 +30,7 @@ function page() {
   const elements = new Map(), pending = [];
   const element = () => ({children: [], value: "", classList: {toggle() {}}, setAttribute() {}, append(...x) { this.children.push(...x); }, replaceChildren(...x) { this.children = x; }, get childElementCount() { return this.children.length; }});
   const get = id => { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); };
-  const ctx = {T: s => s, turkish: false, preferences: {favorites: []}, favoritesOnly: false, onCluster() {}, setView() {}, drawScale() {}, marked() {}, fitColumns() {}, view: "groups", scan: null,
+  const ctx = {T: s => s, turkish: false, preferences: {favorites: []}, favoritesOnly: false, onCluster() {}, setView() {}, forgetTopic() {}, forgetCounts() {}, showCounts() {}, countRecords() {}, unseen: () => false, marked() {}, fitColumns() {}, view: "groups", scan: null,
     grid: (c, rows) => ({rows}), lagBar() {}, plot(host, title, points) { host.replaceChildren(points.at(-1).label); }, document: {getElementById: get, createElement: element, addEventListener() {}},
     TextDecoder, atob, URLSearchParams, AbortController, Option: function (t, v) { this.value = v; }, setTimeout: () => 1, clearTimeout() {}, window: undefined,
     apiGet: path => ctx.fetchJSON(path), node: undefined,
@@ -47,14 +47,12 @@ const row = (Topic, Lag, Problem = "") => ({Topic, Partition: 0, Commit: "1", En
 test("a group's lag never stands under another group's name or a failed read", async () => {
   const {ctx, get, pending, answer, refuse} = page();
   pending.length = 0;
-  get("groupList").value = "one";
-  ctx.showLag();
+  ctx.openGroup("one");
   await answer(pending.shift(), [row("t", "5")]);
   const members = pending.shift();
   assert.equal(get("lagData").childElementCount, 1);
   assert.deepEqual(plain(get("history").children), ["5"]);
-  get("groupList").value = "two";
-  ctx.showLag();
+  ctx.openGroup("two");
   assert.equal(get("lagData").childElementCount, 0, "the first group's table is gone at once");
   assert.equal(get("history").childElementCount, 0);
   await answer(members, {State: "Stable", Members: []});
@@ -71,8 +69,7 @@ test("a group's lag never stands under another group's name or a failed read", a
 test("a total that misses a partition is not given", async () => {
   const {ctx, get, pending, answer} = page();
   pending.length = 0;
-  get("groupList").value = "one";
-  ctx.showLag();
+  ctx.openGroup("one");
   await answer(pending.shift(), [row("t", "5"), row("u", "", "no commit")]);
   assert.match(get("history").children[0].textContent, /Total lag is not known.*1/);
 });
@@ -80,6 +77,6 @@ test("every text written by the scripts has a Turkish one", () => {
   const src = load("extras.js"), ctx = {};
   vm.runInNewContext("this.tr = " + src.slice(src.indexOf("const tr = ") + 11, src.indexOf("function T(")), ctx);
   const same = new Set(["Schema Registry", "Partition", "Offset", "Topic", "Host", "Base64", "JSON"]);
-  const texts = ["ui.js", "extras.js", "actions.js", "admin.js"].flatMap(f => [...load(f).matchAll(/\bT\("([^"]+)"\)|\b(?:action|notice|modal)\("([^"]+)"/g)].map(m => m[1] ?? m[2]));
+  const texts = ["ui.js", "views.js", "extras.js", "actions.js", "admin.js"].flatMap(f => [...load(f).matchAll(/\bT\("([^"]+)"\)|\b(?:action|notice|modal)\("([^"]+)"/g)].map(m => m[1] ?? m[2]));
   assert.deepEqual([...new Set(texts)].filter(s => !same.has(s) && !Object.hasOwn(ctx.tr, s)), []);
 });
