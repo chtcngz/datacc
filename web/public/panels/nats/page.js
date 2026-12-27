@@ -79,6 +79,7 @@ const api = () => natsAPI;
 function applyTheme() {
   const now = new URLSearchParams(location.hash.slice(1)), root = document.documentElement;
   if (["dark", "light"].includes(now.get("theme"))) root.dataset.theme = now.get("theme");
+  root.dataset.palette = now.get("palette") || "";
   const size = Number(now.get("fs"));
   if (size >= 0.7 && size <= 2) root.style.setProperty("--fs", size);
   for (const name of ["bg", "panel", "border", "muted", "accent", "text"]) {

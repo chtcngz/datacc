@@ -57,6 +57,7 @@ JsonView.settings.t = s => T(s);
 function applyTheme() {
   const now = new URLSearchParams(location.hash.slice(1)), root = document.documentElement;
   if (["dark","light"].includes(now.get("theme"))) root.dataset.theme = now.get("theme");
+  root.dataset.palette = now.get("palette") || "";
   const size = Number(now.get("fs"));
   if (size >= 0.7 && size <= 2) root.style.setProperty("--fs",size);
   for (const [from,to] of Object.entries({bg:"bg",panel:"panel",border:"line",muted:"dim",accent:"accent",text:"text"})) {

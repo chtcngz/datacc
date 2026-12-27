@@ -12,7 +12,7 @@ export function panelHash(ownHash: string, theme: ThemeMode): string {
     if (value) out.set(key, value);
   }
   if (given.get('theme') === theme) {
-    for (const key of ['bg', 'panel', 'border', 'text', 'muted', 'accent']) {
+    for (const key of ['palette', 'bg', 'panel', 'border', 'text', 'muted', 'accent']) {
       const value = given.get(key);
       if (value) out.set(key, value);
     }
