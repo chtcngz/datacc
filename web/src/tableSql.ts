@@ -21,19 +21,24 @@ export interface TableDraft {
 
 const PLAIN = /^[a-z_][a-z0-9_]*$/;
 // Words that cannot name a table or column unquoted.
-const RESERVED = new Set(
+export const RESERVED = new Set(
   ('all analyse analyze and any array as asc asymmetric both case cast check collate column constraint create ' +
     'current_catalog current_date current_role current_time current_timestamp current_user default deferrable desc ' +
     'distinct do else end except false fetch for foreign from grant group having in initially intersect into lateral ' +
     'leading limit localtime localtimestamp not null offset on only or order placing primary references returning ' +
     'select session_user some symmetric table then to trailing true union unique user using variadic when where window with ' +
     'authorization binary collation concurrently cross current_schema freeze full ilike inner is isnull join left like ' +
-    'natural notnull outer overlaps right similar tablesample verbose').split(' '),
+    'natural notnull outer overlaps right similar system_user tablesample verbose').split(' '),
 );
 
 /** Quotes a name only where PostgreSQL needs it. */
 export function ident(name: string): string {
-  return PLAIN.test(name) && !RESERVED.has(name) ? name : `"${name.replace(/"/g, '""')}"`;
+  return PLAIN.test(name) && !RESERVED.has(name) ? name : quoted(name);
+}
+
+/** The name in double quotes, needed or not. */
+export function quoted(name: string): string {
+  return `"${name.replace(/"/g, '""')}"`;
 }
 
 export function qualified(schema: string, name: string): string {

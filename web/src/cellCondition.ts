@@ -1,4 +1,4 @@
-import { quoteIdent } from './api.ts';
+import { ident } from './tableSql.ts';
 import { formatSQLLiteral } from './sqlPreview.ts';
 import type { QueryColumn, TableRelation } from './types';
 
@@ -38,7 +38,7 @@ const short = (text: string): string => {
 
 /** The conditions offered for the selected values of one column; `values` holds no unset ones. */
 export function conditionsFor(column: QueryColumn, values: unknown[]): CellCondition[] {
-  const name = quoteIdent(column.name);
+  const name = ident(column.name);
   const type = column.dataType.toLowerCase();
   const literals = [
     ...new Set(values.filter((v) => v !== null && v !== undefined).map((v) => literal(v, type))),
@@ -92,7 +92,7 @@ export function relatedRows(
     const value = at < 0 ? undefined : row[at];
     if (value === null || value === undefined) return null;
     const test = `= ${literal(value, columns[at].dataType.toLowerCase())}`;
-    tests.push(`${quoteIdent(relation.otherColumns[i])} ${test}`);
+    tests.push(`${ident(relation.otherColumns[i])} ${test}`);
     parts.push(`${relation.otherColumns[i]} ${test}`);
   }
   return {

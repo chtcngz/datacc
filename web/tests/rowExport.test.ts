@@ -26,31 +26,31 @@ const added: ExportRow = { effectiveRow: [undefined, 'new', null] };
 test('only the given rows become INSERTs', () => {
   assert.equal(
     buildRowsText('insert', result, [stored(0), stored(1)]),
-    `INSERT INTO "public"."users" ("id", "name", "meta") VALUES (1, 'O''Neil', '{"a":1}'::json);\n` +
-      `INSERT INTO "public"."users" ("id", "name", "meta") VALUES (2, NULL, NULL);\n`,
+    `INSERT INTO public.users (id, name, meta) VALUES (1, 'O''Neil', '{"a":1}'::json);\n` +
+      `INSERT INTO public.users (id, name, meta) VALUES (2, NULL, NULL);\n`,
   );
 });
 
 test('a multi-row INSERT is one statement', () => {
   assert.equal(
     buildRowsText('multiInsert', result, [stored(1), added]),
-    `INSERT INTO "public"."users" ("id", "name", "meta") VALUES\n  (2, NULL, NULL),\n  (DEFAULT, 'new', NULL);\n`,
+    `INSERT INTO public.users (id, name, meta) VALUES\n  (2, NULL, NULL),\n  (DEFAULT, 'new', NULL);\n`,
   );
 });
 
 test('UPDATE has the edited values, finds the row by its stored key and skips NEW rows', () => {
   assert.equal(
     buildRowsText('update', result, [added, stored(1, [20, 'x', null])]),
-    `UPDATE "public"."users" SET "name" = 'x', "meta" = NULL WHERE "id" = 2;\n`,
+    `UPDATE public.users SET name = 'x', meta = NULL WHERE id = 2;\n`,
   );
 });
 
 test('DELETE without the whole primary key tests every column', () => {
-  assert.equal(buildRowsText('delete', result, [stored(0)]), `DELETE FROM "public"."users" WHERE "id" = 1;\n`);
+  assert.equal(buildRowsText('delete', result, [stored(0)]), `DELETE FROM public.users WHERE id = 1;\n`);
   assert.equal(
     buildRowsText('delete', { ...result, table: null }, [stored(0), stored(1)]),
-    `DELETE FROM "table_name" WHERE "id" = 1 AND "name" = 'O''Neil';\n` +
-      `DELETE FROM "table_name" WHERE "id" = 2 AND "name" IS NULL AND "meta" IS NULL;\n`,
+    `DELETE FROM table_name WHERE id = 1 AND name = 'O''Neil';\n` +
+      `DELETE FROM table_name WHERE id = 2 AND name IS NULL AND meta IS NULL;\n`,
   );
 });
 
@@ -99,23 +99,23 @@ test('DEFAULT is sent as a column name and written as DEFAULT', () => {
   assert.deepEqual(changesByTable(result, next)[0].updates, [
     { pk: { id: 1 }, changes: {}, defaults: ['name'] },
   ]);
-  assert.match(buildPreviewSQL(result, next), /SET "name" = DEFAULT WHERE "id" = 1;/);
+  assert.match(buildPreviewSQL(result, next), /SET name = DEFAULT WHERE id = 1;/);
 });
 
 test('only the selected columns are written, in the order of the grid', () => {
   const picked = (i: number, ...cols: number[]): ExportRow => ({ ...stored(i), picked: new Set(cols) });
   assert.equal(
     buildRowsText('insert', result, [picked(0, 1, 0), picked(1, 0)], { cols: [1, 0] }),
-    `INSERT INTO "public"."users" ("name", "id") VALUES ('O''Neil', 1);\nINSERT INTO "public"."users" ("id") VALUES (2);\n`,
+    `INSERT INTO public.users (name, id) VALUES ('O''Neil', 1);\nINSERT INTO public.users (id) VALUES (2);\n`,
   );
   assert.equal(
     buildRowsText('multiInsert', result, [picked(0, 1), picked(2, 1)], { cols: [1] }),
-    `INSERT INTO "public"."users" ("name") VALUES\n  ('O''Neil'),\n  ('c|d');\n`,
+    `INSERT INTO public.users (name) VALUES\n  ('O''Neil'),\n  ('c|d');\n`,
   );
   // The key finds the row even if it is not selected, and is not set.
   assert.equal(
     buildRowsText('update', result, [picked(2, 0, 1)], { cols: [0, 1] }),
-    `UPDATE "public"."users" SET "name" = 'c|d' WHERE "id" = 3;\n`,
+    `UPDATE public.users SET name = 'c|d' WHERE id = 3;\n`,
   );
   assert.equal(buildRowsText('tsv', result, [picked(0, 0), picked(2, 1)], { cols: [0, 1], header: false }), `1\t\n\tc|d\n`);
   assert.deepEqual(JSON.parse(buildRowsText('json', result, [picked(1, 1)], { cols: [1] })), [{ name: null }]);
