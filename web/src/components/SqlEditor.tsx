@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { Compartment, type EditorSelection, EditorState, RangeSetBuilder, StateEffect, StateField, Prec } from '@codemirror/state';
+import { Compartment, EditorState, Prec, RangeSetBuilder, StateEffect, StateField } from '@codemirror/state';
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from '@codemirror/search';
 import {
   Decoration,
@@ -12,7 +12,7 @@ import {
   keymap,
   lineNumbers,
 } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap, indentWithTab, selectParentSyntax } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import {
   acceptCompletion,
   autocompletion,
@@ -39,6 +39,7 @@ import { PostgreSQL, sql } from '@codemirror/lang-sql';
 import { tags as t } from '@lezer/highlight';
 import type { SchemaResponse, ThemeMode } from '../types';
 import { findTable, objectAt, parseTableRefs, type SqlObject } from '../sqlObjects';
+import { intellijKeys } from '../editorKeys';
 import { sqlNames } from '../sqlNames';
 import { errorRange, extractActiveStatement, findActiveStatementSpan } from '../sqlStatement';
 
@@ -79,45 +80,6 @@ interface DGCompletion extends Completion {
   dgKind: DGKind;
   dgQualifier?: string;
   dgSource?: string;
-}
-
-const setGrownFrom = StateEffect.define<EditorSelection[]>();
-
-/** The selections that Ctrl+W grew from, until the text or selection changes in another way. */
-const grownFrom = StateField.define<EditorSelection[]>({
-  create: () => [],
-  update(stack, tr) {
-    for (const effect of tr.effects) if (effect.is(setGrownFrom)) return effect.value;
-    return tr.docChanged || tr.selection ? [] : stack;
-  },
-});
-
-function growSelection(view: EditorView): boolean {
-  const { state } = view;
-  let next: EditorSelection | null = null;
-  selectParentSyntax({ state, dispatch: (tr) => (next = tr.newSelection) });
-  if (next) {
-    view.dispatch({
-      selection: next,
-      effects: setGrownFrom.of([...state.field(grownFrom), state.selection]),
-      userEvent: 'select',
-    });
-  }
-  return true;
-}
-
-function shrinkSelection(view: EditorView): boolean {
-  const stack = view.state.field(grownFrom);
-  const last = stack.at(-1);
-  if (last) {
-    view.dispatch({
-      selection: last,
-      effects: setGrownFrom.of(stack.slice(0, -1)),
-      scrollIntoView: true,
-      userEvent: 'select',
-    });
-  }
-  return true;
 }
 
 /** Lets a list or subquery in parentheses fold; the grammar only folds statements and comments. */
@@ -332,7 +294,7 @@ function buildEditorTheme(mode: ThemeMode) {
         color: 'var(--text-primary)',
         fontWeight: '500',
       },
-      '&.cm-focused .cm-selectionBackground, ::selection': {
+      '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
         backgroundColor: 'var(--bg-selected)',
       },
       '.cm-matchingBracket': {
@@ -715,7 +677,6 @@ export function SqlEditor({
         codeFolding(),
         foldGutter(),
         foldParens,
-        grownFrom,
         highlightActiveLineGutter(),
         highlightActiveLine(),
         history(),
@@ -773,6 +734,7 @@ export function SqlEditor({
         // Inside the other marks, or the frame of the active statement is cut at each name.
         Prec.highest(namePlugin),
         themeCompartment.current.of(buildEditorTheme(theme)),
+        intellijKeys(),
         keymap.of([
           {
             key: 'Mod-Enter',
@@ -809,10 +771,6 @@ export function SqlEditor({
           { key: 'Mod-b', run: showObject('ddl') },
           { key: 'Ctrl-q', run: showObject('doc') },
           { key: 'F4', run: showObject('data') },
-          // In a browser tab Ctrl+W closes the tab before the page sees it, hence the second key.
-          { key: 'Mod-w', run: growSelection },
-          { win: 'Shift-Alt-ArrowRight', linux: 'Shift-Alt-ArrowRight', run: growSelection },
-          { win: 'Shift-Alt-ArrowLeft', linux: 'Shift-Alt-ArrowLeft', run: shrinkSelection },
           ...foldKeymap,
           { key: 'Mod-r', run: openSearchPanel, scope: 'editor search-panel' },
           ...searchKeymap,

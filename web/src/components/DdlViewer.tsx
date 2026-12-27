@@ -9,8 +9,11 @@ import {
   type ViewUpdate,
   highlightActiveLine,
   highlightActiveLineGutter,
+  keymap,
   lineNumbers,
 } from '@codemirror/view';
+import { standardKeymap } from '@codemirror/commands';
+import { intellijKeys } from '../editorKeys';
 import type { TableDDLResponse, ThemeMode } from '../types';
 import { ConsoleIcon, CopyIcon, RefreshIcon, TableDataIcon } from './Icons';
 
@@ -144,7 +147,7 @@ function buildDdlTheme(mode: ThemeMode) {
         backgroundColor: mode === 'dark' ? 'rgba(255,255,255,0.045)' : 'rgba(26,138,74,0.08)',
         color: 'var(--text-primary)',
       },
-      '.cm-selectionBackground, ::selection': {
+      '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
         backgroundColor: mode === 'dark' ? '#2f431f !important' : '#c4e8d1 !important',
       },
     },
@@ -179,6 +182,10 @@ export function DdlViewer({
         highlightActiveLine(),
         EditorState.readOnly.of(true),
         EditorView.editable.of(false),
+        // Takes the focus, for the selection keys and Ctrl+C.
+        EditorView.contentAttributes.of({ tabindex: '0', 'aria-label': 'DDL' }),
+        intellijKeys(),
+        keymap.of(standardKeymap),
         ddlHighlightPlugin,
         themeCompartment.current.of(buildDdlTheme(theme)),
       ],

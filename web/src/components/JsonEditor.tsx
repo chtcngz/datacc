@@ -5,6 +5,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { HighlightStyle, StreamLanguage, bracketMatching, codeFolding, foldGutter, foldKeymap, foldService, syntaxHighlighting } from '@codemirror/language';
 import { tags as t } from '@lezer/highlight';
+import { intellijKeys } from '../editorKeys';
 import { jsonFold, jsonToken } from '../jsonEdit';
 
 const language = StreamLanguage.define<null>({
@@ -86,6 +87,7 @@ export function JsonEditor({ value, label, onChange, onSubmit, readOnly = false,
           EditorView.lineWrapping,
           EditorView.contentAttributes.of({ 'aria-label': label }),
           EditorState.readOnly.of(readOnly),
+          intellijKeys(),
           keymap.of([
             { key: 'Mod-Enter', run: submit },
             { key: 'Mod-s', run: submit },

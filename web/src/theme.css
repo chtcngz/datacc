@@ -1182,6 +1182,39 @@ textarea {
   font-family: var(--font-mono);
   font-size: 12.5px;
 }
+
+/* Column selection mode of an editor is on. */
+.editor-column-badge {
+  position: absolute;
+  right: 16px;
+  bottom: 8px;
+  z-index: 5;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  font: 500 11px/1 var(--font-ui);
+  cursor: pointer;
+}
+
+.editor-column-badge:hover {
+  color: var(--text-primary);
+  border-color: var(--accent);
+}
+
+/* Above the go-to-line bar. */
+.cm-editor:has(.cm-panels-bottom) .editor-column-badge {
+  bottom: 48px;
+}
+
+.cm-goto-line .cm-button {
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-button);
+  color: var(--text-primary);
+}
 .editor-host .cm-scroller {
   overflow: auto;
   font-family: var(--font-mono);
