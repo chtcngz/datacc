@@ -33,7 +33,8 @@ The full list, screen by screen. A short tour with pictures is in the [README](.
 
 ## Kafka
 - **Reads like a visitor:** never joins a consumer group, commits an offset or creates a topic, and shows only committed transactions (`read_committed`). Works with Apache Kafka and Redpanda.
-- **Messages:** topics with favorites, partitions as a scale to jump on, start by offset or time, live follow, scan of all partitions by text, regex or JSONPath, comparison of two records, JSON/CSV export.
+- **Messages:** topics with favorites and live record counts, all partitions in one list with the newest first (or the oldest), start by offset or time, live follow, scan of all partitions by text, regex or JSONPath, comparison of two records, JSON/CSV export.
+- **Inside a topic:** who listens to it and how far behind, the offsets of each partition, and its settings with where each value comes from.
 - **Schema Registry:** decodes Avro, Protobuf and JSON Schema (references included) without losing a digit; the raw bytes stay at hand.
 - **Consumer groups & cluster:** lag per partition with its history, members, broker health, missing replicas, message rate and disk use.
 - **Changes only if allowed:** create, expand, configure and delete topics, send messages, reset offsets, delete groups, ACLs. Off by default, and each change other than creating a topic asks for its target to be typed.

@@ -302,7 +302,7 @@ func (m *Manager) replace(s *session) {
 // Close ends the connection.
 func (m *Manager) Close() { m.replace(nil) }
 
-var reads = map[string]bool{"/cluster": true, "/groups": true, "/records": true, "/lag": true, "/stats": true, "/members": true, "/health": true}
+var reads = map[string]bool{"/cluster": true, "/groups": true, "/records": true, "/counts": true, "/listeners": true, "/lag": true, "/stats": true, "/members": true, "/health": true}
 
 // Serve answers the screen's request for path, such as /cluster. Errors are plain text.
 func (m *Manager) Serve(w http.ResponseWriter, r *http.Request, path string) {

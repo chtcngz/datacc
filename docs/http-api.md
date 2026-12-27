@@ -26,7 +26,7 @@
 | `GET` / `PUT` / `DELETE` | `/api/redis/slowlog` | Token | Read the slow log, set its threshold (`slowerThanUs`), or clear it |
 | `GET` | `/api/kafka/session` | Token | Current Kafka connection, without its secrets |
 | `POST` | `/api/kafka/session/connect` | Token | Open in-memory Kafka connection |
-| `GET` | `/api/kafka/cluster`, `groups`, `records`, `lag`, `members`, `stats`, `health` | Token | What the Kafka screen shows |
+| `GET` | `/api/kafka/cluster`, `groups`, `records`, `counts`, `listeners`, `lag`, `members`, `stats`, `health` | Token | What the Kafka screen shows |
 | `POST` | `/api/kafka/manage` | Token | One confirmed change, if changes are allowed |
 | `GET` | `/api/nats/session` | Token | Current NATS connection, without its secrets |
 | `POST` | `/api/nats/session/connect`, `open`, `disconnect` | Token | Set, use and end the in-memory NATS connection |

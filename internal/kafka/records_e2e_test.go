@@ -88,7 +88,7 @@ func TestKafkaReadCommittedAndCompression(t *testing.T) {
 		// The marker is written shortly after EndTransaction returns. Until
 		// then the page must say that something is pending.
 		for range 100 {
-			p, e := readPage(ctx, admin, opts, "records", 0, start)
+			p, e := readRecords(ctx, admin, opts, "records", []int32{0}, start, false)
 			if e == nil && p.Pending == "0" {
 				return p
 			}
@@ -114,7 +114,7 @@ func TestKafkaReadCommittedAndCompression(t *testing.T) {
 	}
 	n = send(make([]byte, 5<<20), kgo.TryCommit)
 	for i := 0; ; i++ {
-		p, e := readPage(ctx, admin, opts, "records", 0, fmt.Sprint(n))
+		p, e := readRecords(ctx, admin, opts, "records", []int32{0}, fmt.Sprint(n), false)
 		if e != nil && strings.Contains(e.Error(), "display limit") {
 			break
 		}
@@ -130,7 +130,7 @@ func TestKafkaReadCommittedAndCompression(t *testing.T) {
 	time.Sleep(time.Second)
 	n = send([]byte("current"), kgo.TryCommit)
 	for i := 0; i < 25; i++ {
-		p, e := readPage(ctx, admin, opts, "records", 0, "first")
+		p, e := readRecords(ctx, admin, opts, "records", []int32{0}, "first", false)
 		if e == nil && len(p.Records) > 0 && (p.Records[0].Offset == fmt.Sprint(n-2) || p.Records[0].Offset == fmt.Sprint(n)) {
 			for _, r := range p.Records {
 				if string(r.Value) == "aborted" || string(r.Value) == "visible" {
@@ -213,9 +213,9 @@ func TestKafkaAgainstJavaConsumer(t *testing.T) {
 	}
 	readAll := func() ([]string, page) {
 		var got []string
-		p := page{Next: "first"}
+		p := page{span: span{Next: "first"}}
 		for p.Next != p.End {
-			next, err := readPage(ctx, admin, opts, "mixed", 0, p.Next)
+			next, err := readRecords(ctx, admin, opts, "mixed", []int32{0}, p.Next, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -292,10 +292,10 @@ func TestKafkaAgainstJavaConsumer(t *testing.T) {
 	if _, err := admin.DeleteRecords(ctx, cut); err != nil {
 		t.Fatal(err)
 	}
-	if p, err := readPage(ctx, admin, opts, "mixed", 0, "50"); err == nil || !strings.Contains(err.Error(), "outside") {
+	if p, err := readRecords(ctx, admin, opts, "mixed", []int32{0}, "50", false); err == nil || !strings.Contains(err.Error(), "outside") {
 		t.Errorf("removed range: %+v %v", p, err)
 	}
-	if p, err := readPage(ctx, admin, opts, "mixed", 0, "first"); err != nil || p.Start != "100" {
+	if p, err := readRecords(ctx, admin, opts, "mixed", []int32{0}, "first", false); err != nil || p.Start != "100" {
 		t.Errorf("after retention: %s %v", p.Start, err)
 	}
 }

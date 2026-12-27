@@ -37,13 +37,12 @@ async function scanAll(){
   const ctrl=scan=new AbortController(), t=selected, f=filterSpec(), signal=ctrl.signal;
   $("cancelScan").disabled=false;
   $("table").classList.toggle("all",true);$("table").hidden=false;
-  const rows=$("records");
   let checked=0, found=0, completed=0, bytes=0, next=0;
   const progress=()=> (turkish?"Taranan kayıt":"Scanned")+" "+checked+", "+(turkish?"eşleşme":"matches")+" "+found+", partition "+completed+"/"+t.Partitions.length;
   const append=el=>{
     bytes+=el.payloadSize;
     if(bytes>12*1024*1024||found>=500)throw Error(turkish?"Sonuç sınırı, aramayı daraltın":"Result limit reached. Narrow the search.");
-    rows.append(el);found++;
+    insertSorted(el);found++;
   };
   try {
     const starts=$("date").value?await apiGet(topicPath(t,"time",{ms:dateMS()}),signal):null;
@@ -77,7 +76,7 @@ async function scanAll(){
   }catch(e){
     if(scan===ctrl){ctrl.abort();notice((turkish?"Eksik tarama":"Incomplete scan")+" · "+progress()+" · "+e.message,true);}
   }finally{
-    if(scan===ctrl){scan=null;$("cancelScan").disabled=true;$("search").hidden=false;$("table").hidden=!found;}
+    if(scan===ctrl){scan=null;$("cancelScan").disabled=true;$("table").hidden=!found;}
   }
 }
 // The last values of one measure as a line; the pointer reads any of them.
@@ -98,9 +97,9 @@ function plot(host,title,points) {
   }
   host.replaceChildren(chart);
 }
-function trackLag(group,rows){
+function trackLag(name,rows){
   clearTimeout(lagTimer);const epoch=++lagEpoch;
-  if(group!==lastGroup){lags=[];lastGroup=group;}
+  if(name!==lastGroup){lags=[];lastGroup=name;}
   if(rows.length&&rows.every(r=>r.Lag!=="")){
     const sum=rows.reduce((n,r)=>n+BigInt(r.Lag),0n);
     lags.push({value:Number(sum),label:String(sum),at:Date.now()});lags=lags.slice(-60);
@@ -109,7 +108,7 @@ function trackLag(group,rows){
     const missing=rows.filter(r=>r.Lag==="").length;lags=[];
     $("history").replaceChildren(...missing?[node("p",T("Total lag is not known. Partitions without a usable commit")+": "+missing)]:[]);
   }
-  apiGet("members?"+new URLSearchParams({group})).then(({State:state,Members:members})=>{
+  apiGet("members?"+new URLSearchParams({group:name})).then(({State:state,Members:members})=>{
     if(epoch!==lagEpoch)return;
     const box=node("div","");
     box.append(node("h3",T("Members")+(state?" ("+state+")":"")),members.length?grid([["Client"],["Host"],["Assigned"]],members.map(m=>{
@@ -118,7 +117,7 @@ function trackLag(group,rows){
     })):node("p",T("No active members")));
     $("lagData").append(box);
   }).catch(e=>{if(epoch===lagEpoch)$("lagData").append(node("p",e.message));});
-  whenIdle(10000,()=>epoch===lagEpoch&&$("groupList").value===group,()=>view!=="groups"||following||!!scan||!!loading||document.hidden,id=>lagTimer=id,showLag);
+  whenIdle(10000,()=>epoch===lagEpoch&&group===name,()=>view!=="groups"||following||!!scan||!!loading||document.hidden,id=>lagTimer=id,showLag);
 }
 async function monitor(){
   clearTimeout(monitorTimer);const epoch=++monitorEpoch,t=selected;
@@ -189,9 +188,18 @@ $("favorite").onclick=()=>{
 $("stars").onclick=()=>{favoritesOnly=!favoritesOnly;$("stars").classList.toggle("active",favoritesOnly);$("stars").setAttribute("aria-pressed",String(favoritesOnly));list();};
 $("seek").onclick=()=>{
   try{
-    clearRecords();const p=selected.Partitions[$("partition").selectedIndex].Partition;
-    load(topicPath(selected,"time",{ms:dateMS()}),starts=>starts[p]==null?notice("Partition unavailable",true):read(starts[p]));
+    const ms=dateMS();clearRecords();
+    // The place is the first record from then on, which stands on top when the newest come first.
+    load(topicPath(selected,"time",{ms}),starts=>{
+      const at=Object.entries(starts).filter(([p])=>partition==="all"||Number(p)===partition).map(([p,n])=>p+":"+(newestFirst()?BigInt(n)+1n:n));
+      if(at.length)read(at.join(","));else notice("Partition unavailable",true);
+    });
   }catch(e){notice(e.message,true);}
+};
+for(const b of $("ago").children)b.onclick=()=>{
+  const at=new Date(Date.now()-60000*Number(b.dataset.minutes));
+  $("date").value=new Date(at-60000*at.getTimezoneOffset()).toISOString().slice(0,19);
+  $("seek").onclick();
 };
 $("json").onclick=()=>download("json");$("csv").onclick=()=>download("csv");$("compare").onclick=compareRows;
 $("dismiss").onclick=()=>$("modal").close();
