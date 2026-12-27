@@ -1,4 +1,4 @@
-import { quoteIdent } from './api.ts';
+import { ident } from './tableSql.ts';
 
 export interface SortKey {
   column: string;
@@ -30,7 +30,7 @@ export function nextSort(keys: SortKey[], column: string, add: boolean): SortKey
 
 export function nextOrderBy(orderBy: string, column: string, add: boolean): string {
   const keys = parseOrderBy(orderBy);
-  const write = (list: SortKey[]) => list.map((k) => `${quoteIdent(k.column)} ${k.desc ? 'desc' : 'asc'}`).join(', ');
+  const write = (list: SortKey[]) => list.map((k) => `${ident(k.column)} ${k.desc ? 'desc' : 'asc'}`).join(', ');
   // An ORDER BY typed by hand is kept as it is when a column is added to it.
   if (!keys && add) return `${orderBy.trim()}, ${write([{ column, desc: false }])}`;
   return write(nextSort(keys ?? [], column, add));
@@ -43,5 +43,5 @@ export function nextOrderBy(orderBy: string, column: string, add: boolean): stri
 export function pagedOrderBy(orderBy: string, primaryKey: string[]): string {
   const given = orderBy.trim();
   const named = new Set((parseOrderBy(given) ?? []).map((k) => k.column));
-  return [...(given ? [given] : []), ...primaryKey.filter((c) => !named.has(c)).map(quoteIdent)].join(', ');
+  return [...(given ? [given] : []), ...primaryKey.filter((c) => !named.has(c)).map(ident)].join(', ');
 }

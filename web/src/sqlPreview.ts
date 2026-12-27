@@ -1,5 +1,5 @@
 import { saveFile } from './saveFile.ts';
-import { quoteIdent } from './api.ts';
+import { ident } from './tableSql.ts';
 import { columnsIn, sourceTables } from './resultSource.ts';
 import type {
   PendingChanges,
@@ -185,9 +185,9 @@ export function formatSQLLiteral(value: unknown, pgType?: string): string {
 
 function getQualifiedTableName(result: QueryResponse): string {
   if (result.table) {
-    return `${quoteIdent(result.table.schema)}.${quoteIdent(result.table.name)}`;
+    return `${ident(result.table.schema)}.${ident(result.table.name)}`;
   }
-  return '"table_name"';
+  return 'table_name';
 }
 
 function buildWhereClauseFromRow(result: QueryResponse, originalRow: unknown[]): string {
@@ -195,8 +195,8 @@ function buildWhereClauseFromRow(result: QueryResponse, originalRow: unknown[]):
     const { name, dataType } = result.columns[idx];
     const val = originalRow[idx];
     return val === null || val === undefined
-      ? `${quoteIdent(name)} IS NULL`
-      : `${quoteIdent(name)} = ${formatSQLLiteral(val, dataType)}`;
+      ? `${ident(name)} IS NULL`
+      : `${ident(name)} = ${formatSQLLiteral(val, dataType)}`;
   };
   const pkIdx = (result.table?.primaryKey ?? []).map((pk) =>
     result.columns.findIndex((c) => c.name === pk),
@@ -214,7 +214,7 @@ function buildWhereClauseFromRow(result: QueryResponse, originalRow: unknown[]):
 
 export function buildRowInsertSQL(result: QueryResponse, effectiveRow: unknown[]): string {
   const qualified = getQualifiedTableName(result);
-  const cols = result.columns.map((c) => quoteIdent(c.name || 'column')).join(', ');
+  const cols = result.columns.map((c) => ident(c.name || 'column')).join(', ');
   const vals = result.columns
     .map((c, i) => formatSQLLiteral(effectiveRow[i], c.dataType))
     .join(', ');
@@ -233,7 +233,7 @@ export function buildRowUpdateSQL(
   const others = cols.filter((i) => !pkSet.has(result.columns[i].name));
   const setParts = (others.length > 0 ? others : cols).map((i) => {
     const c = result.columns[i];
-    return `${quoteIdent(c.name || 'column')} = ${formatSQLLiteral(effectiveRow[i], c.dataType)}`;
+    return `${ident(c.name || 'column')} = ${formatSQLLiteral(effectiveRow[i], c.dataType)}`;
   });
   const where = buildWhereClauseFromRow(result, originalRow ?? effectiveRow);
   return `UPDATE ${qualified} SET ${setParts.join(', ')} WHERE ${where};`;
@@ -259,7 +259,7 @@ export function buildSQLInsertsFromGrid(
 /** One INSERT statement that holds every row. */
 export function buildMultiRowInsertSQL(result: QueryResponse): string {
   if (result.rows.length === 0) return buildSQLInsertsFromGrid(result);
-  const cols = result.columns.map((c) => quoteIdent(c.name || 'column')).join(', ');
+  const cols = result.columns.map((c) => ident(c.name || 'column')).join(', ');
   const tuples = result.rows.map(
     (row) => `  (${result.columns.map((c, i) => formatSQLLiteral(row[i], c.dataType)).join(', ')})`,
   );
@@ -278,12 +278,12 @@ export function buildPreviewSQL(result: ResultSet, pending: PendingChanges): str
 }
 
 function changeStatements(payload: TableChanges, colTypeMap: Map<string, string>): string[] {
-  const qualified = `${quoteIdent(payload.schema)}.${quoteIdent(payload.table)}`;
+  const qualified = `${ident(payload.schema)}.${ident(payload.table)}`;
   const lines: string[] = [];
 
   for (const del of payload.deletes) {
     const where = Object.entries(del.pk)
-      .map(([k, v]) => `${quoteIdent(k)} = ${formatSQLLiteral(v, colTypeMap.get(k))}`)
+      .map(([k, v]) => `${ident(k)} = ${formatSQLLiteral(v, colTypeMap.get(k))}`)
       .join(' AND ');
     lines.push(`DELETE FROM ${qualified} WHERE ${where};`);
   }
@@ -291,10 +291,10 @@ function changeStatements(payload: TableChanges, colTypeMap: Map<string, string>
   for (const upd of payload.updates) {
     const sets = [...Object.entries(upd.changes), ...(upd.defaults ?? []).map((n): [string, unknown] => [n, undefined])]
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([k, v]) => `${quoteIdent(k)} = ${formatSQLLiteral(v, colTypeMap.get(k))}`)
+      .map(([k, v]) => `${ident(k)} = ${formatSQLLiteral(v, colTypeMap.get(k))}`)
       .join(', ');
     const where = Object.entries(upd.pk)
-      .map(([k, v]) => `${quoteIdent(k)} = ${formatSQLLiteral(v, colTypeMap.get(k))}`)
+      .map(([k, v]) => `${ident(k)} = ${formatSQLLiteral(v, colTypeMap.get(k))}`)
       .join(' AND ');
     lines.push(`UPDATE ${qualified} SET ${sets} WHERE ${where};`);
   }
@@ -304,7 +304,7 @@ function changeStatements(payload: TableChanges, colTypeMap: Map<string, string>
     if (entries.length === 0) {
       lines.push(`INSERT INTO ${qualified} DEFAULT VALUES;`);
     } else {
-      const cols = entries.map(([k]) => quoteIdent(k)).join(', ');
+      const cols = entries.map(([k]) => ident(k)).join(', ');
       const vals = entries.map(([k, v]) => formatSQLLiteral(v, colTypeMap.get(k))).join(', ');
       lines.push(`INSERT INTO ${qualified} (${cols}) VALUES (${vals});`);
     }

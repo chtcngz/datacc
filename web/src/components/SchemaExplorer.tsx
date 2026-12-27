@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { buildJdbcUrl, quoteIdent } from '../api';
+import { buildJdbcUrl } from '../api';
 import { writeClipboard } from '../clipboard';
 import { isToggleClick } from '../treeClick';
 import type { SqlObject } from '../sqlObjects';
-import { qualified, type ObjectRef } from '../tableSql';
+import { ident, qualified, quoted, type ObjectRef } from '../tableSql';
 import type { StructureChange } from './StructureDialog';
 import { ContextMenu, type MenuItem, type MenuState } from './ContextMenu';
 import type {
@@ -209,43 +209,43 @@ function renderColumnTypeIcon(col: ColumnInfo, foreign: boolean) {
 }
 
 function buildSelectColumnsSQL(schemaName: string, table: TableInfo): string {
-  const qualified = `${quoteIdent(schemaName)}.${quoteIdent(table.name)}`;
+  const qualified = `${ident(schemaName)}.${ident(table.name)}`;
   if (table.columns.length === 0) {
     return `select * from ${qualified} limit 500;`;
   }
-  const cols = table.columns.map((c) => `    ${quoteIdent(c.name)}`).join(',\n');
+  const cols = table.columns.map((c) => `    ${ident(c.name)}`).join(',\n');
   return `select\n${cols}\nfrom ${qualified}\nlimit 500;`;
 }
 
 function buildInsertTemplateSQL(schemaName: string, table: TableInfo): string {
-  const qualified = `${quoteIdent(schemaName)}.${quoteIdent(table.name)}`;
+  const qualified = `${ident(schemaName)}.${ident(table.name)}`;
   const cols = table.columns.filter((c) => c.default === null);
   const targetCols = cols.length > 0 ? cols : table.columns;
-  const colNames = targetCols.map((c) => quoteIdent(c.name)).join(', ');
+  const colNames = targetCols.map((c) => ident(c.name)).join(', ');
   const placeholders = targetCols.map((c) => (c.nullable ? 'NULL' : `/* ${c.name}: ${c.type} */`)).join(', ');
   return `insert into ${qualified} (${colNames})\nvalues (${placeholders});`;
 }
 
 function buildWhereTemplate(table: TableInfo): string {
   if (table.primaryKey.length > 0) {
-    return table.primaryKey.map((pk) => `${quoteIdent(pk)} = /* ${pk} */`).join(' and ');
+    return table.primaryKey.map((pk) => `${ident(pk)} = /* ${pk} */`).join(' and ');
   }
   return '/* condition */';
 }
 
 function buildUpdateTemplateSQL(schemaName: string, table: TableInfo): string {
-  const qualified = `${quoteIdent(schemaName)}.${quoteIdent(table.name)}`;
+  const qualified = `${ident(schemaName)}.${ident(table.name)}`;
   const pkSet = new Set(table.primaryKey);
   const nonPK = table.columns.filter((c) => !pkSet.has(c.name));
   const targetCols = nonPK.length > 0 ? nonPK : table.columns;
   const sets = targetCols
-    .map((c) => `    ${quoteIdent(c.name)} = /* ${c.type} */`)
+    .map((c) => `    ${ident(c.name)} = /* ${c.type} */`)
     .join(',\n');
   return `update ${qualified}\nset\n${sets}\nwhere ${buildWhereTemplate(table)};`;
 }
 
 function buildDeleteTemplateSQL(schemaName: string, table: TableInfo): string {
-  const qualified = `${quoteIdent(schemaName)}.${quoteIdent(table.name)}`;
+  const qualified = `${ident(schemaName)}.${ident(table.name)}`;
   return `delete from ${qualified}\nwhere ${buildWhereTemplate(table)};`;
 }
 
@@ -574,7 +574,7 @@ export function SchemaExplorer({
 
   const openPartMenu = (e: React.MouseEvent, node: SelectedNode & Required<Pick<SelectedNode, 'part'>>, definition?: string) => {
     const { database, schemaName, table, part } = node;
-    const qualified = `${quoteIdent(schemaName)}.${quoteIdent(table.name)}`;
+    const qualified = `${ident(schemaName)}.${ident(table.name)}`;
     setSelectedNode(node);
     openObjMenu(e, `${table.name}.${part.name}`, [
       {
@@ -604,7 +604,7 @@ export function SchemaExplorer({
               run: () =>
                 onOpenCustomSQL(
                   table.name,
-                  `select ${quoteIdent(part.name)}\nfrom ${qualified}\nlimit 500;`,
+                  `select ${ident(part.name)}\nfrom ${qualified}\nlimit 500;`,
                   true,
                   database,
                 ),
@@ -616,7 +616,7 @@ export function SchemaExplorer({
       {
         label: 'Copy Quoted Name',
         icon: <CopyIcon size={12} />,
-        run: () => copyText(quoteIdent(part.name)),
+        run: () => copyText(quoted(part.name)),
       },
       ...(definition
         ? [{ label: 'Copy Definition', icon: <CopyIcon size={12} />, run: () => copyText(definition, 'definition') }]
@@ -759,7 +759,7 @@ export function SchemaExplorer({
     ]);
 
   const handleCopyQuotedName = async (schemaName: string, tableName: string) => {
-    const qualified = `${quoteIdent(schemaName)}.${quoteIdent(tableName)}`;
+    const qualified = `${quoted(schemaName)}.${quoted(tableName)}`;
     try {
       await writeClipboard(qualified);
     } catch {
@@ -1456,7 +1456,7 @@ export function SchemaExplorer({
                                                         run: () =>
                                                           onOpenCustomSQL(
                                                             seq.name,
-                                                            `select * from ${quoteIdent(sc.name)}.${quoteIdent(seq.name)};`,
+                                                            `select * from ${ident(sc.name)}.${ident(seq.name)};`,
                                                             true,
                                                             db,
                                                           ),

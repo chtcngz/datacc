@@ -25,7 +25,6 @@ import {
   importRows,
   mutateData,
   putWorkspace,
-  quoteIdent,
   setAuthToken,
   putTheme,
   quitDatacc,
@@ -160,7 +159,7 @@ function buildTableSelectSQL(
   page: number,
   primaryKey: string[],
 ): string {
-  const parts = [`SELECT * FROM ${quoteIdent(schemaName)}.${quoteIdent(tableName)}`];
+  const parts = [`SELECT * FROM ${ident(schemaName)}.${ident(tableName)}`];
   const w = whereClause.trim();
   if (w) parts.push(`WHERE ${w}`);
   const o = pagedOrderBy(orderByClause, primaryKey);
@@ -1100,7 +1099,7 @@ export default function App() {
     if (!tab?.sourceTablePreview) return null;
     const { schema: s, table: t } = tab.sourceTablePreview;
     const w = (tab.whereClause ?? '').trim();
-    const countSQL = `SELECT count(*) FROM ${quoteIdent(s)}.${quoteIdent(t)}${w ? ` WHERE ${w}` : ''};`;
+    const countSQL = `SELECT count(*) FROM ${ident(s)}.${ident(t)}${w ? ` WHERE ${w}` : ''};`;
     if (liveRef.current && !(await confirmHeavyRef.current(heavyStatements(countSQL)))) return null;
     setTabs((prev) => prev.map((x) => (x.id === tabId ? { ...x, countingRows: true } : x)));
     try {

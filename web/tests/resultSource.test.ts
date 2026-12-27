@@ -56,9 +56,9 @@ test('edits of a join go to their tables, one update for each row', () => {
   ]);
   assert.equal(buildPreviewSQL(join, pending), [
     'BEGIN;',
-    `UPDATE "public"."orders" SET "note" = 'x' WHERE "id" = '10';`,
-    `UPDATE "public"."customers" SET "name" = 'Eva' WHERE "id" = '1';`,
-    `UPDATE "public"."customers" SET "name" = DEFAULT WHERE "id" = '2';`,
+    `UPDATE public.orders SET note = 'x' WHERE id = '10';`,
+    `UPDATE public.customers SET name = 'Eva' WHERE id = '1';`,
+    `UPDATE public.customers SET name = DEFAULT WHERE id = '2';`,
     'COMMIT;',
   ].join('\n'));
 });

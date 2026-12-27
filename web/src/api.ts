@@ -432,11 +432,6 @@ export function generateQueryId(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-/** Safely double-quotes a PostgreSQL identifier, escaping embedded quotes. */
-export function quoteIdent(ident: string): string {
-  return `"${ident.replace(/"/g, '""')}"`;
-}
-
 const redisWindowId = generateQueryId();
 let redisDb: number | null = null;
 

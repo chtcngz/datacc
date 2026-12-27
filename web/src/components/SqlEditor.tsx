@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { Compartment, type EditorSelection, EditorState, RangeSetBuilder, StateEffect, StateField } from '@codemirror/state';
+import { Compartment, type EditorSelection, EditorState, RangeSetBuilder, StateEffect, StateField, Prec } from '@codemirror/state';
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from '@codemirror/search';
 import {
   Decoration,
@@ -39,6 +39,7 @@ import { PostgreSQL, sql } from '@codemirror/lang-sql';
 import { tags as t } from '@lezer/highlight';
 import type { SchemaResponse, ThemeMode } from '../types';
 import { findTable, objectAt, parseTableRefs, type SqlObject } from '../sqlObjects';
+import { sqlNames } from '../sqlNames';
 import { errorRange, extractActiveStatement, findActiveStatementSpan } from '../sqlStatement';
 
 export interface CursorPosition {
@@ -241,13 +242,43 @@ function makeIconSVG(kind: DGKind): SVGElement {
 const sqlHighlightStyle = HighlightStyle.define([
   { tag: t.keyword, color: 'var(--syntax-keyword)', fontWeight: '500' },
   { tag: [t.typeName, t.standard(t.typeName)], color: 'var(--syntax-type)' },
-  { tag: [t.string, t.special(t.string)], color: 'var(--syntax-string)' },
+  { tag: t.string, color: 'var(--syntax-string)' },
+  // A name in double quotes is a name, not a text.
+  { tag: t.special(t.string), color: 'var(--syntax-ident)' },
   { tag: [t.number, t.integer, t.float, t.bool], color: 'var(--syntax-number)' },
   { tag: [t.comment, t.lineComment, t.blockComment], color: 'var(--syntax-comment)', fontStyle: 'italic' },
   { tag: [t.function(t.variableName), t.function(t.propertyName)], color: 'var(--syntax-func)' },
   { tag: [t.operator, t.punctuation], color: 'var(--syntax-operator)' },
   { tag: [t.name, t.variableName, t.propertyName], color: 'var(--syntax-ident)' },
 ]);
+
+const nameMark = Decoration.mark({ class: 'cm-sql-name' });
+
+/** Shows names that are also keywords (name, type, date) as the names they are. */
+const namePlugin = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) {
+      this.decorations = this.find(view);
+    }
+    update(update: ViewUpdate) {
+      if (update.docChanged || update.viewportChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) {
+        this.decorations = this.find(update.view);
+      }
+    }
+    find({ state, viewport }: EditorView): DecorationSet {
+      const names = sqlNames(
+        syntaxTree(state),
+        (from, to) => state.sliceDoc(from, to),
+        // A little more, for the words around the first and the last one.
+        Math.max(0, viewport.from - 200),
+        Math.min(state.doc.length, viewport.to + 200),
+      );
+      return Decoration.set(names.map((n) => nameMark.range(n.from, n.to)));
+    }
+  },
+  { decorations: (plugin) => plugin.decorations },
+);
 
 function buildEditorTheme(mode: ThemeMode) {
   return EditorView.theme(
@@ -739,6 +770,8 @@ export function SqlEditor({
           ],
         }),
         syntaxHighlighting(sqlHighlightStyle),
+        // Inside the other marks, or the frame of the active statement is cut at each name.
+        Prec.highest(namePlugin),
         themeCompartment.current.of(buildEditorTheme(theme)),
         keymap.of([
           {

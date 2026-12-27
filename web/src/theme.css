@@ -7149,3 +7149,10 @@ body,
   background: color-mix(in srgb, var(--delete) 22%, transparent);
   color: var(--delete);
 }
+
+/* A column that has the name of a keyword, in the SQL editor */
+.cm-sql-name,
+.cm-sql-name span {
+  color: var(--syntax-ident) !important;
+  font-weight: 400 !important;
+}
