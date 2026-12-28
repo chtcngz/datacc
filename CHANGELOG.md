@@ -3,6 +3,25 @@
 All notable changes to **datacc** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.0](https://github.com/chtcngz/datacc/compare/v0.22.0...v0.23.0) (2026-12-28)
+
+
+### Features
+
+* connect through an SSH tunnel ([#90](https://github.com/chtcngz/datacc/issues/90)) ([9536fb9](https://github.com/chtcngz/datacc/commit/9536fb96d88833b6917322b71e7bd13cbb64cfc8))
+* **postgres:** running queries, locks and sizes, with a way to stop them ([#91](https://github.com/chtcngz/datacc/issues/91)) ([53cc6f0](https://github.com/chtcngz/datacc/commit/53cc6f0b0ca49abff1376e8e9669028373f7163e))
+* **redis:** new streams, and commands watched live ([#88](https://github.com/chtcngz/datacc/issues/88)) ([d495eeb](https://github.com/chtcngz/datacc/commit/d495eebd47c546a29427bdfa41592abb3059f6ab))
+* search everywhere finds Redis keys, Kafka topics and NATS streams ([#89](https://github.com/chtcngz/datacc/issues/89)) ([490b4e8](https://github.com/chtcngz/datacc/commit/490b4e85fb16f5cf57c036678081301a1885a74f))
+
+
+### Bug Fixes
+
+* a refused SSH password is told as such, the Redis bar fits a narrow panel ([#96](https://github.com/chtcngz/datacc/issues/96)) ([58f42f4](https://github.com/chtcngz/datacc/commit/58f42f4f1e25d31b065d048e22610ee6c529a623))
+* **kafka:** a broker that comes back is read by itself ([#97](https://github.com/chtcngz/datacc/issues/97)) ([82e0ba1](https://github.com/chtcngz/datacc/commit/82e0ba1936b44c4f7f0fb7417736850a1ec6f960))
+* **postgres:** the table tree loads while a table is locked ([#93](https://github.com/chtcngz/datacc/issues/93)) ([f2b8c2a](https://github.com/chtcngz/datacc/commit/f2b8c2a057f5e8d5647f9eba776ff343d3b9e18a))
+* **ssh:** a connection asked for while the tunnel ends does not hang ([#94](https://github.com/chtcngz/datacc/issues/94)) ([66873db](https://github.com/chtcngz/datacc/commit/66873db0d20ea0f7eb8b7d4e3b9dacde50f2c4b3))
+* **web:** an engine's screen stays as it is while another one is looked at ([#95](https://github.com/chtcngz/datacc/issues/95)) ([d170628](https://github.com/chtcngz/datacc/commit/d17062872b62305b3adcf5f21555bed3df8554b6))
+
 ## [0.22.0](https://github.com/chtcngz/datacc/compare/v0.21.1...v0.22.0) (2026-12-28)
 
 
