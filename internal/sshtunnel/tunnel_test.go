@@ -115,6 +115,7 @@ func TestLogins(t *testing.T) {
 	locked := text(ssh.MarshalPrivateKeyWithPassphrase(private, "", []byte("phrase")))
 	password := sshtest.Start(t, &sshtest.Server{Password: "pw"})
 	asking := sshtest.Start(t, &sshtest.Server{Password: "pw", Asks: true})
+	offering := sshtest.Start(t, &sshtest.Server{Password: "pw", OffersQuestions: true})
 	keyed := sshtest.Start(t, &sshtest.Server{Key: signer.PublicKey()})
 	for name, c := range map[string]struct {
 		server *sshtest.Server
@@ -124,6 +125,7 @@ func TestLogins(t *testing.T) {
 		"password":         {password, Config{SSHPassword: "pw"}, ""},
 		"asked for it":     {asking, Config{SSHPassword: "pw"}, ""},
 		"wrong password":   {password, Config{SSHPassword: "no"}, "refused the user ada with this password"},
+		"nothing asked":    {offering, Config{SSHPassword: "no"}, "refused the user ada with this password"},
 		"no password":      {password, Config{}, "password is required"},
 		"key":              {keyed, Config{SSHKey: open}, ""},
 		"protected key":    {keyed, Config{SSHKey: locked, SSHPassphrase: "phrase"}, ""},
