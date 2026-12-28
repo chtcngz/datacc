@@ -33,6 +33,7 @@ import { formatSQL } from '../sqlFormat';
 import type { RelatedRows } from '../cellCondition';
 import { findTable, type SqlObject } from '../sqlObjects';
 import { tabsToClose, type CloseScope } from '../tabList';
+import { keyHint } from '../keyHint';
 
 interface ConsolePaneProps {
   tabs: ConsoleTab[];
@@ -419,7 +420,7 @@ export function ConsolePane({
                       className="btn btn-ghost dg-text-btn dg-run-quiet"
                       onClick={handleRunButton}
                       disabled={activeTab.running || !activeTab.sql.trim()}
-                      title="Execute selection or statement at cursor (Ctrl+Enter / Cmd+Enter)"
+                      title={keyHint('Execute selection or statement at cursor (Ctrl+Enter)')}
                       aria-label="Execute"
                     >
                       <PlayOutlineIcon size={14} />
@@ -462,7 +463,7 @@ export function ConsolePane({
                       type="button"
                       className="btn btn-ghost dg-text-btn"
                       onClick={() => setShowHistory(true)}
-                      title={`Query History (${history.length}, Ctrl+Alt+E)`}
+                      title={keyHint(`Query History (${history.length}, Ctrl+Alt+E)`)}
                     >
                       <ClockIcon size={14} strokeWidth={1.25} />
                       {history.length > 0 && <span className="dg-count-quiet">{history.length}</span>}

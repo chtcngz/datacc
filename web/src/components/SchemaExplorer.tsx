@@ -54,6 +54,7 @@ import {
   DiagramIcon,
   ViewIcon,
 } from './Icons';
+import { keyHint } from '../keyHint';
 
 interface SchemaExplorerProps {
   /** The connected database's schema. */
@@ -586,13 +587,13 @@ export function SchemaExplorer({
       {
         label: 'Go to DDL',
         icon: <ConsoleIcon size={12} />,
-        shortcut: 'Ctrl+B',
+        shortcut: keyHint('Ctrl+B'),
         run: () => onViewDDL?.(schemaName, table.name, database),
       },
       {
         label: 'Quick Documentation',
         icon: <EyeIcon size={12} />,
-        shortcut: 'Ctrl+Q',
+        shortcut: keyHint('Ctrl+Q'),
         run: () =>
           onQuickDoc({ schemaName, table, column: part.kind === 'column' ? part.name : undefined }, database),
       },
@@ -1177,7 +1178,7 @@ export function SchemaExplorer({
                   if (!isActive) onActivateDataSource(ds);
                 }}
                 onContextMenu={(e) => handleDSContextMenu(e, ds)}
-                title={`${ds.name} (${ds.host}:${ds.port}/${ds.database}) — Right-click for Properties, Ctrl+C/Ctrl+V to duplicate`}
+                title={keyHint(`${ds.name} (${ds.host}:${ds.port}/${ds.database}) — Right-click for Properties, Ctrl+C/Ctrl+V to duplicate`)}
               >
                 <button
                   type="button"
@@ -1616,7 +1617,7 @@ export function SchemaExplorer({
           >
             <DuplicateIcon size={12} />
             <span>Duplicate</span>
-            <span className="ctx-shortcut">Ctrl+D</span>
+            <span className="ctx-shortcut">{keyHint('Ctrl+D')}</span>
           </button>
           <button
             type="button"
@@ -1629,7 +1630,7 @@ export function SchemaExplorer({
           >
             <CopyIcon size={12} />
             <span>Copy</span>
-            <span className="ctx-shortcut">Ctrl+C</span>
+            <span className="ctx-shortcut">{keyHint('Ctrl+C')}</span>
           </button>
           <button
             type="button"
@@ -1643,7 +1644,7 @@ export function SchemaExplorer({
           >
             <DuplicateIcon size={12} />
             <span>Paste</span>
-            <span className="ctx-shortcut">Ctrl+V</span>
+            <span className="ctx-shortcut">{keyHint('Ctrl+V')}</span>
           </button>
           <button
             type="button"
@@ -1708,7 +1709,7 @@ export function SchemaExplorer({
             >
               <ConsoleIcon size={12} />
               <span>Go to DDL</span>
-              <span className="ctx-shortcut">Ctrl+B</span>
+              <span className="ctx-shortcut">{keyHint('Ctrl+B')}</span>
             </button>
           )}
           <button
@@ -1721,7 +1722,7 @@ export function SchemaExplorer({
           >
             <EyeIcon size={12} />
             <span>Quick Documentation</span>
-            <span className="ctx-shortcut">Ctrl+Q</span>
+            <span className="ctx-shortcut">{keyHint('Ctrl+Q')}</span>
           </button>
           <div className="context-menu-divider" />
           <button

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { setCopySettings, useCopySettings } from '../copyFormat';
 import { formatInfo, ROW_FORMATS, type FileFormat } from '../rowExport';
 import { CheckIcon, ChevronDownIcon, DownloadIcon } from './Icons';
+import { keyHint } from '../keyHint';
 
 /** Which rows go into a file. */
 export type ExportScope = 'selected' | 'shown' | 'all';
@@ -42,14 +43,14 @@ export function CopyFormatPicker({ onPicked }: { onPicked: () => void }) {
         onClick={() => setOpen(!open)}
         aria-haspopup="menu"
         aria-expanded={open}
-        title={`Ctrl+C copies the selected cells as ${formatInfo(format).label}`}
+        title={keyHint(`Ctrl+C copies the selected cells as ${formatInfo(format).label}`)}
       >
         <span>Copy as {formatInfo(format).short}</span>
         <ChevronDownIcon size={10} />
       </button>
       {open && (
         <div className="export-menu" role="menu">
-          <div className="context-menu-header">Ctrl+C copies as</div>
+          <div className="context-menu-header">{keyHint('Ctrl+C copies as')}</div>
           {ROW_FORMATS.map((f) => (
             <div key={f.id} role="none">
               {f.id === 'csv' && <div className="export-menu-divider" />}

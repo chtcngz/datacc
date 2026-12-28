@@ -116,6 +116,7 @@ import {
 import { LocalFilterPopover, serializeFilterValue } from './LocalFilterPopover';
 import { JsonEditor } from './JsonEditor';
 import { JsonLine, JsonTree, isJsonText } from './JsonView';
+import { keyHint } from '../keyHint';
 
 interface ResultsGridProps {
   running: boolean;
@@ -1535,7 +1536,7 @@ export function ResultsGrid({
       pasteText(await navigator.clipboard.readText());
     } catch {
       // Only the key press itself is allowed to read the clipboard here.
-      flashCopyToast('Press Ctrl+V to paste');
+      flashCopyToast(keyHint('Press Ctrl+V to paste'));
     }
   };
 
@@ -2250,7 +2251,7 @@ export function ResultsGrid({
             <h3>Run a query or open a table</h3>
             <p>Execute SQL with your keyboard or click any table in the Database Explorer to inspect and edit rows inline.</p>
             <div className="empty-state-chips">
-              <span><kbd>Ctrl+↵</kbd> Run SQL</span>
+              <span><kbd>{keyHint('Ctrl+↵')}</kbd> Run SQL</span>
               <span><kbd>F4</kbd> Open Data</span>
               <span><kbd>Shift×2</kbd> Search</span>
             </div>
@@ -2334,7 +2335,7 @@ export function ResultsGrid({
                 className="btn btn-icon btn-ghost dg-tb-btn"
                 onClick={onRefresh}
                 disabled={running}
-                title="Reload page (Ctrl+F5)"
+                title={keyHint('Reload page (Ctrl+F5)')}
               >
                 <RefreshIcon size={13} />
               </button>
@@ -2381,7 +2382,7 @@ export function ResultsGrid({
                   title={
                     !selectedCell
                       ? 'Select a row to delete (Delete)'
-                      : `${selectedAllDeleted ? 'Restore' : 'Delete'} ${rowsLabel(summary.rows.length)} (Delete / Ctrl+Y)`
+                      : keyHint(`${selectedAllDeleted ? 'Restore' : 'Delete'} ${rowsLabel(summary.rows.length)} (Delete / Ctrl+Y)`)
                   }
                   aria-label="Delete or Restore Row"
                 >
@@ -2409,7 +2410,7 @@ export function ResultsGrid({
                   className={`btn btn-icon dg-tb-btn${pendingCounts.total > 0 ? ' btn-execute' : ' btn-ghost'}`}
                   disabled={applying || pendingCounts.total === 0}
                   onClick={onApplyChanges}
-                  title="Submit changes (Ctrl+Enter / Ctrl+S)"
+                  title={keyHint('Submit changes (Ctrl+Enter / Ctrl+S)')}
                   aria-label="Submit"
                 >
                   {applying ? (
@@ -2428,7 +2429,7 @@ export function ResultsGrid({
                     className="btn btn-icon btn-ghost dg-tb-btn"
                     disabled={applying || !selectedCell}
                     onClick={duplicateSelectedRows}
-                    title="Duplicate Row (Ctrl+D)"
+                    title={keyHint('Duplicate Row (Ctrl+D)')}
                     aria-label="Duplicate Row"
                   >
                     <DuplicateIcon size={12} />
@@ -2467,7 +2468,7 @@ export function ResultsGrid({
                 type="button"
                 className="btn btn-ghost dg-text-btn"
                 onClick={onViewDDL}
-                title="View table DDL (Ctrl+B)"
+                title={keyHint('View table DDL (Ctrl+B)')}
               >
                 DDL
               </button>
@@ -2480,7 +2481,7 @@ export function ResultsGrid({
                 setShowSearchBar((v) => !v);
                 window.requestAnimationFrame(() => quickFilterInputRef.current?.focus());
               }}
-              title="Toggle quick search bar (Ctrl+F)"
+              title={keyHint('Toggle quick search bar (Ctrl+F)')}
             >
               <SearchIcon size={13} />
             </button>
@@ -2498,7 +2499,7 @@ export function ResultsGrid({
               type="button"
               className={`btn btn-icon btn-ghost dg-tb-btn${view === 'record' ? ' active-tb' : ''}`}
               onClick={toggleRecord}
-              title="Record view: one row, its columns below each other (Ctrl+Shift+Enter)"
+              title={keyHint('Record view: one row, its columns below each other (Ctrl+Shift+Enter)')}
             >
               <RecordIcon size={13} />
             </button>
@@ -2745,7 +2746,7 @@ export function ResultsGrid({
                   <tr>
                     <th
                       className="grid-th grid-th-name"
-                      title="Select all (Ctrl+A)"
+                      title={keyHint('Select all (Ctrl+A)')}
                       onClick={() => {
                         setSelection(selectAll(selection, order));
                         rootRef.current?.focus();
@@ -2801,7 +2802,7 @@ export function ResultsGrid({
                   <tr key={hg.id}>
                     <th
                       className="grid-th grid-th-rownum"
-                      title="Select all (Ctrl+A)"
+                      title={keyHint('Select all (Ctrl+A)')}
                       onClick={() => {
                         setSelection(selectAll(selection, order));
                         rootRef.current?.focus();
@@ -3147,7 +3148,7 @@ export function ResultsGrid({
                           className="btn btn-primary"
                           style={{ height: 22, fontSize: 10.5 }}
                           onClick={handleApplyValueEditor}
-                          title="Apply value to cell (Ctrl+Enter)"
+                          title={keyHint('Apply value to cell (Ctrl+Enter)')}
                         >
                           <CheckIcon size={11} />
                           <span>Apply Cell</span>
@@ -3204,7 +3205,7 @@ export function ResultsGrid({
               className="pg-pill-btn"
               disabled={running || page <= 0}
               onClick={() => onChangePage(Math.max(0, page - 1))}
-              title="Previous page (Ctrl+Alt+Up)"
+              title={keyHint('Previous page (Ctrl+Alt+Up)')}
             >
               <PrevPageIcon size={12} />
             </button>
@@ -3255,7 +3256,7 @@ export function ResultsGrid({
               className="pg-pill-btn"
               disabled={running || !hasNextPage}
               onClick={() => onChangePage(page + 1)}
-              title="Next page (Ctrl+Alt+Down)"
+              title={keyHint('Next page (Ctrl+Alt+Down)')}
             >
               <NextPageIcon size={12} />
             </button>
@@ -3489,11 +3490,11 @@ export function ResultsGrid({
               asValue ? 'Copy Value' : `Copy as ${formatInfo(copySettings.format).label}`,
               <CopyIcon size={12} />,
               copySelection,
-              'Ctrl+C',
+              keyHint('Ctrl+C'),
             )}
             {submenu(multi ? 'Copy As' : 'Copy Row As', <TableIcon size={12} />, [
               ...formats.map((f) =>
-                item(f.label, null, () => copyRows(f.id, pickSelected()), f.id === 'insert' ? 'Ctrl+Shift+C' : undefined),
+                item(f.label, null, () => copyRows(f.id, pickSelected()), f.id === 'insert' ? keyHint('Ctrl+Shift+C') : undefined),
               ),
               ...(onOpenCustomSQL
                 ? [
@@ -3509,7 +3510,7 @@ export function ResultsGrid({
                   ]
                 : []),
             ])}
-            {canEdit && item('Paste', <PasteIcon size={12} />, () => void pasteFromMenu(), 'Ctrl+V')}
+            {canEdit && item('Paste', <PasteIcon size={12} />, () => void pasteFromMenu(), keyHint('Ctrl+V'))}
             {(conditions.length > 0 || foreign.length > 0 || referencing.length > 0) && (
               <div className="context-menu-divider" />
             )}
@@ -3536,15 +3537,15 @@ export function ResultsGrid({
             {(nullCount > 0 || defaultCount > 0) &&
               submenu('Set Value', <EditIcon size={12} />, [
                 ...(nullCount > 0
-                  ? [item(`NULL${cells(nullCount)}`, null, () => onSetCellsTo(nulls, null), 'Ctrl+Alt+N')]
+                  ? [item(`NULL${cells(nullCount)}`, null, () => onSetCellsTo(nulls, null), keyHint('Ctrl+Alt+N'))]
                   : []),
                 ...(defaultCount > 0
-                  ? [item(`DEFAULT${cells(defaultCount)}`, null, () => onSetCellsTo(defaults, undefined), 'Ctrl+Alt+D')]
+                  ? [item(`DEFAULT${cells(defaultCount)}`, null, () => onSetCellsTo(defaults, undefined), keyHint('Ctrl+Alt+D'))]
                   : []),
               ])}
             {isEditableTable && (
               <>
-                {onDuplicateRows && item(`Duplicate ${rowsText}`, <DuplicateIcon size={12} />, duplicateSelectedRows, 'Ctrl+D')}
+                {onDuplicateRows && item(`Duplicate ${rowsText}`, <DuplicateIcon size={12} />, duplicateSelectedRows, keyHint('Ctrl+D'))}
                 {item(
                   selectedAllDeleted
                     ? `Restore ${rowsText}`

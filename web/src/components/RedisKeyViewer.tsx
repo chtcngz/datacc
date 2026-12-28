@@ -16,6 +16,7 @@ import {
 } from './Icons';
 import { JsonEditor } from './JsonEditor';
 import { JsonTree, JsonValue, isJsonText } from './JsonView';
+import { keyHint } from '../keyHint';
 
 interface RedisKeyViewerProps {
   detail: RedisKeyDetail | null;
@@ -552,7 +553,7 @@ export function RedisKeyViewer({
                     style={{ height: 24 }}
                     disabled={saving}
                     onClick={handleSaveString}
-                    title="Save value (preserves existing TTL with KEEPTTL · Ctrl+S)"
+                    title={keyHint('Save value (preserves existing TTL with KEEPTTL · Ctrl+S)')}
                   >
                     <CheckIcon size={11} />
                     <span>{saving ? 'Saving…' : 'Save'}</span>

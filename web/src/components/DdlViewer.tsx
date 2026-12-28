@@ -16,6 +16,7 @@ import { standardKeymap } from '@codemirror/commands';
 import { intellijKeys } from '../editorKeys';
 import type { TableDDLResponse, ThemeMode } from '../types';
 import { ConsoleIcon, CopyIcon, RefreshIcon, TableDataIcon } from './Icons';
+import { keyHint } from '../keyHint';
 
 interface DdlViewerProps {
   ddlData: TableDDLResponse | null;
@@ -246,7 +247,7 @@ export function DdlViewer({
             type="button"
             className="btn btn-icon btn-ghost"
             onClick={onSwitchToData}
-            title="Switch to Data Grid (Ctrl+B)"
+            title={keyHint('Switch to Data Grid (Ctrl+B)')}
           >
             <TableDataIcon size={13} />
           </button>

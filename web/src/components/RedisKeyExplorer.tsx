@@ -20,6 +20,7 @@ import {
   SettingsGearIcon,
   TrashIcon,
 } from './Icons';
+import { keyHint } from '../keyHint';
 
 interface RedisKeyExplorerProps {
   db: number;
@@ -602,7 +603,7 @@ export function RedisKeyExplorer({
                   const pos = clampMenu(e.clientX, e.clientY, 236, 285);
                   setCtxMenu({ kind: 'ds', x: pos.x, y: pos.y, ds });
                 }}
-                title={`${ds.name} (${buildRedisUrl(ds)}) — Right-click for Properties, Ctrl+C/V to duplicate`}
+                title={keyHint(`${ds.name} (${buildRedisUrl(ds)}) — Right-click for Properties, Ctrl+C/V to duplicate`)}
               >
                 <button
                   type="button"
@@ -780,7 +781,7 @@ export function RedisKeyExplorer({
           >
             <DuplicateIcon size={12} />
             <span>Duplicate</span>
-            <span className="ctx-shortcut">Ctrl+D</span>
+            <span className="ctx-shortcut">{keyHint('Ctrl+D')}</span>
           </button>
           <button
             type="button"
@@ -793,7 +794,7 @@ export function RedisKeyExplorer({
           >
             <CopyIcon size={12} />
             <span>Copy</span>
-            <span className="ctx-shortcut">Ctrl+C</span>
+            <span className="ctx-shortcut">{keyHint('Ctrl+C')}</span>
           </button>
           <button
             type="button"
@@ -807,7 +808,7 @@ export function RedisKeyExplorer({
           >
             <DuplicateIcon size={12} />
             <span>Paste</span>
-            <span className="ctx-shortcut">Ctrl+V</span>
+            <span className="ctx-shortcut">{keyHint('Ctrl+V')}</span>
           </button>
           <button
             type="button"
