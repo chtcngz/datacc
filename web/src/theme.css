@@ -7486,3 +7486,193 @@ body,
   height: 28px;
   padding: 0 12px;
 }
+
+/* What the PostgreSQL server does, and the sizes of its tables */
+.modal-card.pg-server-modal {
+  max-width: 1240px;
+}
+.pg-server-modal .redis-stat-card {
+  padding: 5px 11px;
+  gap: 0;
+}
+.pg-server-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.pg-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.pg-table {
+  min-width: 860px;
+  table-layout: fixed;
+}
+.pg-table .num {
+  text-align: right;
+}
+.pg-table .pg-cut {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pg-dim {
+  color: var(--text-muted);
+}
+.pg-row {
+  cursor: pointer;
+}
+.pg-row.selected td {
+  background: var(--bg-selected);
+}
+.pg-state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.pg-under {
+  color: var(--text-muted);
+}
+.pg-dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+.pg-dot.s-running {
+  background: var(--success);
+}
+.pg-dot.s-waiting {
+  background: var(--danger);
+}
+.pg-dot.s-open {
+  background: var(--warning);
+}
+.pg-blocks,
+.pg-tag {
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 17px;
+}
+.pg-tag {
+  display: inline-block;
+}
+.pg-blocks,
+.pg-tag.bad {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.pg-tag.warn {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.pg-query-cell {
+  display: flex;
+  gap: 10px;
+}
+.pg-query {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.pg-wait {
+  flex-shrink: 0;
+  margin-left: auto;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--danger);
+  font-family: var(--font-ui);
+}
+.pg-table .pg-action {
+  padding: 0 6px;
+  text-align: right;
+}
+.pg-action .redis-server-btn {
+  height: 20px;
+  padding: 0 7px;
+}
+.pg-warn {
+  color: var(--warning);
+}
+.pg-bad {
+  color: var(--danger);
+}
+.pg-size {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.pg-size-number {
+  min-width: 78px;
+}
+.pg-bar {
+  flex: 1;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--border-subtle);
+  overflow: hidden;
+}
+.pg-bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.pg-detail {
+  flex-shrink: 0;
+  max-height: 38%;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border);
+  background: var(--bg-panel-alt);
+}
+.pg-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px 5px;
+}
+.pg-detail-who {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+.pg-detail-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  padding: 0 10px 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.pg-detail pre {
+  flex: 1;
+  min-height: 40px;
+  margin: 0;
+  padding: 6px 10px 10px;
+  overflow: auto;
+  color: var(--text-data);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

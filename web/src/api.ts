@@ -14,6 +14,9 @@ import type {
   KafkaSession,
   NatsConnectPayload,
   NatsSession,
+  PgActivity,
+  PgBackend,
+  PgSizes,
   MutateRequest,
   MutateResponse,
   QueryResponse,
@@ -674,4 +677,19 @@ export function setRedisSlowLogThreshold(slowerThanUs: number): Promise<RedisSlo
     method: 'PUT',
     body: JSON.stringify({ slowerThanUs }),
   });
+}
+
+export function fetchPgActivity(signal?: AbortSignal): Promise<PgActivity> {
+  return apiFetch('./api/activity', { signal });
+}
+
+/** Stops the query of a connection, or ends the connection. False if what was shown is already over. */
+export async function stopPgBackend(b: PgBackend, how: 'cancel' | 'terminate'): Promise<boolean> {
+  const { pid, started, queryStarted } = b;
+  const res = await apiFetch<{ stopped: boolean }>('./api/activity/stop', { method: 'POST', body: JSON.stringify({ pid, started, queryStarted, how }) });
+  return res.stopped;
+}
+
+export function fetchPgSizes(database: string): Promise<PgSizes> {
+  return apiFetch(`./api/sizes?database=${encodeURIComponent(database)}`);
 }

@@ -200,3 +200,9 @@ export function dropSql(ref: ObjectRef, cascade: boolean): string {
   if (ref.kind === 'trigger') return `drop trigger ${ident(ref.name)} on ${qualified(ref.schema, ref.table!)}${end}`;
   return `drop ${ref.kind} ${refSql(ref)}${end}`;
 }
+
+/** Drops an index without holding up those who write to its table. It cannot run inside a transaction. */
+export function dropIndexSql(index: { schema: string; name: string; definition: string }): string {
+  const undo = index.definition ? `-- To have it back: ${index.definition.replace(/\s+/g, ' ')};\n` : '';
+  return `${undo}drop index concurrently ${qualified(index.schema, index.name)};`;
+}

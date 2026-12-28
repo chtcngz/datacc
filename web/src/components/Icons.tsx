@@ -564,6 +564,14 @@ export function ClockIcon({ size = 12, ...props }: IconProps) {
   );
 }
 
+export function ActivityIcon({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M1.5 8.5h3l2-5.5 3 10 2-4.5h3" />
+    </svg>
+  );
+}
+
 /* DataGrip 1:1 visual upgrade icons */
 
 export function FolderIcon({ size = 14, ...props }: IconProps) {

@@ -17,6 +17,7 @@ import type {
   TableInfo,
 } from '../types';
 import {
+  ActivityIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   ConsoleIcon,
@@ -87,6 +88,8 @@ interface SchemaExplorerProps {
   /** The diagram of a table and its neighbours, or of the whole schema. */
   onShowDiagram: (schemaName: string, table: string | null, database: string) => void;
   onCompare: (schemaName: string, table: string | null, database: string) => void;
+  /** What the connected server does, or the sizes of its tables. */
+  onServer: (view: 'activity' | 'tables') => void;
   onNewConsole?: (database?: string) => void;
   onOpenProperties: (dsId?: string) => void;
   onAddDataSource: () => void;
@@ -319,6 +322,7 @@ export function SchemaExplorer({
   onImport,
   onShowDiagram,
   onCompare,
+  onServer,
   onNewConsole,
   onOpenProperties,
   onAddDataSource,
@@ -1590,6 +1594,32 @@ export function SchemaExplorer({
             <RefreshIcon size={12} />
             <span>Refresh</span>
           </button>
+          {ctxMenu.ds.id === activeDataSourceId && (
+            <>
+              <button
+                type="button"
+                className="context-menu-item"
+                onClick={() => {
+                  onServer('activity');
+                  setCtxMenu(null);
+                }}
+              >
+                <ActivityIcon size={12} />
+                <span>Running Queries and Locks</span>
+              </button>
+              <button
+                type="button"
+                className="context-menu-item"
+                onClick={() => {
+                  onServer('tables');
+                  setCtxMenu(null);
+                }}
+              >
+                <TableIcon size={12} />
+                <span>Table and Index Sizes</span>
+              </button>
+            </>
+          )}
           <div className="context-menu-divider" />
           <button
             type="button"

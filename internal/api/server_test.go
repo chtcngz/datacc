@@ -46,6 +46,10 @@ type fakeDB struct {
 	databaseErr    error
 	lastImportReq  db.ImportRequest
 	importedRows   string
+	activity       db.Activity
+	activityErr    error
+	lastStop       db.StopRequest
+	sizes          db.Sizes
 }
 
 func (f *fakeDB) InDatabase(_ context.Context, name string) (db.Session, error) {
@@ -107,7 +111,13 @@ func (f *fakeDB) Cancel(_ context.Context, queryID string) (bool, error) {
 func (f *fakeDB) QueryStatus(string) db.QueryStatus {
 	return db.QueryStatus{State: "queued", Position: 2}
 }
-func (f *fakeDB) CloseConsole(id string) { f.closedConsoles = append(f.closedConsoles, id) }
+func (f *fakeDB) CloseConsole(id string)                        { f.closedConsoles = append(f.closedConsoles, id) }
+func (f *fakeDB) Activity(context.Context) (db.Activity, error) { return f.activity, f.activityErr }
+func (f *fakeDB) StopBackend(_ context.Context, req db.StopRequest) (bool, error) {
+	f.lastStop = req
+	return req.PID == 7, f.activityErr
+}
+func (f *fakeDB) Sizes(context.Context) (db.Sizes, error) { return f.sizes, f.activityErr }
 func (f *fakeDB) MutateData(_ context.Context, req db.MutateRequest) (db.MutateResponse, error) {
 	f.lastMutateReq = req
 	if f.mutateErr != nil {

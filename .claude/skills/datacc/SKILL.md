@@ -11,6 +11,7 @@ One Go program (`cmd/server`) with a React page inside it; Rıhtım shows it in 
 | --- | --- | --- | --- |
 | Routes, limits, login | `internal/api/server.go`, `handlers.go` | `App.tsx` (tabs, rail, state), `api.ts`, `types.ts` | 5.1, 5.2 |
 | PostgreSQL | `internal/db` | `components/{SchemaExplorer,ConsolePane,ResultsGrid}.tsx`, `grid*.ts`, `sql*.ts` | 5.3 to 5.7 |
+| PostgreSQL server (activity, sizes) | `internal/db/{activity,sizes}.go` | `components/Pg*.tsx`, `serverActivity.ts` | 5.5.1 |
 | Redis | `internal/redis` (client of our own) | `components/Redis*.tsx`, `redis*.ts` | 5.8 |
 | Kafka, NATS | `internal/kafka`, `internal/natsstudio` | `components/{Kafka,Nats}*.tsx`, `web/public/panels/{kafka,nats}` | 5.9, 5.10 |
 | SSH tunnel of all four | `internal/sshtunnel` (`sshtest`: a server for tests) | `ssh.ts`, `components/{SshForm,HostKeyDialog}.tsx` | 5.2.1 |
