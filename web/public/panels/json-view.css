@@ -25,7 +25,7 @@
 .jv button.jv-level[aria-pressed="true"] { background: var(--jv-hover); color: var(--jv-accent); }
 .jv button.jv-copy-all { flex: none; display: inline-flex; align-items: center; gap: 6px; }
 
-.jv-body { flex: 1; min-height: 0; overflow: auto; padding: 6px 0; font-family: var(--font-mono, var(--mono, monospace)); font-size: 12.5px; line-height: 1.6; outline: none; user-select: text; tab-size: 2; }
+.jv-body { flex: 1; min-height: 0; overflow: auto; padding: 6px 0; font-family: var(--font-mono, var(--mono, monospace)); font-size: 13px; line-height: 1.6; outline: none; user-select: text; tab-size: 2; }
 /* The indentation is text; a long value goes on under its own start. */
 .jv-row { --in: calc(var(--d, 0) * 2ch + 2ch); position: relative; padding: 0 34px 0 calc(12px + var(--in)); text-indent: calc(var(--d, 0) * -2ch); white-space: pre-wrap; overflow-wrap: anywhere; }
 .jv-row > * { text-indent: 0; }

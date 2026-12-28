@@ -17,6 +17,7 @@ import {
 import { JsonEditor } from './JsonEditor';
 import { JsonTree, JsonValue, isJsonText } from './JsonView';
 import { keyHint } from '../keyHint';
+import { formatTTL } from '../redisKeys';
 
 interface RedisKeyViewerProps {
   detail: RedisKeyDetail | null;
@@ -33,6 +34,10 @@ interface RedisKeyViewerProps {
   onDismissRefused: () => void;
   onDismissNotice: () => void;
   onDismissError: () => void;
+  /** What can be done with no key open. */
+  onNewKey: () => void;
+  onOpenConsole: () => void;
+  onOpenServer: () => void;
 }
 
 const TTL_PRESETS: Array<{ label: string; ttl: number }> = [
@@ -81,6 +86,9 @@ export function RedisKeyViewer({
   onDismissRefused,
   onDismissNotice,
   onDismissError,
+  onNewKey,
+  onOpenConsole,
+  onOpenServer,
 }: RedisKeyViewerProps) {
   const [draft, setDraft] = useState<StringDraft>({ key: null, base: '', text: '' });
   const strDraft = draft.text;
@@ -172,13 +180,18 @@ export function RedisKeyViewer({
         <div className="results-empty">
           <div className="empty-state-card">
             <RedisLogoIcon size={28} />
-            <h3>Redis Key Inspector</h3>
-            <p>Select a key from the namespace explorer, create a new key, or execute commands in the CLI console below.</p>
-            <div className="empty-state-chips">
-              <span>SCAN-safe Explorer</span>
-              <span>WATCH/MULTI Guard</span>
-              <span>JSON &amp; Hex</span>
-              <span>CLI &amp; Pub/Sub</span>
+            <h3>Choose a key to see its value</h3>
+            <p>Click one in the list on the side, or start here:</p>
+            <div className="empty-state-actions">
+              <button type="button" className="btn btn-primary" onClick={onNewKey}>
+                New key
+              </button>
+              <button type="button" className="btn" onClick={onOpenConsole}>
+                Open the console
+              </button>
+              <button type="button" className="btn" onClick={onOpenServer}>
+                Server info
+              </button>
             </div>
           </div>
         </div>
@@ -276,7 +289,7 @@ export function RedisKeyViewer({
               <input
                 type="text"
                 className="input"
-                style={{ width: 240, height: 24, fontSize: 12.5, fontFamily: 'var(--font-mono)' }}
+                style={{ width: 240, height: 24, fontSize: 13, fontFamily: 'var(--font-mono)' }}
                 value={renameDraft}
                 onChange={(e) => setRenameDraft(e.target.value)}
                 autoFocus
@@ -331,10 +344,10 @@ export function RedisKeyViewer({
               className={`btn${detail.ttl > 0 && detail.ttl <= 60 ? ' ttl-expiring' : ''}`}
               style={{ height: 24, fontSize: 12 }}
               onClick={() => setShowTTLPopover((v) => !v)}
-              title="Edit TTL or pick preset"
+              title={detail.ttl < 0 ? 'Edit TTL or pick preset' : `Edit TTL or pick preset (${detail.ttl} seconds left)`}
             >
               <ClockIcon size={12} />
-              <span>{detail.ttl < 0 ? 'TTL: No limit' : `TTL: ${detail.ttl}s`}</span>
+              <span>{detail.ttl < 0 ? 'TTL: No limit' : `TTL: ${formatTTL(detail.ttl)}`}</span>
             </button>
             {showTTLPopover && (
               <div className="redis-ttl-popover" role="dialog" aria-label="TTL Presets">
@@ -344,7 +357,7 @@ export function RedisKeyViewer({
                       key={p.label}
                       type="button"
                       className="btn"
-                      style={{ height: 24, fontSize: 11.5 }}
+                      style={{ height: 24, fontSize: 12 }}
                       disabled={saving}
                       onClick={() => void handleApplyTTL(p.ttl)}
                     >
@@ -381,7 +394,7 @@ export function RedisKeyViewer({
               {detail.encoding}
             </span>
           )}
-          <span className="status-mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+          <span className="status-mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
             {detail.size} {detail.type === 'string' ? 'B' : 'items'}
             {detail.truncated ? ' (capped)' : ''}
           </span>
@@ -516,7 +529,7 @@ export function RedisKeyViewer({
                 </div>
 
                 {isJSON && (
-                  <span className="edit-badge editable" style={{ fontSize: 10.5, height: 20 }}>
+                  <span className="edit-badge editable" style={{ fontSize: 11, height: 20 }}>
                     Valid JSON
                   </span>
                 )}
@@ -538,7 +551,7 @@ export function RedisKeyViewer({
                     <button
                       type="button"
                       className="btn"
-                      style={{ height: 24, fontSize: 11.5 }}
+                      style={{ height: 24, fontSize: 12 }}
                       onClick={() => {
                         setStrDraft(JsonView.pretty(strDraft) ?? strDraft);
                         setStrViewMode('raw');
@@ -599,8 +612,8 @@ export function RedisKeyViewer({
                 });
               }}
             >
-              <input className="input" style={{ maxWidth: 220, height: 26, fontSize: 12.5 }} placeholder="Field" value={newHashField} onChange={(e) => setNewHashField(e.target.value)} />
-              <input className="input" style={{ flex: 1, height: 26, fontSize: 12.5 }} placeholder="Value" value={newHashValue} onChange={(e) => setNewHashValue(e.target.value)} />
+              <input className="input" style={{ maxWidth: 220, height: 26, fontSize: 13 }} placeholder="Field" value={newHashField} onChange={(e) => setNewHashField(e.target.value)} />
+              <input className="input" style={{ flex: 1, height: 26, fontSize: 13 }} placeholder="Value" value={newHashValue} onChange={(e) => setNewHashValue(e.target.value)} />
               <button type="submit" className="btn btn-execute" style={{ height: 26 }} disabled={saving || !newHashField}>
                 <PlusIcon size={11} />
                 <span>Add Field</span>
@@ -623,7 +636,7 @@ export function RedisKeyViewer({
                       <td className="status-mono">{entry.field}</td>
                       <td className="status-mono">
                         {editHashField === entry.field ? (
-                          <input className="input" style={{ height: 22, fontSize: 12.5 }} value={editHashValue} onChange={(e) => setEditHashValue(e.target.value)} autoFocus />
+                          <input className="input" style={{ height: 22, fontSize: 13 }} value={editHashValue} onChange={(e) => setEditHashValue(e.target.value)} autoFocus />
                         ) : (
                           <JsonValue text={entry.value} />
                         )}
@@ -679,7 +692,7 @@ export function RedisKeyViewer({
         {detail.type === 'list' && (
           <div className="redis-collection">
             <div className="redis-add-bar">
-              <input className="input" style={{ flex: 1, height: 26, fontSize: 12.5 }} placeholder="New element value" value={newListValue} onChange={(e) => setNewListValue(e.target.value)} />
+              <input className="input" style={{ flex: 1, height: 26, fontSize: 13 }} placeholder="New element value" value={newListValue} onChange={(e) => setNewListValue(e.target.value)} />
               <button type="button" className="btn" style={{ height: 26 }} disabled={saving} onClick={() => void change({ op: 'lpush', value: newListValue }, {}, () => setNewListValue(''))}>+ LPush</button>
               <button type="button" className="btn btn-execute" style={{ height: 26 }} disabled={saving} onClick={() => void change({ op: 'rpush', value: newListValue }, {}, () => setNewListValue(''))}>+ RPush</button>
             </div>
@@ -698,7 +711,7 @@ export function RedisKeyViewer({
                       <td className="dg-rn">{entry.index}</td>
                       <td className="status-mono">
                         {editListIdx === entry.index ? (
-                          <input className="input" style={{ height: 22, fontSize: 12.5 }} value={editListValue} onChange={(e) => setEditListValue(e.target.value)} autoFocus />
+                          <input className="input" style={{ height: 22, fontSize: 13 }} value={editListValue} onChange={(e) => setEditListValue(e.target.value)} autoFocus />
                         ) : (
                           <JsonValue text={entry.value} />
                         )}
@@ -734,7 +747,7 @@ export function RedisKeyViewer({
                 void change({ op: 'sadd', value: newSetMember }, {}, () => setNewSetMember(''));
               }}
             >
-              <input className="input" style={{ flex: 1, height: 26, fontSize: 12.5 }} placeholder="New member" value={newSetMember} onChange={(e) => setNewSetMember(e.target.value)} />
+              <input className="input" style={{ flex: 1, height: 26, fontSize: 13 }} placeholder="New member" value={newSetMember} onChange={(e) => setNewSetMember(e.target.value)} />
               <button type="submit" className="btn btn-execute" style={{ height: 26 }} disabled={saving || !newSetMember}><PlusIcon size={11} /><span>Add Member</span></button>
             </form>
             <div className="redis-table-wrap">
@@ -778,8 +791,8 @@ export function RedisKeyViewer({
                 });
               }}
             >
-              <input className="input" style={{ width: 96, height: 26, fontSize: 12.5 }} placeholder="Score" value={newZScore} onChange={(e) => setNewZScore(e.target.value)} />
-              <input className="input" style={{ flex: 1, height: 26, fontSize: 12.5 }} placeholder="Member" value={newZMember} onChange={(e) => setNewZMember(e.target.value)} />
+              <input className="input" style={{ width: 96, height: 26, fontSize: 13 }} placeholder="Score" value={newZScore} onChange={(e) => setNewZScore(e.target.value)} />
+              <input className="input" style={{ flex: 1, height: 26, fontSize: 13 }} placeholder="Member" value={newZMember} onChange={(e) => setNewZMember(e.target.value)} />
               <button type="submit" className="btn btn-execute" style={{ height: 26 }} disabled={saving || !newZMember}><PlusIcon size={11} /><span>Add Member</span></button>
             </form>
             <div className="redis-table-wrap">
@@ -825,8 +838,8 @@ export function RedisKeyViewer({
                 });
               }}
             >
-              <input className="input" style={{ maxWidth: 180, height: 26, fontSize: 12.5 }} placeholder="Field (e.g. action)" value={streamField} onChange={(e) => setStreamField(e.target.value)} />
-              <input className="input" style={{ flex: 1, height: 26, fontSize: 12.5 }} placeholder="Value" value={streamValue} onChange={(e) => setStreamValue(e.target.value)} />
+              <input className="input" style={{ maxWidth: 180, height: 26, fontSize: 13 }} placeholder="Field (e.g. action)" value={streamField} onChange={(e) => setStreamField(e.target.value)} />
+              <input className="input" style={{ flex: 1, height: 26, fontSize: 13 }} placeholder="Value" value={streamValue} onChange={(e) => setStreamValue(e.target.value)} />
               <button type="submit" className="btn btn-execute" style={{ height: 26 }} disabled={saving || !streamField.trim()}><PlusIcon size={11} /><span>XADD</span></button>
             </form>
             <div className="redis-table-wrap">

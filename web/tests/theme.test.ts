@@ -83,3 +83,13 @@ test('the Kafka and NATS screens stand on the same dark colors', () => {
     }
   }
 });
+
+test('no text is smaller than 11 pixels or of a broken size', () => {
+  const files = ['../src/theme.css', '../public/panels/nats/nats.css', '../public/panels/json-view.css'];
+  for (const file of files) {
+    const text = readFileSync(new URL(file, import.meta.url), 'utf8');
+    for (const [rule, size] of text.matchAll(/font(?:-size)?:[^;}]*?(\d*\.?\d+)px/g)) {
+      assert.ok(Number(size) >= 11 && Number.isInteger(Number(size)), `${file}: ${rule}`);
+    }
+  }
+});

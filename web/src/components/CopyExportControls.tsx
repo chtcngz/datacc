@@ -118,7 +118,7 @@ export function ExportButton({
     <div className="export-dropdown" ref={ref}>
       <button
         type="button"
-        className="btn btn-icon btn-ghost dg-tb-btn"
+        className="btn btn-ghost dg-text-btn"
         disabled={exporting}
         onClick={() => {
           // More than one row selected: most likely those are meant.
@@ -129,7 +129,8 @@ export function ExportButton({
         aria-label="Export to a file"
         aria-expanded={open}
       >
-        {exporting ? <span className="spinner" /> : <DownloadIcon size={13} />}
+        {exporting ? <span className="spinner" /> : <DownloadIcon size={14} />}
+        <span>Export</span>
       </button>
       {open && (
         <form

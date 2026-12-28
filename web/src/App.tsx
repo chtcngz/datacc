@@ -45,6 +45,7 @@ import {
   PlusIcon,
   RefreshIcon,
   SearchIcon,
+  SidebarToggleIcon,
   SunIcon,
   TableIcon,
   TypeTextIcon,
@@ -66,7 +67,7 @@ import { applyPalette, onLook } from './palette';
 import { inOwnWindow, onWindowClosing, tellTheme } from './ownWindow';
 import { HttpWorkspace } from './components/HttpWorkspace';
 import { askHost, onStay, serverName } from './engineHost';
-import { ENGINE_LABEL, ENGINES } from './engines';
+import { ENGINE_LABEL, ENGINES, RAIL_NAME } from './engines';
 import { useExplorerSize } from './explorerSize';
 import { truncatedExportNotice } from './exportOutcome';
 import { queuePositionOf } from './queueStatus';
@@ -2566,6 +2567,18 @@ export default function App() {
           )}
         </div>
 
+        <button
+          type="button"
+          className="cmd-search-pill"
+          onClick={() => shortcutsRef.current.search()}
+          title="Search Everywhere (Shift twice)"
+          aria-label="Search Everywhere"
+        >
+          <SearchIcon size={14} />
+          <span className="cmd-search-text">Search tables, tabs and actions</span>
+          <kbd>Shift Shift</kbd>
+        </button>
+
         <div className="toolbar-right">
           {panelEngine && (
             <button
@@ -2577,15 +2590,6 @@ export default function App() {
               Connection settings
             </button>
           )}
-          <button
-            type="button"
-            className="btn btn-icon btn-ghost dg-tb-btn"
-            onClick={() => shortcutsRef.current.search()}
-            title="Search Everywhere (Shift twice)"
-            aria-label="Search Everywhere"
-          >
-            <SearchIcon size={15} strokeWidth={1.25} />
-          </button>
           {activeEngine === 'postgres' && (
             <button
               type="button"
@@ -2618,18 +2622,6 @@ export default function App() {
       {/* Workspace: Left Tool Window Rail + Islands Panels */}
       <div className="ide-workspace">
         <nav className="tool-rail" aria-label="Tool Windows">
-          <button
-            type="button"
-            className={`rail-btn${showExplorer && !panelEngine ? ' active' : ''}`}
-            onClick={() => setShowExplorer((v) => !v)}
-            disabled={panelEngine}
-            title={showExplorer ? 'Hide Explorer' : 'Show Explorer'}
-            aria-label="Toggle Explorer"
-            aria-pressed={showExplorer}
-          >
-            <DatabaseIcon size={15} />
-          </button>
-          <div className="rail-divider" />
           {ENGINES.map((engine) => (
             <button
               key={engine}
@@ -2640,8 +2632,11 @@ export default function App() {
               aria-label={`Switch to ${ENGINE_LABEL[engine]}`}
               aria-pressed={activeEngine === engine}
             >
-              <EngineIcon engine={engine} size={17} />
-              {ready[engine] && <span className="rail-live-dot" aria-hidden="true" />}
+              <span className="rail-icon">
+                <EngineIcon engine={engine} size={20} />
+                {ready[engine] && <span className="rail-live-dot" aria-hidden="true" />}
+              </span>
+              <span className="rail-name">{RAIL_NAME[engine]}</span>
             </button>
           ))}
           {session?.httpClient && (
@@ -2653,7 +2648,23 @@ export default function App() {
               aria-label="Switch to the API client"
               aria-pressed={activeEngine === 'http'}
             >
-              <HttpIcon size={17} />
+              <span className="rail-icon">
+                <HttpIcon size={20} />
+              </span>
+              <span className="rail-name">API</span>
+            </button>
+          )}
+          {!panelEngine && (
+            <button
+              type="button"
+              className="rail-btn rail-toggle"
+              onClick={() => setShowExplorer((v) => !v)}
+              title={showExplorer ? 'Hide Explorer' : 'Show Explorer'}
+              aria-label="Toggle Explorer"
+              aria-pressed={showExplorer}
+            >
+              <SidebarToggleIcon size={16} />
+              <span className="rail-name">{showExplorer ? 'Hide' : 'Show'}</span>
             </button>
           )}
         </nav>
@@ -2824,22 +2835,21 @@ export default function App() {
         {activeEngine === 'postgres' ? (
           <>
             <div className="ide-statusbar-group">
-              <span className="ide-statusbar-item">
-                <span className={`status-dot ${session?.connected ? 'ok' : 'err'}`} />
-                <span>
-                  {session?.connected ? 'Connected' : 'Disconnected'} · {session?.host}:{session?.port}/
-                  {dbPart}
-                </span>
-              </span>
-              {activeSchema && (
-                <span className="ide-statusbar-item status-mono" style={{ color: 'var(--text-muted)' }}>
-                  schema: {activeSchema}
+              {!session?.connected && (
+                <span className="ide-statusbar-item">
+                  <span className="status-dot err" />
+                  <span>Disconnected</span>
                 </span>
               )}
+              <span className="ide-statusbar-item statusbar-place" title="Database, schema and table of the open tab">
+                {[activeTab?.database || dbPart, activeSchema, activeTab?.sourceTablePreview?.table].filter(Boolean).map((part, i) => (
+                  <span key={i}>{part}</span>
+                ))}
+              </span>
             </div>
 
             <div className="ide-statusbar-group status-mono">
-              {activeTab?.result && (
+              {activeTab?.kind !== 'table' && activeTab?.result && (
                 <span className="ide-statusbar-item" style={{ color: 'var(--text-muted)' }}>
                   <span>
                     {activeTab.result.rowCount} {activeTab.result.rowCount === 1 ? 'row' : 'rows'}
@@ -2848,10 +2858,12 @@ export default function App() {
                   <span>· {formatStatusDuration(activeTab.result.durationMs)}</span>
                 </span>
               )}
-              <span className="ide-statusbar-item">
-                Ln {cursorPos.line}, Col {cursorPos.col}
-                {cursorPos.selectedChars > 0 ? ` · ${cursorPos.selectedChars} chars` : ''}
-              </span>
+              {activeTab?.kind !== 'table' && (
+                <span className="ide-statusbar-item">
+                  Ln {cursorPos.line}, Col {cursorPos.col}
+                  {cursorPos.selectedChars > 0 ? ` · ${cursorPos.selectedChars} chars` : ''}
+                </span>
+              )}
             </div>
           </>
         ) : activeEngine === 'http' ? (
@@ -2862,16 +2874,14 @@ export default function App() {
           <div className="ide-statusbar-group">
             <span className="ide-statusbar-item">
               <span className={`status-dot ${kafkaSession?.connected ? 'ok' : 'err'}`} />
-              <span>
-                Kafka · {kafkaSession?.brokers} · {kafkaSession?.manage ? 'Changes allowed' : 'Read only'}
-              </span>
+              <span>{kafkaSession?.connected ? (kafkaSession.manage ? 'Changes allowed' : 'Read only') : 'Disconnected'}</span>
             </span>
           </div>
         ) : activeEngine === 'nats' ? (
           <div className="ide-statusbar-group">
             <span className="ide-statusbar-item">
               <span className={`status-dot ${natsSession?.connected ? 'ok' : 'err'}`} />
-              <span>NATS · {natsHostPart}</span>
+              <span>{natsSession?.connected ? 'Connected' : 'Disconnected'}</span>
             </span>
           </div>
         ) : (
@@ -2879,10 +2889,7 @@ export default function App() {
             <div className="ide-statusbar-group">
               <span className="ide-statusbar-item">
                 <span className={`status-dot ${redisSession?.connected ? 'ok' : 'err'}`} />
-                <span>
-                  {redisSession?.connected ? 'Connected' : 'Disconnected'} · {redisHostPart}/db
-                  {redisSession?.db ?? 0}
-                </span>
+                <span>{redisSession?.connected ? `Connected · db${redisSession.db ?? 0}` : 'Disconnected'}</span>
               </span>
               {redisSession?.usedMemoryHuman && (
                 <span className="ide-statusbar-item status-mono" style={{ color: 'var(--text-muted)' }}>
@@ -2894,9 +2901,6 @@ export default function App() {
               <span className="ide-statusbar-item" style={{ color: 'var(--text-muted)' }}>
                 {redisSession?.dbSize ?? 0} keys
               </span>
-              {redisSession?.serverVersion && (
-                <span className="ide-statusbar-item">Redis {redisSession.serverVersion}</span>
-              )}
             </div>
           </>
         )}

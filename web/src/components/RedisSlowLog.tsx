@@ -91,7 +91,7 @@ export function RedisSlowLog({ onAuthError }: { onAuthError: () => void }) {
                 onChange={(e) => setThreshold(e.target.value)}
                 autoFocus
               />
-              <span style={{ fontSize: 11.5 }}>ms</span>
+              <span style={{ fontSize: 12 }}>ms</span>
               <button type="submit" className="btn btn-primary redis-server-btn" disabled={busy || newThreshold === null}>
                 Set
               </button>

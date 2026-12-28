@@ -380,7 +380,7 @@ export function DataSourcesModal({
                       : tab === 'options'
                         ? 'Options'
                         : tab === 'ssl'
-                          ? 'SSH/SSL'
+                          ? 'SSL'
                           : 'Schemas'}
                   </button>
                 ))}

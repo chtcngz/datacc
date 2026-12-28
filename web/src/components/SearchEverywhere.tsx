@@ -33,7 +33,7 @@ export function SearchEverywhere({
   const listRef = useRef<HTMLDivElement | null>(null);
   const typed = needle.trim().length;
   const found = useMemo(
-    () => rank(items.filter((i) => typed >= (i.minChars ?? 0)), needle, (i) => i.label, LIMIT),
+    () => rank(items.filter((i) => typed >= (i.minChars ?? 0)), needle, (i) => i.label, LIMIT, (i) => (i.minChars ? 1 : 0)),
     [items, needle, typed],
   );
   const current = Math.min(at, found.length - 1);

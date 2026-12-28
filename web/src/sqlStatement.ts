@@ -220,3 +220,16 @@ export function errorRange(sql: string, position: number): { from: number; to: n
   const token = /^(?:"(?:[^"]|"")*"|'(?:[^']|'')*'|[\p{L}\p{N}_$]+)/u.exec(sql.slice(from))?.[0];
   return { from, to: from + (token?.length ?? 1) };
 }
+
+/** Line and column (from 1) of the server's error in the whole text, or null once that text has changed. */
+export function errorPlace(
+  doc: string,
+  run: { sql: string; from: number },
+  position: number,
+): { line: number; col: number } | null {
+  if (doc.slice(run.from, run.from + run.sql.length) !== run.sql) return null;
+  const range = errorRange(run.sql, position);
+  if (!range) return null;
+  const before = doc.slice(0, run.from + range.from);
+  return { line: before.split('\n').length, col: before.length - before.lastIndexOf('\n') };
+}

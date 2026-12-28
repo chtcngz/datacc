@@ -16,12 +16,27 @@ export function matchScore(needle: string, name: string): number {
   return 10;
 }
 
-/** The items that fit, best first; equal ones keep their order. */
-export function rank<T>(items: T[], needle: string, nameOf: (item: T) => string, limit: number): T[] {
+/**
+ * The items that fit, best first; equal ones keep their order.
+ * Of names that begin alike, or contain it alike, those of a lower `orderOf` (tables before columns) come first.
+ */
+export function rank<T>(
+  items: T[],
+  needle: string,
+  nameOf: (item: T) => string,
+  limit: number,
+  orderOf: (item: T) => number = () => 0,
+): T[] {
   return items
     .map((item, i) => ({ item, i, score: matchScore(needle, nameOf(item)) }))
     .filter((x) => x.score > 0)
-    .sort((a, b) => b.score - a.score || (needle.trim() ? nameOf(a.item).length - nameOf(b.item).length : 0) || a.i - b.i)
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        orderOf(a.item) - orderOf(b.item) ||
+        (needle.trim() ? nameOf(a.item).length - nameOf(b.item).length : 0) ||
+        a.i - b.i,
+    )
     .slice(0, limit)
     .map((x) => x.item);
 }

@@ -56,3 +56,73 @@ export function afterKeyChange(
   const rest = list.filter((k) => k.key !== was);
   return now && matchesGlob(pattern.trim() || '*', now.key) ? withKeys(rest, [now]) : rest;
 }
+
+/** The time a key has left, in its two largest units: "3h 21m". Empty for one that stays. */
+export function formatTTL(seconds: number): string {
+  if (seconds < 0) return '';
+  const units: [string, number][] = [
+    ['d', 86400],
+    ['h', 3600],
+    ['m', 60],
+    ['s', 1],
+  ];
+  const first = units.findIndex(([, size]) => seconds >= size);
+  if (first < 0) return '0s';
+  return units
+    .slice(first, first + 2)
+    .map(([unit, size], i) => [unit, Math.floor((i === 0 ? seconds : seconds % units[first][1]) / size)] as const)
+    .filter(([, n]) => n > 0)
+    .map(([unit, n]) => `${n}${unit}`)
+    .join(' ');
+}
+
+export interface KeyTreeNode {
+  path: string;
+  label: string;
+  children: Map<string, KeyTreeNode>;
+  leaf?: RedisKeySummary;
+  count: number;
+}
+
+/** The keys as folders, by the colons in their names. A folder with a single thing in it is written together with it. */
+export function buildKeyTree(keys: RedisKeySummary[]): KeyTreeNode {
+  const root: KeyTreeNode = { path: '', label: '', children: new Map(), count: keys.length };
+  for (const item of keys) {
+    const parts = item.key.split(':');
+    let cur = root;
+    for (let i = 0; i < parts.length; i++) {
+      const seg = parts[i] || '(empty)';
+      const isLast = i === parts.length - 1;
+      const nodeKey = isLast ? `leaf:${item.key}` : `dir:${seg}`;
+      let next = cur.children.get(nodeKey);
+      if (!next) {
+        next = {
+          path: isLast ? item.key : parts.slice(0, i + 1).join(':'),
+          label: seg,
+          children: new Map(),
+          count: 0,
+        };
+        cur.children.set(nodeKey, next);
+      }
+      next.count += 1;
+      if (isLast) next.leaf = item;
+      cur = next;
+    }
+  }
+  joinSingle(root);
+  return root;
+}
+
+function joinSingle(node: KeyTreeNode): void {
+  for (const [key, first] of [...node.children]) {
+    let child = first;
+    while (child.children.size === 1) {
+      const [only] = child.children.values();
+      child = { ...only, label: `${child.label}:${only.label}` };
+    }
+    joinSingle(child);
+    if (child === first) continue;
+    node.children.delete(key);
+    node.children.set(child.leaf ? `leaf:${child.leaf.key}` : `dir:${child.label}`, child);
+  }
+}

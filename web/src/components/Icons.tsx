@@ -113,6 +113,14 @@ export function ChevronRightIcon({ size = 13, ...props }: IconProps) {
   );
 }
 
+export function ChevronUpIcon({ size = 13, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)} strokeWidth={1.25}>
+      <path d="m3.5 10.5 4.5-4.5 4.5 4.5" />
+    </svg>
+  );
+}
+
 export function ChevronDownIcon({ size = 13, ...props }: IconProps) {
   return (
     <svg {...baseProps(size, props)} strokeWidth={1.25}>

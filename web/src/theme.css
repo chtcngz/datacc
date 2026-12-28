@@ -179,7 +179,7 @@ body,
   background: var(--bg-canvas);
   color: var(--text-primary);
   font-family: var(--font-ui);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
@@ -280,7 +280,7 @@ textarea {
 }
 .conn-breadcrumb-sep {
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: 11px;
   flex-shrink: 0;
 }
 .conn-breadcrumb-db {
@@ -310,13 +310,13 @@ textarea {
   border-radius: 3px;
   background: var(--danger);
   color: #fff;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.05em;
   flex-shrink: 0;
 }
 .version-tag {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--text-muted);
   padding-left: 6px;
   margin-left: 2px;
@@ -491,7 +491,7 @@ textarea {
   border-radius: 5px;
   background: var(--bg-button);
   color: var(--text-primary);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
@@ -625,7 +625,7 @@ textarea {
 .form-hint {
   margin: 0;
   color: var(--warning);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .form-field {
@@ -645,7 +645,7 @@ textarea {
   background: var(--danger-soft);
   border: 1px solid var(--danger);
   color: var(--danger);
-  font-size: 11.5px;
+  font-size: 12px;
   word-break: break-word;
 }
 
@@ -694,7 +694,7 @@ textarea {
 .search-box .input {
   height: 25px;
   padding-left: 26px;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .system-toggle {
@@ -722,7 +722,7 @@ textarea {
 .explorer-message {
   padding: 12px 10px;
   color: var(--text-muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .explorer-error {
@@ -799,7 +799,7 @@ textarea {
   height: 21px;
 }
 .tree-row-leaf {
-  font-size: 11.5px;
+  font-size: 12px;
   height: 21px;
   cursor: default;
 }
@@ -814,14 +814,13 @@ textarea {
   border: 1px solid var(--border);
   border-radius: 4px;
   background: var(--bg-panel-alt);
-  color: var(--execute);
+  color: var(--text-secondary);
   cursor: pointer;
   flex-shrink: 0;
 }
 .tree-hover-action:hover {
-  background: var(--execute);
-  border-color: var(--execute);
-  color: var(--text-inverse);
+  background: var(--bg-button-hover);
+  color: var(--text-primary);
 }
 .tree-row-db:hover .tree-hover-action,
 .tree-row-table:hover .tree-hover-action {
@@ -908,7 +907,7 @@ textarea {
 
 .tree-meta {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   color: var(--text-muted);
   flex: 0 100 auto;
   min-width: 0;
@@ -921,7 +920,7 @@ textarea {
 }
 
 .badge-pk {
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   padding: 0 3px;
   border: 1px solid rgba(224, 169, 67, 0.35);
@@ -931,7 +930,7 @@ textarea {
   flex-shrink: 0;
 }
 .badge-uniq {
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   padding: 0 3px;
   border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
@@ -941,7 +940,7 @@ textarea {
   flex-shrink: 0;
 }
 .badge-nn {
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--danger);
   opacity: 0.85;
@@ -965,7 +964,7 @@ textarea {
 .context-menu-header {
   padding: 4px 8px 5px;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-muted);
   border-bottom: 1px solid var(--border-subtle);
   margin-bottom: 2px;
@@ -984,7 +983,7 @@ textarea {
   border-radius: 4px;
   background: transparent;
   color: var(--text-primary);
-  font-size: 11.5px;
+  font-size: 12px;
   cursor: pointer;
 }
 .context-menu-item:hover {
@@ -1030,7 +1029,7 @@ textarea {
   color: var(--text-secondary);
   cursor: pointer;
   white-space: nowrap;
-  font-size: 11.5px;
+  font-size: 12px;
   user-select: none;
   flex-shrink: 0;
   position: relative;
@@ -1118,7 +1117,7 @@ textarea {
 }
 
 .shortcut-hint {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-muted);
 }
 
@@ -1132,7 +1131,7 @@ textarea {
   background: var(--bg-panel-alt);
   border: 1px solid var(--border-subtle);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-secondary);
 }
 
@@ -1180,7 +1179,7 @@ textarea {
 .editor-host .cm-editor {
   height: 100%;
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 /* Column selection mode of an editor is on. */
@@ -1270,7 +1269,7 @@ textarea {
 }
 .sqlstate-badge {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   padding: 1px 5px;
   border-radius: 3px;
   background: var(--danger);
@@ -1281,6 +1280,9 @@ textarea {
   font-size: 12px;
   white-space: pre-wrap;
   word-break: break-word;
+}
+.results-error-go {
+  margin-top: 10px;
 }
 .results-error-meta {
   margin-top: 8px;
@@ -1308,7 +1310,7 @@ textarea {
   font-weight: 600;
   color: var(--success);
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .grid-container {
@@ -1327,7 +1329,7 @@ textarea {
   min-width: 100%;
   table-layout: fixed;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .grid-thead {
@@ -1471,14 +1473,14 @@ textarea {
 }
 
 .col-name {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .col-type {
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 400;
   color: var(--text-muted);
   overflow: hidden;
@@ -1573,7 +1575,7 @@ textarea {
   border-radius: 3px;
   border: 1px solid var(--border);
   background: var(--bg-input);
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1;
   flex-shrink: 0;
 }
@@ -1598,7 +1600,7 @@ textarea {
   background: transparent;
   color: var(--text-primary);
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 24px;
 }
 
@@ -1658,7 +1660,7 @@ textarea {
   background: var(--bg-button);
   color: var(--text-primary);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 500;
   line-height: 1;
   cursor: pointer;
@@ -1694,7 +1696,7 @@ textarea {
 
 .in-cell-err {
   font-family: var(--font-ui);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--danger);
   padding: 0 4px;
   font-weight: 500;
@@ -1728,7 +1730,7 @@ textarea {
   gap: 5px;
   min-width: 0;
   font-weight: 600;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-primary);
 }
 .value-editor-title > span:first-child {
@@ -1738,7 +1740,7 @@ textarea {
 }
 .value-type-badge {
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 500;
   padding: 0 4px;
   border-radius: 3px;
@@ -1755,7 +1757,7 @@ textarea {
   padding: 16px;
   text-align: center;
   color: var(--text-muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .value-editor-meta {
   display: flex;
@@ -1764,7 +1766,7 @@ textarea {
   gap: 8px;
   padding: 4px 8px;
   border-bottom: 1px solid var(--border-subtle);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-secondary);
   flex-shrink: 0;
 }
@@ -1796,7 +1798,7 @@ textarea {
   border-radius: 5px;
   color: var(--text-data);
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.45;
   outline: none;
   transition: border-color 0.12s;
@@ -1828,7 +1830,7 @@ textarea {
   overflow: auto;
   background: var(--bg-editor);
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-word;
@@ -1899,7 +1901,7 @@ textarea {
   background: var(--success-soft);
   border: 1px solid var(--success);
   color: var(--success);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
 }
 
@@ -1911,7 +1913,7 @@ textarea {
   background: var(--warning-soft);
   border: 1px solid var(--warning);
   color: var(--warning);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
 }
 
@@ -1922,7 +1924,7 @@ textarea {
   border-radius: 3px;
   padding: 0 6px;
   height: 18px;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -2001,7 +2003,7 @@ textarea {
   border: 1px solid var(--warning);
   color: var(--warning);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -2012,7 +2014,7 @@ textarea {
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
-  font-size: 11.5px;
+  font-size: 12px;
   border-bottom: 1px solid var(--border);
 }
 .inline-banner.error {
@@ -2028,7 +2030,7 @@ textarea {
 .inline-banner.warning .btn:not(.btn-icon) {
   height: 22px;
   padding: 0 8px;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .grid-failed {
   display: flex;
@@ -2090,7 +2092,7 @@ textarea {
   border-radius: 3px;
   background: var(--execute);
   color: var(--text-inverse);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.03em;
 }
@@ -2171,7 +2173,7 @@ textarea {
   background: transparent;
   border-radius: 4px;
   color: var(--text-primary);
-  font-size: 11.5px;
+  font-size: 12px;
   cursor: pointer;
 }
 .export-menu-item:hover:not(:disabled) {
@@ -2371,7 +2373,7 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-muted);
 }
 .redis-view-toggle {
@@ -2384,7 +2386,7 @@ textarea {
   border: none;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 10px;
+  font-size: 11px;
   padding: 1px 6px;
   cursor: pointer;
 }
@@ -2409,7 +2411,7 @@ textarea {
   height: 15px;
   border-radius: 3px;
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.03em;
   flex-shrink: 0;
@@ -2453,7 +2455,7 @@ textarea {
 
 .redis-ttl-pill {
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   color: var(--text-muted);
   background: var(--bg-badge);
   border-radius: 3px;
@@ -2548,7 +2550,7 @@ textarea {
 .redis-kv-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .redis-kv-table th {
   position: sticky;
@@ -2596,7 +2598,7 @@ textarea {
   overflow-y: auto;
   padding: 8px 10px;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2616,14 +2618,14 @@ textarea {
 .redis-cli-prompt {
   color: var(--execute);
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   flex-shrink: 0;
 }
 .redis-cli-time {
   margin-left: auto;
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 400;
 }
 .redis-cli-result {
@@ -2634,7 +2636,7 @@ textarea {
   word-break: break-word;
   color: var(--text-data);
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .redis-cli-result.is-error {
   border-left-color: var(--danger);
@@ -2659,7 +2661,7 @@ textarea {
   background: var(--bg-input);
   color: var(--text-primary);
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   outline: none;
 }
 .redis-cli-input:focus {
@@ -2682,7 +2684,7 @@ textarea {
   padding: 6px 12px;
   background: var(--bg-panel-alt);
   border-bottom: 1px solid var(--border-subtle);
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-secondary);
   flex-shrink: 0;
 }
@@ -2730,7 +2732,7 @@ textarea {
   font-size: 12px;
 }
 .explain-chip {
-  font-size: 10px;
+  font-size: 11px;
   padding: 0 5px;
   border-radius: 3px;
   background: var(--bg-badge);
@@ -2738,13 +2740,13 @@ textarea {
 }
 .explain-node-rel {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--type-text);
   font-weight: 500;
 }
 .explain-node-alias {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-muted);
 }
 .explain-node-metrics {
@@ -2766,7 +2768,7 @@ textarea {
   border-radius: 2px;
 }
 .explain-node-detail {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-muted);
   display: flex;
   flex-direction: column;
@@ -2801,12 +2803,12 @@ textarea {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-secondary);
 }
 .history-status {
   font-weight: 700;
-  font-size: 9.5px;
+  font-size: 11px;
   padding: 1px 5px;
   border-radius: 3px;
 }
@@ -2825,7 +2827,7 @@ textarea {
 .history-sql {
   margin: 0;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   white-space: pre-wrap;
   word-break: break-word;
   color: var(--text-primary);
@@ -3217,7 +3219,7 @@ textarea {
 /* Data Grid Toolbar, WHERE/ORDER BY Bar & 13px / 26px Sizing (Screenshots 3, 4, 6) */
 /* In a narrow window the buttons take a second line, and the bar grows with them. */
 .dg-grid-toolbar {
-  min-height: 32px;
+  min-height: 36px;
   padding: 0 8px;
   gap: 4px;
 }
@@ -3288,8 +3290,8 @@ textarea {
 
 .grid-sql-filter-input::placeholder {
   color: var(--text-muted);
-  font-family: var(--font-mono);
-  letter-spacing: 0.03em;
+  font-style: italic;
+  opacity: 0.7;
 }
 
 /* Grid sizing & typography matching Screenshots 3, 4, 6 */
@@ -3809,7 +3811,7 @@ textarea {
 
 .ds-list-section {
   padding: 10px 12px 4px;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-secondary);
 }
 
@@ -3882,7 +3884,7 @@ textarea {
   border: none;
   background: transparent;
   color: var(--dg-match-blue);
-  font-size: 12.5px;
+  font-size: 13px;
   cursor: pointer;
   padding: 0;
 }
@@ -3996,11 +3998,11 @@ textarea {
 
 .ds-url-input {
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .ds-field-hint {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-muted);
 }
 
@@ -4035,7 +4037,7 @@ textarea {
   border: none;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 12.5px;
+  font-size: 13px;
   cursor: pointer;
 }
 
@@ -4083,7 +4085,7 @@ textarea {
   border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--bg-panel-alt);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.5;
 }
 
@@ -4112,7 +4114,7 @@ textarea {
   padding: 5px 10px;
   border-radius: 5px;
   background: var(--bg-panel-alt);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .ds-footer {
@@ -4229,7 +4231,7 @@ textarea {
 }
 
 .tree-connect-btn {
-  font-size: 10.5px;
+  font-size: 11px;
   padding: 0 6px !important;
   width: auto !important;
   height: 18px !important;
@@ -4240,7 +4242,7 @@ textarea {
 
 .explorer-toast {
   padding: 4px 10px;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-primary);
   background: var(--accent-soft);
   border-bottom: 1px solid var(--border-subtle);
@@ -4273,7 +4275,7 @@ textarea {
   border: 1px solid var(--border);
   background: var(--bg-input);
   color: var(--text-secondary);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 500;
   cursor: pointer;
 }
@@ -4381,7 +4383,7 @@ textarea {
 .dg-redis-table thead th {
   height: 28px;
   padding: 0 8px;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
 }
 
@@ -4538,7 +4540,7 @@ textarea {
   background: transparent;
   color: var(--text-primary);
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: 13px;
   text-align: left;
   padding: 4px 12px;
   cursor: pointer;
@@ -4692,7 +4694,7 @@ button.col-sort-icon:hover {
   background: var(--bg-selected);
 }
 .col-sort-rank {
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 600;
 }
 .grid-th.pinned {
@@ -4739,7 +4741,7 @@ button.col-sort-icon:hover {
   outline: none;
   background: transparent;
   color: var(--text-primary);
-  font-size: 13.5px;
+  font-size: 14px;
 }
 .search-everywhere-list {
   height: 380px;
@@ -4754,7 +4756,7 @@ button.col-sort-icon:hover {
   padding: 0 10px;
   border-radius: 5px;
   color: var(--text-primary);
-  font-size: 12.5px;
+  font-size: 13px;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -4772,7 +4774,7 @@ button.col-sort-icon:hover {
 .search-everywhere-detail {
   margin-left: auto;
   color: var(--text-muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 /* Quick Documentation */
@@ -4804,7 +4806,7 @@ button.col-sort-icon:hover {
 .quick-doc-body td.t,
 .quick-doc-body code {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .quick-doc-body ul {
   margin: 12px 0 0;
@@ -4862,7 +4864,7 @@ button.col-sort-icon:hover {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .param-row code {
   width: 130px;
@@ -4887,7 +4889,7 @@ button.col-sort-icon:hover {
   padding: 4px 6px;
   background: var(--bg-panel);
   color: var(--text-secondary);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   text-align: left;
   white-space: nowrap;
@@ -4930,7 +4932,7 @@ button.col-sort-icon:hover {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 18px;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .import-dialog td {
   font-size: 12px;
@@ -5051,7 +5053,7 @@ button.col-sort-icon:hover {
   fill: var(--text-muted);
 }
 .diagram-table text.mark {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
 }
 .diagram-table text.pk {
@@ -5125,7 +5127,7 @@ button.col-sort-icon:hover {
 .compare-side legend {
   padding: 0 4px;
   color: var(--text-secondary);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .compare-side select {
   flex: 1;
@@ -5147,7 +5149,7 @@ button.col-sort-icon:hover {
   border: 0;
   border-bottom: 2px solid transparent;
   color: var(--text-secondary);
-  font-size: 12.5px;
+  font-size: 13px;
   cursor: pointer;
 }
 .compare-tabs button.active {
@@ -5262,7 +5264,7 @@ button.col-sort-icon:hover {
 .compare-footer span {
   flex: 1;
   color: var(--text-muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 /* Chart of a result. The order of the colours keeps neighbours apart for colour-blind readers too. */
@@ -5430,7 +5432,7 @@ button.col-sort-icon:hover {
 .redis-server-btn {
   height: 24px;
   padding: 0 9px;
-  font-size: 11.5px;
+  font-size: 12px;
   white-space: nowrap;
 }
 .redis-server-foot {
@@ -5438,7 +5440,7 @@ button.col-sort-icon:hover {
   padding: 5px 12px;
   border-top: 1px solid var(--border-subtle);
   color: var(--text-muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .redis-sort-btn {
   padding: 0;
@@ -5466,7 +5468,7 @@ button.col-sort-icon:hover {
   min-height: 22px;
   margin-bottom: 3px;
   color: var(--text-secondary);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .redis-tls-file {
   position: relative;
@@ -5507,12 +5509,12 @@ button.col-sort-icon:hover {
   justify-content: space-between;
   gap: 8px;
   color: var(--text-secondary);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .redis-tls-kept .btn {
   height: 22px;
   padding: 0 8px;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 /* Redis memory analysis */
@@ -5617,7 +5619,7 @@ button.col-sort-icon:hover {
 .redis-pubsub-channels .btn {
   height: 22px;
   padding: 0 8px;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .redis-bottom {
   height: 100%;
@@ -5763,7 +5765,7 @@ button.col-sort-icon:hover {
 .http-verb {
   flex-shrink: 0;
   min-width: 38px;
-  font: 600 10px var(--font-mono);
+  font: 600 11px var(--font-mono);
   color: var(--text-secondary);
 }
 .tab-item .http-verb {
@@ -5844,7 +5846,7 @@ button.col-sort-icon:hover {
 }
 .http-mark {
   color: var(--accent);
-  font-size: 10.5px;
+  font-size: 11px;
 }
 .http-part {
   flex: 1;
@@ -5898,7 +5900,7 @@ button.col-sort-icon:hover {
   align-items: center;
   gap: 4px;
   color: var(--text-secondary);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .http-file-name {
   flex: 1;
@@ -6024,13 +6026,15 @@ button.col-sort-icon:hover {
 
 :root {
   --toolbar-h: 38px;
-  --rail-w: 42px;
+  --rail-w: 58px;
   --ide-statusbar-h: 26px;
   --tabbar-h: 34px;
   --editor-bar-h: 32px;
+  accent-color: var(--accent);
 }
 
 :root[data-theme='dark'] {
+  color-scheme: dark;
   --surface-elevated: #222b38;
   --surface-toolbar: #1c242f;
   --bg-tree-selected: rgba(255, 255, 255, 0.08);
@@ -6050,6 +6054,7 @@ button.col-sort-icon:hover {
 }
 
 :root[data-theme='light'] {
+  color-scheme: light;
   --surface-elevated: #f8fafc;
   --surface-toolbar: #f6f8fb;
   --bg-tree-selected: rgba(15, 23, 42, 0.075);
@@ -6135,9 +6140,43 @@ body,
   border: 1px solid var(--border);
   background: var(--bg-panel-alt);
   color: var(--text-secondary);
-  font-size: 11.5px;
+  font-size: 12px;
   cursor: pointer;
   transition: border-color 0.14s, background 0.14s, color 0.14s;
+}
+.ide-toolbar .cmd-search-pill {
+  flex: 0 1 340px;
+  min-width: 34px;
+}
+.cmd-search-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cmd-search-pill svg,
+.cmd-search-pill kbd {
+  flex: none;
+}
+@media (max-width: 860px) {
+  .cmd-search-pill kbd {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  .cmd-search-text {
+    display: none;
+  }
+  .ide-toolbar .cmd-search-pill {
+    flex: none;
+  }
+}
+.statusbar-place > span + span::before {
+  content: '›';
+  margin: 0 5px 0 0;
+  color: var(--text-muted);
 }
 .cmd-search-pill:hover {
   border-color: var(--border-focus);
@@ -6153,7 +6192,7 @@ body,
   padding: 1px 5px;
   border-radius: 4px;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.25;
   background: var(--bg-badge);
   border: 1px solid var(--border);
@@ -6163,25 +6202,46 @@ body,
 /* Tool Rail with live connection micro-dots */
 .tool-rail {
   width: var(--rail-w);
-  padding: 8px 0;
-  gap: 6px;
+  padding: 6px 0;
+  gap: 4px;
+  overflow: hidden auto;
+  scrollbar-width: none;
 }
 
 .rail-btn {
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
+  flex: none;
+  width: 52px;
+  height: 46px;
+  flex-direction: column;
+  gap: 4px;
+  border-radius: 8px;
 }
 .rail-btn.active::before {
-  left: -6px;
-  top: 6px;
-  bottom: 6px;
+  left: -3px;
+  top: 10px;
+  bottom: 10px;
   width: 3px;
+}
+.rail-icon {
+  position: relative;
+  display: inline-flex;
+}
+.rail-name {
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+}
+.rail-btn.active .rail-name {
+  font-weight: 600;
+}
+.rail-toggle {
+  margin-top: auto;
+  color: var(--text-muted);
 }
 .rail-live-dot {
   position: absolute;
-  right: 2px;
-  bottom: 2px;
+  right: -3px;
+  bottom: -2px;
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -6318,7 +6378,7 @@ body,
 
 .dg-count-quiet {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-muted);
   margin-left: 2px;
 }
@@ -6369,6 +6429,66 @@ body,
   color: var(--text-primary);
 }
 
+/* The ways to see the same rows, and the bar that saves the changes */
+.view-switch {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--bg-canvas);
+}
+.view-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: 500 12px var(--font-ui);
+  cursor: pointer;
+}
+.view-switch button:hover:not(:disabled) {
+  color: var(--text-primary);
+}
+.view-switch button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.view-switch button.active {
+  background: var(--bg-button);
+  color: var(--text-primary);
+}
+.view-switch button:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 0;
+}
+.pending-group {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+.pending-group .btn {
+  height: 26px;
+}
+.results-pane {
+  container-type: inline-size;
+}
+/* Where all of it does not fit in a line, the names go before a button does. */
+@container (max-width: 860px) {
+  .view-switch button span {
+    display: none;
+  }
+}
+@container (max-width: 1240px) {
+  .grid-toolbar-left:has(.pending-group) .view-switch button span {
+    display: none;
+  }
+}
 /* Calm DataGrip Explorer Tree: 25px rows, neutral selection, 2-color icon discipline */
 .dg-explorer .tree-row {
   height: 25px;
@@ -6376,7 +6496,7 @@ body,
   padding: 0 6px;
   gap: 6px;
   border-radius: 5px;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .dg-explorer .tree-row-section,
 .dg-explorer .tree-row-leaf {
@@ -6542,7 +6662,7 @@ body,
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-secondary);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .kept-problem {
   margin-bottom: 12px;
@@ -6571,7 +6691,7 @@ body,
   border-radius: 99px;
   background: var(--accent-soft);
   color: var(--text-secondary);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 500;
 }
 .gate-submit-btn {
@@ -6666,14 +6786,14 @@ body,
   padding: 0 7px 0 9px;
   gap: 6px;
   border-radius: 6px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
 }
 .run-kbd {
   background: rgba(0, 0, 0, 0.18);
   border-color: rgba(0, 0, 0, 0.18);
   color: inherit;
-  font-size: 9.5px;
+  font-size: 11px;
   padding: 0 4px;
 }
 
@@ -6689,7 +6809,7 @@ body,
   border: 1px solid var(--border);
   color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.03em;
   flex-shrink: 0;
@@ -6767,10 +6887,10 @@ body,
   border-radius: 7px;
   background: var(--bg-panel);
   border: 1px solid var(--border);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .explain-stat strong {
-  font-size: 10.5px;
+  font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--text-muted);
@@ -6814,14 +6934,14 @@ body,
   background: var(--hotspot-high-bg);
   border: 1px solid var(--hotspot-high);
   color: var(--hotspot-high);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.04em;
 }
 .explain-pct-pill {
   padding: 1px 6px;
   border-radius: 99px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   background: var(--bg-badge);
   color: var(--text-secondary);
@@ -6917,7 +7037,7 @@ body,
   gap: 3px;
 }
 .redis-memory-label {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -7121,7 +7241,7 @@ body,
   width: 270px;
   padding: 10px;
   gap: 8px;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .export-format {
   display: flex;
@@ -7188,4 +7308,38 @@ body,
 .cm-sql-name span {
   color: var(--syntax-ident) !important;
   font-weight: 400 !important;
+}
+
+.redis-cli-quick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+
+/* The lower panel of the Redis screen, shut: only its tabs stay. */
+.bottom-closed > .resize-handle-v {
+  height: 6px;
+  pointer-events: none;
+}
+.bottom-closed > [data-panel]:last-child {
+  flex: 0 0 36px !important;
+}
+.bottom-closed .redis-cli > :not(.redis-cli-header),
+.bottom-closed .redis-cli-header > :not([role='tablist']) {
+  display: none;
+}
+.bottom-closed .redis-cli-header {
+  border-bottom: none;
+}
+.empty-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.empty-state-actions .btn {
+  height: 28px;
+  padding: 0 12px;
 }

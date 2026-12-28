@@ -67,7 +67,7 @@ function natsReport(r, start = 0) {
     return `<p class="note error" role="alert">${natsProblem(r.status === "ok" ? "invalid" : r.status)}</p>`;
   }
   const total = r.total ?? r.streams.length;
-  if (!total) return `<p>${__("No streams returned for this connection.")} ${__("Create one under Manage, or check the account and domain.")}</p>`;
+  if (!total) return `<p>${__("No streams returned for this connection.")} ${__("Create one above, or check the account and domain.")}</p>`;
   const end = Math.min(start+nsPageSize,r.streams.length);
   const rows = r.streams.slice(start,end).map(s => `<tr><td><button type="button" class="ns-name" data-ns-stream="${esc(s.name)}">${esc(s.name)}</button>${/^KV_/.test(s.name) ? '<span class="ns-kind">KV</span>' : /^OBJ_/.test(s.name) ? `<span class="ns-kind">${__("Objects")}</span>` : ""}</td>
     <td>${nsNum(s.messages)}</td><td title="${esc(s.bytes)} B">${esc(nsBytes(s.bytes))}</td><td>${nsNum(s.first)}</td><td>${nsNum(s.last)}</td><td>${nsNum(s.consumers)}</td></tr>`).join("");

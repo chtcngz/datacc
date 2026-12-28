@@ -34,7 +34,8 @@ import {
   type GridOrder,
   type GridSelection,
 } from '../gridSelection';
-import { addCondition, conditionsFor, relatedRows, type RelatedRows } from '../cellCondition';
+import { addCondition, conditionsFor, filterExample, relatedRows, type RelatedRows } from '../cellCondition';
+import { ident } from '../tableSql';
 import { aggregate } from '../aggregates';
 import { columnMetaOf, columnsIn, editableCells, sourceTables, tableOf } from '../resultSource';
 import { defaultSpec, type ChartSpec } from '../chart';
@@ -85,7 +86,6 @@ import {
   FirstPageIcon,
   KeyIcon,
   LastPageIcon,
-  MinusIcon,
   MoreVerticalIcon,
   NextPageIcon,
   OrderByIcon,
@@ -100,7 +100,6 @@ import {
   SortBothIcon,
   SortDescIcon,
   StopIcon,
-  SubmitUpIcon,
   TransposeIcon,
   TrashIcon,
   TypeArrayIcon,
@@ -163,6 +162,9 @@ interface ResultsGridProps {
   onRefresh?: () => void;
   onCancel?: () => void;
   onViewDDL?: () => void;
+  /** Where the error stands in the console's text. */
+  errorPlace?: { line: number; col: number } | null;
+  onGoToError?: () => void;
   /** Describes the table, or one column of it. */
   onQuickDoc?: (column?: string) => void;
 }
@@ -451,6 +453,8 @@ export function ResultsGrid({
   onRefresh,
   onCancel,
   onViewDDL,
+  errorPlace,
+  onGoToError,
   onQuickDoc,
 }: ResultsGridProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -2146,7 +2150,7 @@ export function ResultsGrid({
           ref={whereInputRef}
           type="text"
           className="grid-sql-filter-input"
-          placeholder="status = 'settled' AND total_amount > 100"
+          placeholder={`Filter rows, e.g. ${filterExample(result?.columns)}`}
           aria-label="WHERE filter"
           value={whereDraft}
           onChange={(e) => setWhereDraft(e.target.value)}
@@ -2182,7 +2186,7 @@ export function ResultsGrid({
         <input
           type="text"
           className="grid-sql-filter-input"
-          placeholder="created_at DESC"
+          placeholder={`e.g. ${ident(result?.columns[0]?.name ?? 'id')} DESC`}
           aria-label="ORDER BY clause"
           value={orderDraft}
           onChange={(e) => setOrderDraft(e.target.value)}
@@ -2228,8 +2232,13 @@ export function ResultsGrid({
             <div className="results-error-meta">
               {error.detail && <div>Detail: {error.detail}</div>}
               {error.hint && <div>Hint: {error.hint}</div>}
-              {error.position ? <div>Position: {error.position}</div> : null}
+              {error.position && !errorPlace ? <div>Position: {error.position}</div> : null}
             </div>
+          )}
+          {errorPlace && onGoToError && (
+            <button type="button" className="btn results-error-go" onClick={onGoToError} title="Put the cursor there">
+              Go to line {errorPlace.line}, column {errorPlace.col}
+            </button>
           )}
           {isTableTab && onRefresh && (
             <button type="button" className="btn" style={{ marginTop: 10 }} onClick={onRefresh}>
@@ -2249,7 +2258,7 @@ export function ResultsGrid({
           <div className="empty-state-card">
             <TableIcon size={26} />
             <h3>Run a query or open a table</h3>
-            <p>Execute SQL with your keyboard or click any table in the Database Explorer to inspect and edit rows inline.</p>
+            <p>Click a table in the explorer to see and edit its rows, or write SQL and run it.</p>
             <div className="empty-state-chips">
               <span><kbd>{keyHint('Ctrl+↵')}</kbd> Run SQL</span>
               <span><kbd>F4</kbd> Open Data</span>
@@ -2336,44 +2345,42 @@ export function ResultsGrid({
                 onClick={onRefresh}
                 disabled={running}
                 title={keyHint('Reload page (Ctrl+F5)')}
+                aria-label="Reload page"
               >
-                <RefreshIcon size={13} />
+                <RefreshIcon size={14} />
               </button>
             )}
-            {running && onCancel ? (
-              <button
-                type="button"
-                className="btn btn-icon btn-danger dg-tb-btn"
-                onClick={onCancel}
-                title="Stop query"
-              >
-                <StopIcon size={10} />
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="btn btn-icon btn-ghost dg-tb-btn"
-                disabled
-                title="No active query"
-              >
-                <StopIcon size={10} />
+            {running && onCancel && (
+              <button type="button" className="btn btn-icon btn-danger dg-tb-btn" onClick={onCancel} title="Stop query" aria-label="Stop query">
+                <StopIcon size={11} />
               </button>
             )}
-
-            <span className="toolbar-sep" />
 
             {isEditableTable && (
               <>
                 <button
                   type="button"
-                  className="btn btn-icon btn-ghost dg-tb-btn"
+                  className="btn btn-ghost dg-text-btn"
                   onClick={onAddRow}
                   disabled={applying}
                   title="Add New Row (Alt+Insert)"
                   aria-label="Add Row"
                 >
-                  <PlusIcon size={13} />
+                  <PlusIcon size={14} />
+                  <span>Row</span>
                 </button>
+                {onDuplicateRows && (
+                  <button
+                    type="button"
+                    className="btn btn-icon btn-ghost dg-tb-btn"
+                    disabled={applying || !selectedCell}
+                    onClick={duplicateSelectedRows}
+                    title={keyHint('Duplicate Row (Ctrl+D)')}
+                    aria-label="Duplicate Row"
+                  >
+                    <DuplicateIcon size={14} />
+                  </button>
+                )}
                 <button
                   type="button"
                   className={`btn btn-icon btn-ghost dg-tb-btn${selectedAllDeleted ? '' : ' btn-remove'}`}
@@ -2386,90 +2393,52 @@ export function ResultsGrid({
                   }
                   aria-label="Delete or Restore Row"
                 >
-                  {selectedAllDeleted ? <UndoIcon size={12} /> : <MinusIcon size={13} />}
+                  {selectedAllDeleted ? <UndoIcon size={14} /> : <TrashIcon size={14} />}
                 </button>
               </>
             )}
-            {canEdit && (
-              <>
-                <button
-                  type="button"
-                  className="btn btn-icon btn-ghost dg-tb-btn"
-                  disabled={applying || pendingCounts.total === 0}
-                  onClick={() => {
-                    setEditing(null);
-                    onRevertChanges();
-                  }}
-                  title="Revert pending changes"
-                  aria-label="Revert"
-                >
-                  <UndoIcon size={12} />
-                </button>
-                <button
-                  type="button"
-                  className={`btn btn-icon dg-tb-btn${pendingCounts.total > 0 ? ' btn-execute' : ' btn-ghost'}`}
-                  disabled={applying || pendingCounts.total === 0}
-                  onClick={onApplyChanges}
-                  title={keyHint('Submit changes (Ctrl+Enter / Ctrl+S)')}
-                  aria-label="Submit"
-                >
-                  {applying ? (
-                    <span className="spinner" style={{ borderTopColor: '#fff' }} />
-                  ) : (
-                    <SubmitUpIcon size={12} />
-                  )}
-                </button>
-              </>
-            )}
-            {isEditableTable && (
-              <>
-                {onDuplicateRows && (
-                  <button
-                    type="button"
-                    className="btn btn-icon btn-ghost dg-tb-btn"
-                    disabled={applying || !selectedCell}
-                    onClick={duplicateSelectedRows}
-                    title={keyHint('Duplicate Row (Ctrl+D)')}
-                    aria-label="Duplicate Row"
-                  >
-                    <DuplicateIcon size={12} />
-                  </button>
-                )}
-              </>
-            )}
-
-            {pendingCounts.total > 0 && (
-              <>
-                <span className="pending-badge">{formatPendingSummary(pendingCounts)}</span>
-                <button
-                  type="button"
-                  className="btn"
-                  style={{ height: 22, padding: '0 6px', fontSize: 11 }}
-                  onClick={() => setShowPreviewModal(true)}
-                  disabled={applying}
-                  title="Preview DML SQL transaction"
-                >
-                  <EyeIcon size={11} />
-                  <span>DML</span>
-                </button>
-              </>
+            {isTableTab && !isEditableTable && (
+              <span className="edit-badge readonly" title={result.table?.readOnlyReason ?? 'Read-only query'}>
+                Read-only
+              </span>
             )}
 
             <span className="toolbar-sep" />
 
-            {isTableTab && (
-            <span className="dg-tx-label" title={isEditableTable ? `Editable table ${result.table?.schema}.${result.table?.name}` : result.table?.readOnlyReason ?? 'Read-only query'}>
-              Tx: Auto
-            </span>
-            )}
-
-            {onViewDDL && (
+            <div className="view-switch" role="group" aria-label="View">
+              <button type="button" className={view === 'grid' ? 'active' : ''} aria-pressed={view === 'grid'} onClick={() => setView('grid')} title="Rows and columns">
+                <TableIcon size={14} />
+                <span>Grid</span>
+              </button>
               <button
                 type="button"
-                className="btn btn-ghost dg-text-btn"
-                onClick={onViewDDL}
-                title={keyHint('View table DDL (Ctrl+B)')}
+                className={view === 'record' ? 'active' : ''}
+                aria-pressed={view === 'record'}
+                onClick={toggleRecord}
+                title={keyHint('Record view: one row, its columns below each other (Ctrl+Shift+Enter)')}
               >
+                <RecordIcon size={14} />
+                <span>Record</span>
+              </button>
+              <button type="button" className={view === 'transpose' ? 'active' : ''} aria-pressed={view === 'transpose'} onClick={() => setView((v) => (v === 'transpose' ? 'grid' : 'transpose'))} title="Transpose view (rows as columns)">
+                <TransposeIcon size={14} />
+                <span>Transpose</span>
+              </button>
+              <button
+                type="button"
+                className={view === 'chart' ? 'active' : ''}
+                aria-pressed={view === 'chart'}
+                disabled={!chartSpec}
+                onClick={() => setView((v) => (v === 'chart' ? 'grid' : 'chart'))}
+                title={chartSpec ? 'Chart of the rows shown' : 'A chart needs a column of numbers'}
+              >
+                <ChartIcon size={14} />
+                <span>Chart</span>
+              </button>
+            </div>
+
+            {onViewDDL && (
+              <button type="button" className="btn btn-ghost dg-text-btn" onClick={onViewDDL} title={keyHint('View table DDL (Ctrl+B)')}>
                 DDL
               </button>
             )}
@@ -2482,46 +2451,51 @@ export function ResultsGrid({
                 window.requestAnimationFrame(() => quickFilterInputRef.current?.focus());
               }}
               title={keyHint('Toggle quick search bar (Ctrl+F)')}
+              aria-label="Find in grid"
             >
-              <SearchIcon size={13} />
+              <SearchIcon size={14} />
             </button>
 
-            <button
-              type="button"
-              className={`btn btn-icon btn-ghost dg-tb-btn${view === 'transpose' ? ' active-tb' : ''}`}
-              onClick={() => setView((v) => (v === 'transpose' ? 'grid' : 'transpose'))}
-              title="Transpose view (rows as columns)"
-            >
-              <TransposeIcon size={13} />
-            </button>
-
-            <button
-              type="button"
-              className={`btn btn-icon btn-ghost dg-tb-btn${view === 'record' ? ' active-tb' : ''}`}
-              onClick={toggleRecord}
-              title={keyHint('Record view: one row, its columns below each other (Ctrl+Shift+Enter)')}
-            >
-              <RecordIcon size={13} />
-            </button>
-
-            <button
-              type="button"
-              className={`btn btn-icon btn-ghost dg-tb-btn${view === 'chart' ? ' active-tb' : ''}`}
-              disabled={!chartSpec}
-              onClick={() => setView((v) => (v === 'chart' ? 'grid' : 'chart'))}
-              title={chartSpec ? 'Chart of the rows shown' : 'A chart needs a column of numbers'}
-            >
-              <ChartIcon size={13} />
-            </button>
-
-            <button
-              type="button"
-              className={`btn btn-icon btn-ghost dg-tb-btn${showValuePanel ? ' active-tb' : ''}`}
-              onClick={() => setShowValuePanel((v) => !v)}
-              title="Toggle right Value Editor panel"
-            >
-              <SidebarRightIcon size={13} />
-            </button>
+            {canEdit && pendingCounts.total > 0 && (
+              <div className="pending-group">
+                <button
+                  type="button"
+                  className="btn btn-execute"
+                  disabled={applying}
+                  onClick={onApplyChanges}
+                  title={keyHint('Submit changes (Ctrl+Enter / Ctrl+S)')}
+                  aria-label="Submit"
+                >
+                  {applying ? <span className="spinner" style={{ borderTopColor: '#fff' }} /> : <CheckIcon size={13} />}
+                  <span>
+                    Save {pendingCounts.total} {pendingCounts.total === 1 ? 'change' : 'changes'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={applying}
+                  onClick={() => {
+                    setEditing(null);
+                    onRevertChanges();
+                  }}
+                  title="Revert pending changes"
+                  aria-label="Revert"
+                >
+                  <UndoIcon size={13} />
+                  <span>Revert</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => setShowPreviewModal(true)}
+                  disabled={applying}
+                  title={`Preview DML SQL transaction (${formatPendingSummary(pendingCounts)})`}
+                >
+                  <span>Preview SQL</span>
+                </button>
+              </div>
+            )}
 
             {showSearchBar && (
               <div className="grid-filter-box">
@@ -2578,8 +2552,9 @@ export function ResultsGrid({
                 className={`btn btn-icon btn-ghost dg-tb-btn${hiddenCols.size > 0 ? ' active-tb' : ''}`}
                 onClick={() => setShowColMenu((v) => !v)}
                 title="Show / hide columns"
+                aria-label="Show / hide columns"
               >
-                <EyeIcon size={13} />
+                <EyeIcon size={14} />
               </button>
               {showColMenu && (
                 <div className="export-menu col-vis-menu" role="menu">
@@ -2619,6 +2594,16 @@ export function ResultsGrid({
                 </div>
               )}
             </div>
+            <button
+              type="button"
+              className={`btn btn-icon btn-ghost dg-tb-btn${showValuePanel ? ' active-tb' : ''}`}
+              onClick={() => setShowValuePanel((v) => !v)}
+              title="Toggle right Value Editor panel"
+              aria-label="Value panel"
+              aria-pressed={showValuePanel}
+            >
+              <SidebarRightIcon size={14} />
+            </button>
           </div>
         </div>
       )}
@@ -2652,7 +2637,7 @@ export function ResultsGrid({
               </span>
               <span style={{ fontWeight: 400 }}>— Pending changes preserved</span>
             </div>
-            <div className="status-mono" style={{ fontSize: 11.5, wordBreak: 'break-word' }}>
+            <div className="status-mono" style={{ fontSize: 12, wordBreak: 'break-word' }}>
               {mutateError.message}
               {mutateError.detail ? ` | Detail: ${mutateError.detail}` : ''}
               {mutateError.hint ? ` | Hint: ${mutateError.hint}` : ''}
@@ -3055,7 +3040,7 @@ export function ResultsGrid({
 
                   {showJsonTree && selectedInfo.editable && (
                     <div className="value-editor-tools">
-                      <button type="button" className="btn" style={{ height: 21, fontSize: 10.5 }} onClick={() => setValueEditing(selectedKey)}>
+                      <button type="button" className="btn" style={{ height: 21, fontSize: 11 }} onClick={() => setValueEditing(selectedKey)}>
                         Edit
                       </button>
                     </div>
@@ -3063,14 +3048,14 @@ export function ResultsGrid({
                   {(selectedCanFormatJSON || selectedIsJson) && !showJsonTree && selectedInfo.editable && (
                     <div className="value-editor-tools">
                       {editsJsonText && isJsonText(valueDraft) && (
-                        <button type="button" className="btn" style={{ height: 21, fontSize: 10.5 }} onClick={() => setValueEditing(null)}>
+                        <button type="button" className="btn" style={{ height: 21, fontSize: 11 }} onClick={() => setValueEditing(null)}>
                           View
                         </button>
                       )}
                       <button
                         type="button"
                         className="btn"
-                        style={{ height: 21, fontSize: 10.5 }}
+                        style={{ height: 21, fontSize: 11 }}
                         onClick={() => handleFormatValueJSON(true)}
                       >
                         Format JSON
@@ -3078,7 +3063,7 @@ export function ResultsGrid({
                       <button
                         type="button"
                         className="btn"
-                        style={{ height: 21, fontSize: 10.5 }}
+                        style={{ height: 21, fontSize: 11 }}
                         onClick={() => handleFormatValueJSON(false)}
                       >
                         Minify
@@ -3126,7 +3111,7 @@ export function ResultsGrid({
                             <button
                               type="button"
                               className="btn"
-                              style={{ height: 22, fontSize: 10.5 }}
+                              style={{ height: 22, fontSize: 11 }}
                               onClick={() => handleValueSpecial(null)}
                             >
                               Set NULL
@@ -3136,7 +3121,7 @@ export function ResultsGrid({
                             <button
                               type="button"
                               className="btn"
-                              style={{ height: 22, fontSize: 10.5 }}
+                              style={{ height: 22, fontSize: 11 }}
                               onClick={() => handleValueSpecial(undefined)}
                             >
                               Set DEFAULT
@@ -3146,7 +3131,7 @@ export function ResultsGrid({
                         <button
                           type="button"
                           className="btn btn-primary"
-                          style={{ height: 22, fontSize: 10.5 }}
+                          style={{ height: 22, fontSize: 11 }}
                           onClick={handleApplyValueEditor}
                           title={keyHint('Apply value to cell (Ctrl+Enter)')}
                         >
