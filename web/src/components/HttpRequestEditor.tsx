@@ -3,6 +3,7 @@ import { JsonEditor } from './JsonEditor';
 import { METHODS, prettyJson, type HttpAuth, type HttpDraft } from '../httpRequest';
 import { HttpRows, MAX_FILE, readHttpFile } from './HttpRows';
 import { PlayIcon } from './Icons';
+import { keyHint } from '../keyHint';
 
 type Part = 'params' | 'headers' | 'auth' | 'body' | 'options';
 
@@ -100,12 +101,12 @@ export function HttpRequestEditor({ draft, sending, onChange, onSend, onCancel, 
             Cancel
           </button>
         ) : (
-          <button key="send" type="submit" className="btn btn-execute http-send-btn" title="Send request (Ctrl+Enter)">
+          <button key="send" type="submit" className="btn btn-execute http-send-btn" title={keyHint('Send request (Ctrl+Enter)')}>
             <PlayIcon size={11} />
             <span>Send</span>
           </button>
         )}
-        <button type="button" className="btn" onClick={onSave} title="Save into a collection (Ctrl+S)">
+        <button type="button" className="btn" onClick={onSave} title={keyHint('Save into a collection (Ctrl+S)')}>
           Save
         </button>
         <button type="button" className="btn" onClick={onCopyCurl} title="Copy as a curl command, with its login">

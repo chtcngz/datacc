@@ -120,6 +120,7 @@ import type {
   TableInfo,
   ThemeMode,
 } from './types';
+import { keyHint } from './keyHint';
 
 type AppStage = 'loading' | 'auth' | 'connect' | 'ide' | 'ended';
 
@@ -2250,7 +2251,7 @@ export default function App() {
         ? [action('Open API Client', ' · HTTP', <HttpIcon size={13} />, () => setActiveEngine('http'))]
         : []),
       action('New Console', '', <PlusIcon size={13} />, () => handleAddTab()),
-      action('Query History', ' · Ctrl+Alt+E', <ClockIcon size={13} />, () => setShowHistory(true)),
+      action('Query History', keyHint(' · Ctrl+Alt+E'), <ClockIcon size={13} />, () => setShowHistory(true)),
       action('Refresh Schema', '', <RefreshIcon size={13} />, () => reloadSchemas(includeSystem)),
       action('Toggle Theme', '', <SunIcon size={13} />, handleToggleTheme),
       action('Toggle Explorer', '', <DatabaseIcon size={13} />, () => setShowExplorer((v) => !v)),

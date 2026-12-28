@@ -42,6 +42,7 @@ import { findTable, objectAt, parseTableRefs, type SqlObject } from '../sqlObjec
 import { intellijKeys } from '../editorKeys';
 import { sqlNames } from '../sqlNames';
 import { errorRange, extractActiveStatement, findActiveStatementSpan } from '../sqlStatement';
+import { keyHint, MAC } from '../keyHint';
 
 export interface CursorPosition {
   line: number;
@@ -156,10 +157,10 @@ const PG_FUNCTIONS = [
 
 const AC_TIPS = [
   'Press Ctrl+. to choose the selected (or first) suggestion and insert a dot afterwards',
-  'Ctrl+Down and Ctrl+Up will move caret down and up in the editor',
+  ...(MAC ? [] : ['Ctrl+Down and Ctrl+Up will move caret down and up in the editor']), // macOS has these keys itself
   'Press Ctrl+Enter to execute the statement under the cursor',
   'Press Ctrl+Space anytime to open schema-aware SQL completion',
-];
+].map((tip) => keyHint(tip));
 
 let sharedTipIndex = 0;
 
