@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // One locked table must not keep the whole tree from loading.
@@ -30,6 +31,7 @@ func TestSchemaLoadsWhileATableIsLocked(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// A lock taken between the look at the locks and the read costs one short wait, not the 5 s of the connection.
 		if took := time.Since(start); took > time.Second {
 			t.Errorf("waited %s", took)
 		}
@@ -79,6 +81,19 @@ func TestSchemaLoadsWhileATableIsLocked(t *testing.T) {
 	holder := other(t, params, "tree holder")
 	mustExec(t, holder, "BEGIN; LOCK TABLE tl.held IN ACCESS EXCLUSIVE MODE")
 	check("held")
+	// Locked just after the locks were read: the first look does not know of it.
+	looks := 0
+	readLocked = func(ctx context.Context, pool *pgxpool.Pool) ([]uint32, error) {
+		if looks++; looks == 1 {
+			return []uint32{}, nil
+		}
+		return lockedRelations(ctx, pool)
+	}
+	defer func() { readLocked = lockedRelations }()
+	check("locked meanwhile")
+	if looks != 2 {
+		t.Errorf("looked at the locks %d times", looks)
+	}
 	mustExec(t, holder, "ROLLBACK")
 
 	// An ALTER TABLE that waits itself makes everyone else wait behind it.
