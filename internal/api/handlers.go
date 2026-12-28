@@ -407,7 +407,7 @@ func hintOf(e *pgconn.PgError) string {
 	case "25006":
 		return "This data source is read-only. That is a setting of the data source (Options)."
 	case "55P03":
-		return "Someone else's open transaction holds a lock on this. Try again later; the time limit is a setting of the data source (Options)."
+		return "Someone else's open transaction holds a lock on this. Server (top right) shows which, and can end it; the time limit is a setting of the data source (Options)."
 	}
 	return ""
 }

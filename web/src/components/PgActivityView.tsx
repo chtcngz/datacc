@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, fetchPgActivity, stopPgBackend } from '../api';
 import { writeClipboard } from '../clipboard';
 import { activityCounts, activityRows, formatSpan, lockText, stateOf, stopKind, timeOf, waitText, type BackendState } from '../serverActivity';
+import { CloseIcon } from './Icons';
 import type { PgActivity, PgBackend } from '../types';
 
 /** The pause between two looks, and by how much longer than a look it is on a server that answers slowly. */
@@ -157,7 +158,7 @@ export function PgActivityView({ onOpenSql, onAuthError }: PgActivityViewProps) 
         <table className="redis-kv-table dg-redis-table pg-table">
           <thead>
             <tr>
-              <th style={{ width: 172 }}>State</th>
+              <th style={{ width: 196 }}>State</th>
               <th style={{ width: 84 }} className="num">For</th>
               <th style={{ width: 74 }} className="num">PID</th>
               <th style={{ width: 210 }}>Who</th>
@@ -218,15 +219,21 @@ export function PgActivityView({ onOpenSql, onAuthError }: PgActivityViewProps) 
       {shown && (
         <div className="pg-detail" role="region" aria-label={`Connection ${shown.pid}`}>
           <div className="pg-detail-head">
-            <span className="pg-detail-who">{whoText(shown)}</span>
+            <span className="pg-detail-who">
+              <span className="status-mono">{shown.pid}</span> · {whoText(shown)}
+            </span>
             <button type="button" className="btn redis-server-btn" disabled={!shown.query} onClick={() => void writeClipboard(shown.query).catch(() => {})}>
               Copy query
             </button>
             <button type="button" className="btn redis-server-btn" disabled={!shown.query} onClick={() => onOpenSql(`Query of ${shown.pid}`, shown.query, shown.database)}>
               Open in console
             </button>
+            <span className="toolbar-sep" />
             {stopKind(shown) === 'cancel' && stopButton(shown, 'cancel', 'detail')}
             {stopButton(shown, 'terminate', 'detail')}
+            <button type="button" className="btn btn-icon btn-ghost" onClick={() => setSelected(null)} title="Close the details" aria-label="Close the details">
+              <CloseIcon size={12} />
+            </button>
           </div>
           <div className="pg-detail-facts">
             {factsOf(shown).map((f) => (

@@ -7374,6 +7374,10 @@ body,
 .modal-card.pg-server-modal {
   max-width: 1240px;
 }
+.pg-server-modal .redis-stat-card {
+  padding: 5px 11px;
+  gap: 0;
+}
 .pg-server-title {
   display: flex;
   align-items: center;
@@ -7470,6 +7474,7 @@ body,
 }
 .pg-wait {
   flex-shrink: 0;
+  margin-left: auto;
   max-width: 45%;
   overflow: hidden;
   text-overflow: ellipsis;
