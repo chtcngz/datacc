@@ -4784,6 +4784,10 @@ button.col-sort-icon:hover {
   font-weight: 600;
   white-space: nowrap;
 }
+.search-everywhere-list > * + .se-head,
+.search-everywhere-list > * + * > .se-head {
+  margin-top: 8px;
+}
 .se-note {
   display: flex;
   align-items: center;
@@ -6211,7 +6215,7 @@ body,
   transition: border-color 0.14s, background 0.14s, color 0.14s;
 }
 .ide-toolbar .cmd-search-pill {
-  flex: 0 1 340px;
+  flex: 0 1 380px;
   min-width: 34px;
 }
 .cmd-search-text {

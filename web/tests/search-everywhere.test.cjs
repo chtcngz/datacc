@@ -89,7 +89,7 @@ test("names of every server are found while one types, and opened with the keybo
   assert.equal(seen.outside, 0);
   assert.equal(seen.more, "7 more");
   assert.deepEqual(seen.kafkaTab, ["Kafka topics", 11, true]);
-  assert.deepEqual(seen.redisTab, ["Redis keys", "> order:9 · string in db2", "order:10 · hash in db2"]);
+  assert.deepEqual(seen.redisTab, ["Redis keys", "Redis keys · All 40 keys looked at", "> order:9 · string in db2", "order:10 · hash in db2"]);
   assert.equal(seen.closed, true);
   assert.deepEqual(seen.recent, ["> orders · shop.public", "Reorder · shop.public", 0]);
   assert.deepEqual(seen.opened, ["redis order:10"]);

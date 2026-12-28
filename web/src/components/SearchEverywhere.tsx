@@ -205,6 +205,8 @@ export function SearchEverywhere({
       );
       if (s.error) return <><span className="se-error" title={s.error}>{s.error}</span> {again('Try again')}</>;
       if (s.more) return <>{count(s.scanned)} of {count(s.dbSize)} keys looked at {again('Look further')}</>;
+      // In its own list the line stays, so that the rows do not move when the search ends.
+      if (tab === 'redis') return <>All {count(s.dbSize)} keys looked at</>;
     }
     const list = kind === 'kafka' ? topics : kind === 'nats' ? streams : null;
     if (list && looked(kind)) {
@@ -312,7 +314,7 @@ export function SearchEverywhere({
           {grouped && <span><kbd>Tab</kbd> Next list</span>}
           <span><kbd>Esc</kbd> Close</span>
           <span className="se-count">
-            {!headed && total > LIST_LIMIT ? `${LIST_LIMIT} of ${count(total)}` : count(total)} {total === 1 ? 'result' : 'results'}
+            {`${!headed && total > LIST_LIMIT ? `${LIST_LIMIT} of ${count(total)}` : count(total)} ${total === 1 ? 'result' : 'results'}`}
           </span>
         </div>
       </div>
