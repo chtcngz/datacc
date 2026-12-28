@@ -29,7 +29,8 @@ type topic struct {
 
 // A partition without a leader or a denied topic is reported in place. It
 // must not hide the rest of the cluster when a broker is down.
-func listTopics(details kadm.TopicDetails) []topic {
+func listTopics(details kadm.TopicDetails, brokers kadm.BrokerDetails) []topic {
+	up := alive(brokers)
 	problem := func(err error) string {
 		if err == nil {
 			return ""
@@ -40,11 +41,25 @@ func listTopics(details kadm.TopicDetails) []topic {
 	for _, t := range details.Sorted() {
 		row := topic{t.ID.String(), t.Topic, problem(t.Err), []partition{}}
 		for _, p := range t.Partitions.Sorted() {
-			row.Partitions = append(row.Partitions, partition{p, problem(p.Err)})
+			why := problem(p.Err)
+			// Redpanda goes on naming a stopped broker as the leader.
+			if why == "" && p.Leader >= 0 && !up[p.Leader] {
+				why = fmt.Sprintf("LEADER_NOT_AVAILABLE: broker %d, which leads this partition, is not in the cluster now", p.Leader)
+			}
+			row.Partitions = append(row.Partitions, partition{p, why})
 		}
 		topics = append(topics, row)
 	}
 	return topics
+}
+
+// alive holds the brokers the cluster lists: one that is down is left out.
+func alive(brokers kadm.BrokerDetails) map[int32]bool {
+	up := map[int32]bool{}
+	for _, b := range brokers {
+		up[b.NodeID] = true
+	}
+	return up
 }
 
 func (s *session) query(ctx context.Context, path string, q url.Values) (any, error) {
@@ -55,7 +70,7 @@ func (s *session) query(ctx context.Context, path string, q url.Values) (any, er
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"topics": listTopics(m.Topics), "brokers": m.Brokers, "cluster": m.Cluster, "manage": s.params.Manage, "registry": s.params.Registry != ""}, nil
+		return map[string]any{"topics": listTopics(m.Topics, m.Brokers), "brokers": m.Brokers, "cluster": m.Cluster, "manage": s.params.Manage, "registry": s.params.Registry != ""}, nil
 	case "/health":
 		return s.brokers(ctx)
 	case "/members":

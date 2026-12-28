@@ -1,6 +1,7 @@
 package kafka
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -231,14 +232,13 @@ func topicStats(ctx context.Context, a *kadm.Client, t string, q url.Values) (an
 		if len(set) == 0 {
 			return nil, errors.New("missing topic partitions")
 		}
+		// A broker that is down must not hide what the others hold. The screen names those without an answer.
 		dirs, err := a.DescribeAllLogDirs(ctx, set)
-		if err != nil {
-			return nil, err
-		}
 		sizes := map[int32]int64{}
 		for _, d := range dirs {
-			if err = d.Error(); err != nil {
-				return nil, err
+			if e := d.Error(); e != nil {
+				err = cmp.Or(err, e)
+				continue
 			}
 			d.EachPartition(func(p kadm.DescribedLogDirPartition) {
 				if p.Topic == t {
@@ -247,7 +247,7 @@ func topicStats(ctx context.Context, a *kadm.Client, t string, q url.Values) (an
 			})
 		}
 		if len(sizes) == 0 {
-			return nil, errors.New("no log directory data")
+			return nil, cmp.Or(err, errors.New("no log directory data"))
 		}
 		return sizes, nil
 	case "config", "settings":

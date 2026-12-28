@@ -37,7 +37,7 @@ async function scanAll(){
   const ctrl=scan=new AbortController(), t=selected, f=filterSpec(), signal=ctrl.signal;
   $("cancelScan").disabled=false;
   $("table").classList.toggle("all",true);$("table").hidden=false;
-  let checked=0, found=0, completed=0, bytes=0, next=0;
+  let checked=0, found=0, completed=0, bytes=0, next=0;const unread=[];
   const progress=()=> (turkish?"Taranan kayıt":"Scanned")+" "+checked+", "+(turkish?"eşleşme":"matches")+" "+found+", partition "+completed+"/"+t.Partitions.length;
   const append=el=>{
     bytes+=el.payloadSize;
@@ -52,7 +52,8 @@ async function scanAll(){
       while(next<t.Partitions.length){
         const p=t.Partitions[next++].Partition;
         let at=starts?starts[p]:"first";
-        if(ends[p]==null || at==null)throw Error(T("Partition unavailable")+" · "+p);
+        // One without a leader must not hide what the others hold; the scan then ends as incomplete.
+        if(ends[p]==null || at==null){unread.push(p);continue;}
         while(at==="first"||BigInt(at)<BigInt(ends[p])){
           const path="records?"+new URLSearchParams({id:t.ID,cluster,topic:t.Name,partition:p,offset:at,schema:$("schema").checked?"1":"0"});
           const page=await apiGet(path,signal);
@@ -72,6 +73,7 @@ async function scanAll(){
       }
     }
     await Promise.all([run(),run()]);
+    if(unread.length)throw Error(T("Partitions that cannot be read")+": "+unread.sort((a,b)=>a-b).join(", "));
     if(!signal.aborted)notice(T("End of scan")+" · "+progress());
   }catch(e){
     if(scan===ctrl){ctrl.abort();notice((turkish?"Eksik tarama":"Incomplete scan")+" · "+progress()+" · "+e.message,true);}
@@ -119,6 +121,19 @@ function trackLag(name,rows){
   }).catch(e=>{if(epoch===lagEpoch)$("lagData").append(node("p",e.message));});
   whenIdle(10000,()=>epoch===lagEpoch&&group===name,()=>view!=="groups"||following||!!scan||!!loading||document.hidden,id=>lagTimer=id,showLag);
 }
+// Which brokers hold replicas but are gone, and which partitions lack a copy. Redpanda
+// goes on counting a stopped broker as in sync, so only the listed ones count.
+function replicaState(topics,brokers){
+  const up=new Set((brokers||[]).map(b=>b.NodeID)),away=new Set(),missing=[];
+  for(const x of topics){
+    const partitions=x.Partitions.filter(p=>{
+      for(const id of p.Replicas||[])if(!up.has(id))away.add(id);
+      return p.Leader<0||(p.ISR||[]).filter(id=>up.has(id)).length<(p.Replicas||[]).length;
+    }).map(p=>p.Partition);
+    if(partitions.length)missing.push({name:x.Name,partitions});
+  }
+  return {away:[...away].sort((a,b)=>a-b),missing};
+}
 async function monitor(){
   clearTimeout(monitorTimer);const epoch=++monitorEpoch,t=selected;
   let known=false,measured=false;
@@ -127,15 +142,18 @@ async function monitor(){
     const meta=await apiGet("cluster");
     if(epoch!==monitorEpoch)return;
     if(meta.cluster!==cluster)throw Error("Cluster changed");
-    const urp=meta.topics.flatMap(x=>x.Partitions.filter(p=>p.Leader<0||(p.ISR||[]).length<(p.Replicas||[]).length).map(p=>x.Name+"/"+p.Partition));
-    const replicas=node("p",urp.length?T("Partitions missing a replica")+" ("+urp.length+"): "+urp.join(", "):T("All partitions are fully replicated"));
+    const {away,missing}=replicaState(meta.topics,meta.brokers),count=missing.reduce((n,x)=>n+x.partitions.length,0);
+    const replicas=node("p",count?T("Partitions missing a replica")+" ("+count+"): "+missing.map(x=>x.name+" ["+x.partitions.join(", ")+"]").join(", "):T("All partitions are fully replicated"));
     const unseen=meta.topics.filter(x=>x.Problem).map(x=>x.Name);
-    if(unseen.length)replicas.textContent=(urp.length?replicas.textContent+". ":"")+T("Topics that could not be checked")+" ("+unseen.length+"): "+unseen.join(", ");
-    replicas.className="state"+(urp.length||unseen.length?" bad":"");
+    if(unseen.length)replicas.textContent=(count?replicas.textContent+". ":"")+T("Topics that could not be checked")+" ("+unseen.length+"): "+unseen.join(", ");
+    replicas.className="state"+(count||unseen.length?" bad":"");
     $("health").replaceChildren(grid([["Broker"],["Address"],["State"]],health.map(b=>{
       const state=node("span",b.Status);state.className="state"+(b.Status==="OK"?"":" bad");
       return ["#"+b.ID,b.Address,state];
-    })),node("p",""),replicas);
+    }).concat(away.map(id=>{
+      const state=node("span",T("Not in the cluster now, yet it holds replicas"));state.className="state bad";
+      return ["#"+id,"–",state];
+    }))),node("p",""),replicas);
     known=true;
     if(t){
       const ends=await apiGet(topicPath(t,"end"));
@@ -149,7 +167,9 @@ async function monitor(){
       lastRate={now,total,count:Object.keys(ends).length};measured=true;
       const sizes=await apiGet(topicPath(t,"disk"));
       if(epoch!==monitorEpoch)return;
-      $("storage").textContent=t.Name+(turkish?" diskte (replikalar dahil): ":" on disk (including replicas): ")+Object.entries(sizes).map(([id,n])=>"broker #"+id+" "+(n/1048576).toFixed(2)+" MiB").join(", ");
+      const held=meta.topics.find(x=>x.Name===t.Name)?.Partitions.flatMap(p=>p.Replicas||[])||[];
+      const silent=[...new Set(held)].filter(id=>!(id in sizes)).sort((a,b)=>a-b);
+      $("storage").textContent=t.Name+(turkish?" diskte (replikalar dahil): ":" on disk (including replicas): ")+Object.entries(sizes).map(([id,n])=>"broker #"+id+" "+(n/1048576).toFixed(2)+" MiB").concat(silent.map(id=>"broker #"+id+" "+T("no answer"))).join(", ");
     }
   }catch(e){
     if(epoch!==monitorEpoch)return;

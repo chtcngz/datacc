@@ -91,7 +91,10 @@ func (s *session) apply(ctx context.Context, c change) (string, error) {
 	}
 	t, ok := meta.Topics[c.Topic]
 	if c.Action == "create" {
-		if ok || c.Partitions < 1 || c.Replicas < 1 || int(c.Replicas) > len(meta.Brokers) {
+		if int(c.Replicas) > len(meta.Brokers) {
+			return "", fmt.Errorf("a replication factor of %d needs as many brokers, and the cluster has %d now", c.Replicas, len(meta.Brokers))
+		}
+		if ok || c.Partitions < 1 || c.Replicas < 1 {
 			return "", errors.New("check name, partitions and replication factor")
 		}
 		if _, err := a.CreateTopic(ctx, c.Partitions, c.Replicas, nil, c.Topic); err != nil {
@@ -135,6 +138,10 @@ func (s *session) apply(ctx context.Context, c change) (string, error) {
 		if strings.TrimSpace(c.Config) == "" {
 			return "", errors.New("missing configuration key")
 		}
+		before, e := topicValue(ctx, a, c)
+		if e != nil {
+			return "", e
+		}
 		res, e := a.AlterTopicConfigs(ctx, []kadm.AlterConfig{{Op: kadm.SetConfig, Name: c.Config, Value: &c.Setting}}, c.Topic)
 		if e != nil {
 			return "", e
@@ -142,7 +149,13 @@ func (s *session) apply(ctx context.Context, c change) (string, error) {
 		if len(res) != 1 {
 			return "", errors.New("missing config response")
 		}
-		err = res[0].Err
+		if err = res[0].Err; err == nil {
+			return settled(ctx, c, len(meta.Brokers), func() bool {
+				now, err := topicValue(ctx, a, c)
+				// Kafka may write the value its own way, so any new one will do.
+				return err == nil && now != nil && (*now == c.Setting || before == nil || *now != *before)
+			}), nil
+		}
 	case "reset":
 		n, e := strconv.ParseInt(c.Offset, 10, 64)
 		if e != nil || n < 0 {
@@ -210,17 +223,43 @@ func (c change) shows(t kadm.TopicDetail, listed bool) bool {
 	return true
 }
 
-// visible waits until the brokers show the change. The controller answers
-// before they know: a list read at once would lack the new topic and still
-// have the deleted one. Any broker may answer the next list, so it takes
-// several answers in a row.
+// topicValue is the value the topic itself has for the setting, nil without one.
+func topicValue(ctx context.Context, a *kadm.Client, c change) (*string, error) {
+	rs, err := a.DescribeTopicConfigs(ctx, c.Topic)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rs {
+		if r.Err != nil {
+			return nil, r.Err
+		}
+		for _, x := range r.Configs {
+			if x.Key == c.Config && settingSource(x.Source) == "topic" {
+				return x.Value, nil
+			}
+		}
+	}
+	return nil, nil
+}
+
+// visible waits until the brokers list the change.
 func visible(ctx context.Context, a *kadm.Client, c change, brokers int) string {
+	return settled(ctx, c, brokers, func() bool {
+		m, err := a.Metadata(kadm.WithAuthorizedOps(ctx))
+		t, ok := m.Topics[c.Topic]
+		return err == nil && c.shows(t, ok)
+	})
+}
+
+// settled waits until the brokers show the change. The controller answers
+// before they know: a list read at once would lack the new topic and still
+// have the deleted one. Any broker may answer the next question, so it takes
+// several answers in a row.
+func settled(ctx context.Context, c change, brokers int, shows func() bool) string {
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	for seen := 0; ctx.Err() == nil; {
-		m, err := a.Metadata(kadm.WithAuthorizedOps(ctx))
-		t, ok := m.Topics[c.Topic]
-		if err != nil || !c.shows(t, ok) {
+		if !shows() {
 			seen = 0
 			select {
 			case <-ctx.Done():

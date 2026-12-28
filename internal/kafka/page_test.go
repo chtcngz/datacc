@@ -116,7 +116,7 @@ func TestCountsLeaveOutWhatIsNotWhole(t *testing.T) {
 		return d
 	}
 	c := counts{Totals: map[string]string{}, Partitions: map[int32]partitionAt{}}
-	c.add(kadm.TopicDetails{"a": details(2), "b": details(2)},
+	c.add(kadm.TopicDetails{"a": details(2), "b": details(2)}, map[int32]bool{1: true, 2: true},
 		kadm.ListedOffsets{"a": list(5, 0), "b": list(0)}, kadm.ListedOffsets{"a": list(9007199254740998, 7), "b": list(3)}, "a")
 	if c.Totals["a"] != "9007199254741000" {
 		t.Error(c.Totals)

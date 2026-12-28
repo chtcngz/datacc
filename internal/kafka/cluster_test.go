@@ -24,7 +24,7 @@ func TestUnavailablePartitionKeepsTheTopicList(t *testing.T) {
 		}},
 		"denied": {Topic: "denied", Err: kerr.TopicAuthorizationFailed},
 		"ok":     {Topic: "ok", Partitions: kadm.PartitionDetails{0: {Topic: "ok", Leader: 1}}},
-	})
+	}, kadm.BrokerDetails{{NodeID: 1}})
 	if len(got) != 3 || got[0].Partitions[0].Problem != "" || got[0].Partitions[1].Problem == "" || got[1].Problem == "" || got[2].Problem != "" {
 		t.Fatalf("%+v", got)
 	}
@@ -36,6 +36,27 @@ func TestUnavailablePartitionKeepsTheTopicList(t *testing.T) {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("missing %s in %s", want, b)
 		}
+	}
+}
+
+// Redpanda names a stopped broker as the leader, and in sync, without an error.
+func TestAStoppedBrokerLeadsNothing(t *testing.T) {
+	details := kadm.TopicDetails{"t": {Topic: "t", Partitions: kadm.PartitionDetails{
+		0: {Topic: "t", Partition: 0, Leader: 1, Replicas: []int32{1}, ISR: []int32{1}},
+		1: {Topic: "t", Partition: 1, Leader: 2, Replicas: []int32{1, 2}, ISR: []int32{1, 2}},
+	}}}
+	brokers := kadm.BrokerDetails{{NodeID: 2}, {NodeID: 3}}
+	got := listTopics(details, brokers)[0].Partitions
+	if !strings.HasPrefix(got[0].Problem, "LEADER_NOT_AVAILABLE: broker 1") || got[1].Problem != "" {
+		t.Fatalf("%+v", got)
+	}
+	c := counts{Totals: map[string]string{}, Partitions: map[int32]partitionAt{}}
+	one := func(n int64) kadm.ListedOffsets {
+		return kadm.ListedOffsets{"t": {1: {Topic: "t", Partition: 1, Offset: n}}}
+	}
+	c.add(details, alive(brokers), one(0), one(5), "t")
+	if at := c.Partitions[1]; len(at.ISR) != 1 || at.ISR[0] != 2 || len(at.Replicas) != 2 {
+		t.Fatalf("in sync: %+v", at)
 	}
 }
 
