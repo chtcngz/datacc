@@ -3,6 +3,14 @@
 All notable changes to **datacc** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.1](https://github.com/chtcngz/datacc/compare/v0.21.0...v0.21.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* the Kafka screen tells the truth while a broker is down, an early cancel keeps the transaction ([#78](https://github.com/chtcngz/datacc/issues/78)) ([340fc01](https://github.com/chtcngz/datacc/commit/340fc016bc473d41c89fc4dc9e21e66f3e304e5b))
+* **web:** hints name a Mac's own keys, ⌘ in place of Ctrl ([#80](https://github.com/chtcngz/datacc/issues/80)) ([68a462f](https://github.com/chtcngz/datacc/commit/68a462f18d6365ee8f4a1b210b86ba16d622b1bf))
+
 ## [0.21.0](https://github.com/chtcngz/datacc/compare/v0.20.0...v0.21.0) (2026-12-27)
 
 
