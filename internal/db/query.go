@@ -283,7 +283,13 @@ func (m *Manager) runQuery(ctx context.Context, req QueryRequest, entry *activeQ
 		return QueryResponse{}, err
 	}
 	defer l.release()
-	defer func() { err = l.fail(err) }()
+	defer func() {
+		// A cancel that comes while the query is being prepared ends that step with an error of its own.
+		if err != nil && entry.wasCancelled() {
+			err = ErrQueryCancelled
+		}
+		err = l.fail(err)
+	}()
 	conn := l.conn
 
 	m.markConnected(ctx, pool)
@@ -321,6 +327,10 @@ func (m *Manager) runQuery(ctx context.Context, req QueryRequest, entry *activeQ
 	stop, err := newStopper(ctx, pool, conn, sqlText)
 	if err != nil {
 		return QueryResponse{}, err
+	}
+	// The server ignores a cancel request that comes before the query.
+	if entry.wasCancelled() {
+		return QueryResponse{}, ErrQueryCancelled
 	}
 	raw, omitted, err := readResults(ctx, pgConn, sqlText, req.Offset, limit, func(fds []pgconn.FieldDescription) []TypeInfo {
 		return m.columnTypes(ctx, pool, fds)

@@ -29,7 +29,7 @@ func countRecords(ctx context.Context, a *kadm.Client, t string) (counts, error)
 	defer cancel()
 	out := counts{Totals: map[string]string{}, Partitions: map[int32]partitionAt{}}
 	add := func(topics ...string) error {
-		known, err := a.ListTopics(ctx, topics...)
+		meta, err := a.Metadata(ctx, topics...)
 		if err != nil {
 			return err
 		}
@@ -41,7 +41,7 @@ func countRecords(ctx context.Context, a *kadm.Client, t string) (counts, error)
 		if len(ends) == 0 && err != nil {
 			return err
 		}
-		out.add(known, starts, ends, t)
+		out.add(meta.Topics, alive(meta.Brokers), starts, ends, t)
 		return nil
 	}
 	if err := add(); err != nil {
@@ -56,7 +56,7 @@ func countRecords(ctx context.Context, a *kadm.Client, t string) (counts, error)
 	return out, nil
 }
 
-func (c *counts) add(known kadm.TopicDetails, starts, ends kadm.ListedOffsets, selected string) {
+func (c *counts) add(known kadm.TopicDetails, up map[int32]bool, starts, ends kadm.ListedOffsets, selected string) {
 	for name, partitions := range starts {
 		// One without a leader is missing from the answer without an error.
 		sum, whole := int64(0), len(partitions) > 0 && len(partitions) == len(known[name].Partitions)
@@ -68,8 +68,13 @@ func (c *counts) add(known kadm.TopicDetails, starts, ends kadm.ListedOffsets, s
 			}
 			sum += end.Offset - first.Offset
 			if name == selected {
-				held := known[name].Partitions[p]
-				c.Partitions[p] = partitionAt{fmt.Sprint(first.Offset), fmt.Sprint(end.Offset), held.Leader, held.Replicas, held.ISR}
+				held, inSync := known[name].Partitions[p], []int32{}
+				for _, id := range held.ISR {
+					if up[id] {
+						inSync = append(inSync, id)
+					}
+				}
+				c.Partitions[p] = partitionAt{fmt.Sprint(first.Offset), fmt.Sprint(end.Offset), held.Leader, held.Replicas, inSync}
 			}
 		}
 		if whole {

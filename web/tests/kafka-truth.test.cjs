@@ -43,6 +43,14 @@ function page() {
     answer: async (req, data) => { req.resolve({ok: true, json: async () => data}); await settle(); },
     refuse: async (req, text) => { req.resolve({ok: false, status: 403, text: async () => text}); await settle(); }};
 }
+test("a stopped broker counts as gone, also where the cluster still calls it in sync", () => {
+  const ctx = {};
+  vm.runInNewContext(cut(load("actions.js"), "function replicaState", "async function monitor"), ctx);
+  const p = (Partition, Leader, Replicas, ISR) => ({Partition, Leader, Replicas, ISR});
+  const topics = [{Name: "a", Partitions: [p(0, 2, [1, 2, 3], [1, 2, 3]), p(1, 1, [1], [1]), p(2, 3, [2, 3], [2, 3])]}, {Name: "b", Partitions: [p(0, 2, [2, 3], [2])]}, {Name: "c", Partitions: [p(0, 3, [3], [3])]}];
+  assert.deepEqual(plain(ctx.replicaState(topics, [{NodeID: 2}, {NodeID: 3}])), {away: [1], missing: [{name: "a", partitions: [0, 1]}, {name: "b", partitions: [0]}]});
+  assert.deepEqual(plain(ctx.replicaState([topics[2]], [{NodeID: 2}, {NodeID: 3}])), {away: [], missing: []});
+});
 const row = (Topic, Lag, Problem = "") => ({Topic, Partition: 0, Commit: "1", End: "2", Lag, Problem});
 test("a group's lag never stands under another group's name or a failed read", async () => {
   const {ctx, get, pending, answer, refuse} = page();

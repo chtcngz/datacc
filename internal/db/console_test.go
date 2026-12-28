@@ -143,13 +143,52 @@ func TestCancelKeepsTheTransaction(t *testing.T) {
 		done <- err
 	}()
 	deadline := time.Now().Add(5 * time.Second)
-	for ok := false; !ok && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		ok, _ = f.m.Cancel(context.Background(), "slow")
+	for time.Now().Before(deadline) { // the server has it, else there is nothing yet that fails the transaction
+		if got := f.run("", "SELECT count(*) FROM pg_stat_activity WHERE state = 'active' AND query = 'SELECT pg_sleep(20)'").Rows[0][0]; fmt.Sprint(got) == "1" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if ok, err := f.m.Cancel(context.Background(), "slow"); !ok || err != nil {
+		t.Fatalf("cancel: %v, %v", ok, err)
 	}
 	if err := <-done; !errors.Is(err, ErrQueryCancelled) || txStatusOfErr(err) != TxFailed {
 		t.Fatalf("cancel: %v, status %q", err, txStatusOfErr(err))
 	}
 	if _, err := f.try("c1", true, "ROLLBACK TO s; COMMIT"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.name("", 1); got != "x" {
+		t.Errorf("name = %q", got)
+	}
+}
+
+func TestCancelBeforeTheQueryRuns(t *testing.T) {
+	f := newConsoleFixture(t)
+	f.run("c1", "BEGIN; UPDATE {t} SET name = 'x' WHERE id = 1")
+	for i := range 100 {
+		done := make(chan error, 1)
+		start := time.Now()
+		go func() {
+			_, err := f.m.ExecuteQuery(context.Background(), QueryRequest{ConsoleRef: ConsoleRef{ConsoleID: "c1", InTransaction: true}, QueryID: "early", SQL: "SAVEPOINT s; SELECT pg_sleep(20)"})
+			done <- err
+		}()
+		time.Sleep(time.Duration(i) * 50 * time.Microsecond) // each step before the query is met once
+		for ok := false; !ok && time.Since(start) < 5*time.Second; {
+			ok, _ = f.m.Cancel(context.Background(), "early")
+		}
+		err := <-done
+		if !errors.Is(err, ErrQueryCancelled) {
+			t.Fatalf("round %d: %v", i, err)
+		}
+		if took := time.Since(start); took > cancelGrace {
+			t.Fatalf("round %d: took %v", i, took)
+		}
+		if txStatusOfErr(err) == TxFailed { // it had begun after all
+			f.run("c1", "ROLLBACK; BEGIN; UPDATE {t} SET name = 'x' WHERE id = 1")
+		}
+	}
+	if _, err := f.try("c1", true, "COMMIT"); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.name("", 1); got != "x" {
