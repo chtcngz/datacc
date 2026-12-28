@@ -6489,6 +6489,32 @@ body,
     display: none;
   }
 }
+@container (max-width: 960px) {
+  .grid-toolbar:has(.pending-group) :is([aria-label='Revert'] span, .copy-word, .preview-word, .export-word) {
+    display: none;
+  }
+}
+@container (max-width: 780px) {
+  .grid-toolbar:has(.pending-group) [aria-label='Add Row'] span {
+    display: none;
+  }
+}
+@container (max-width: 230px) {
+  .dg-explorer-toolbar .toolbar-sep {
+    margin: 0;
+  }
+  .dg-explorer-toolbar .dg-text-btn {
+    padding: 0 4px;
+  }
+}
+/* A number stands on the right, and so does the name over it. */
+.grid-th.numeric .col-hdr-row,
+.grid-th.numeric .col-hdr-inline {
+  flex-direction: row-reverse;
+}
+.grid-th.numeric .col-hdr-row {
+  padding-right: 0;
+}
 /* Calm DataGrip Explorer Tree: 25px rows, neutral selection, 2-color icon discipline */
 .dg-explorer .tree-row {
   height: 25px;

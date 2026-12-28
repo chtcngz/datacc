@@ -368,6 +368,20 @@ export function RedisKeyExplorer({
     >
       <div className="explorer-header">
         <span>Redis Explorer</span>
+        <select
+          className="dg-quiet-select"
+          style={{ marginLeft: 'auto' }}
+          value={db}
+          onChange={(e) => onSelectDB(Number(e.target.value))}
+          title="Select Redis logical DB index"
+          aria-label="Redis database"
+        >
+          {dbOptions.map((idx) => (
+            <option key={idx} value={idx}>
+              db{idx}
+            </option>
+          ))}
+        </select>
         <button
           type="button"
           className="btn btn-icon btn-ghost dg-tb-btn"
@@ -420,20 +434,7 @@ export function RedisKeyExplorer({
             Server
           </button>
         )}
-        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 3 }}>
-          <select
-            className="dg-quiet-select"
-            value={db}
-            onChange={(e) => onSelectDB(Number(e.target.value))}
-            title="Select Redis logical DB index"
-            aria-label="Redis database"
-          >
-            {dbOptions.map((idx) => (
-              <option key={idx} value={idx}>
-                db{idx}
-              </option>
-            ))}
-          </select>
+        <div style={{ marginLeft: 'auto', display: 'flex' }}>
           <button
             type="button"
             className="btn btn-icon btn-ghost dg-tb-btn btn-remove"
