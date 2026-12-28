@@ -50,6 +50,7 @@ type Manager struct {
 	consoles consoles
 
 	memoryPace    pace
+	findPace      pace
 	subscriptions subscriptions
 }
 

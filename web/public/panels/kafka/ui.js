@@ -278,7 +278,13 @@ function refresh() {
     $("cluster").title = T("Cluster") + " " + data.cluster;
     list();
     countRecords();
+    const wanted = typeof wantedTopic === "string" ? wantedTopic : "";
+    if (wanted && openWanted()) return;
     if (view !== "messages") $(view).onclick();
+    if (wanted) {
+      wantedTopic = "";
+      notice(T("This topic is not in the cluster any more") + ": " + wanted, true);
+    }
   });
 }
 function showLag() {

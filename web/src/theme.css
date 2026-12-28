@@ -4744,9 +4744,75 @@ button.col-sort-icon:hover {
   font-size: 14px;
 }
 .search-everywhere-list {
-  height: 380px;
+  height: min(484px, 60vh);
   overflow-y: auto;
   padding: 4px;
+}
+.se-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 5px 8px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.se-tab {
+  flex: none;
+  height: 24px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+.se-tab:hover {
+  background: var(--bg-row-hover);
+}
+.se-tab.active {
+  background: var(--bg-selected);
+  color: var(--text-primary);
+}
+.se-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 0 10px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.se-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-left: auto;
+  font-weight: 400;
+}
+.se-error {
+  overflow: hidden;
+  color: var(--danger);
+  text-overflow: ellipsis;
+}
+.se-link {
+  flex: none;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.se-link:hover {
+  text-decoration: underline;
+}
+.search-everywhere-item.se-more {
+  padding-left: 31px;
+  color: var(--text-secondary);
+  font-size: 12px;
 }
 .search-everywhere-item {
   display: flex;

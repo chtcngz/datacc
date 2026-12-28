@@ -190,6 +190,22 @@ export function connectKafka(payload: KafkaConnectPayload): Promise<KafkaSession
   return apiFetch<KafkaSession>('./api/kafka/session/connect', { method: 'POST', body: JSON.stringify(payload) });
 }
 
+/** The names for the search. A read of the screen may have both places at the server: then once more. */
+export async function fetchKafkaTopics(): Promise<{ name: string; partitions: number }[]> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await apiFetch('./api/kafka/topics');
+    } catch (err) {
+      if (attempt >= 3 || !(err instanceof ApiError && err.status === 429)) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+    }
+  }
+}
+
+export async function fetchNatsStreams(): Promise<string[]> {
+  return (await apiFetch<{ streams: string[] }>('./api/nats/streams')).streams;
+}
+
 export function fetchNatsSession(): Promise<NatsSession> {
   return apiFetch<NatsSession>('./api/nats/session');
 }
@@ -548,6 +564,11 @@ export function scanRedisKeys(
 ): Promise<RedisKeysResponse> {
   const qs = new URLSearchParams({ pattern: pattern || '*', cursor: cursor || '0', count: String(count) });
   return redisFetch<RedisKeysResponse>(`./api/redis/keys?${qs.toString()}`);
+}
+
+/** Keys with the text in their names, a part of the keys at a time (SPEC 5.8). */
+export function findRedisKeys(text: string, cursor: string, signal: AbortSignal): Promise<RedisKeysResponse> {
+  return redisFetch<RedisKeysResponse>(`./api/redis/find?${new URLSearchParams({ text, cursor }).toString()}`, { signal });
 }
 
 export function fetchRedisKey(key: string): Promise<RedisKeyDetail> {

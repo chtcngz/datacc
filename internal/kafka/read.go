@@ -53,6 +53,20 @@ func listTopics(details kadm.TopicDetails, brokers kadm.BrokerDetails) []topic {
 	return topics
 }
 
+type topicName struct {
+	Name       string `json:"name"`
+	Partitions int    `json:"partitions"`
+}
+
+// topicNames is what a search needs of the topics: with thousands of them the whole of /cluster is megabytes.
+func topicNames(details kadm.TopicDetails) []topicName {
+	names := make([]topicName, 0, len(details))
+	for _, t := range details.Sorted() {
+		names = append(names, topicName{t.Topic, len(t.Partitions)})
+	}
+	return names
+}
+
 // alive holds the brokers the cluster lists: one that is down is left out.
 func alive(brokers kadm.BrokerDetails) map[int32]bool {
 	up := map[int32]bool{}
@@ -71,6 +85,12 @@ func (s *session) query(ctx context.Context, path string, q url.Values) (any, er
 			return nil, err
 		}
 		return map[string]any{"topics": listTopics(m.Topics, m.Brokers), "brokers": m.Brokers, "cluster": m.Cluster, "manage": s.params.Manage, "registry": s.params.Registry != ""}, nil
+	case "/topics":
+		list, err := a.ListTopicsWithInternal(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return topicNames(list), nil
 	case "/health":
 		return s.brokers(ctx)
 	case "/members":

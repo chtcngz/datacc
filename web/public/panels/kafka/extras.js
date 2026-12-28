@@ -37,6 +37,7 @@ const tr = {
   "Decoded key":"Çözülen anahtar","Key schema error":"Anahtar şema hatası","Decoded":"Çözülen değer",
   "Following · next offset":"İzleniyor · sonraki offset","Paused · next offset":"Duraklatıldı · sonraki offset",
   "No partitions available.":"Partition yok.",
+  "This topic is not in the cluster any more":"Bu topic artık kümede yok",
   "Different keys":"Anahtarlar farklı","Different headers":"Header'lar farklı","Same value":"Değerler aynı","Same key, value and headers":"Anahtar, değer ve header'lar aynı","Same content, different bytes in the value":"Değerin içeriği aynı, baytları farklı",
   "Total lag is not known. Partitions without a usable commit":"Toplam gecikme bilinmiyor. Geçerli commit'i olmayan partition",
   "This topic has new partitions. Refresh the cluster.":"Bu topic'e yeni partition eklenmiş. Listeyi yenileyin.",
@@ -88,6 +89,22 @@ window.addEventListener("message",e=>{
     if(was!==newestFirst()) reverseRows();
   }
 });
+// A topic found in the search of the page around this one. One that is not in the list may be new.
+let wantedTopic="";
+window.addEventListener("message",e=>{
+  if (e.source!==parent || e.origin!==location.origin || e.data?.type!=="kafka-open" || typeof e.data.name!=="string") return;
+  wantedTopic=e.data.name;
+  if (!openWanted() && (topics.length || !loading)) refresh();
+});
+function openWanted() {
+  const t=topics.find(t=>t.Name===wantedTopic);
+  if (!t) return false;
+  wantedTopic="";
+  if (!t.Name.toLowerCase().includes($("filter").value.toLowerCase())) $("filter").value="";
+  selectTopic(t);
+  $("topics").querySelector(".selected")?.scrollIntoView({block:"nearest"});
+  return true;
+}
 function savedOptions() {
   $("saved").replaceChildren(new Option(T("Saved filters"),""),...preferences.filters.map((f,i)=>new Option(f.mode+": "+f.query,i)));
 }

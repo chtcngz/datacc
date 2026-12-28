@@ -42,6 +42,9 @@ interface RedisWorkspaceProps {
   onToggleDockSide: () => void;
   onSessionChange: (next: RedisSessionResponse) => void;
   onAuthError: () => void;
+  /** A key the search found; opened once, and then onOpened is called. */
+  open?: string | null;
+  onOpened?: () => void;
 }
 
 /** Keys a search or "Load More" brings, when there are as many. */
@@ -71,6 +74,8 @@ export function RedisWorkspace({
   onToggleDockSide,
   onSessionChange,
   onAuthError,
+  open = null,
+  onOpened,
 }: RedisWorkspaceProps) {
   const treeSize = useExplorerSize(24, 16);
   const [pattern, setPattern] = useState('*');
@@ -283,6 +288,15 @@ export function RedisWorkspace({
     },
     [onAuthError],
   );
+
+  const onOpenedRef = useRef(onOpened);
+  onOpenedRef.current = onOpened;
+  useEffect(() => {
+    if (open === null) return;
+    onOpenedRef.current?.();
+    void loadKey(open);
+    // Not again for a new loadKey, which there is whenever the app is drawn.
+  }, [open]);
 
   const handleCloseTab = (key: string) => {
     setRefused(null);

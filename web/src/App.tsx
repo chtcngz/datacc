@@ -59,7 +59,7 @@ import { ParametersModal } from './components/ParametersModal';
 import { QuickDoc } from './components/QuickDoc';
 import { RedisWorkspace } from './components/RedisWorkspace';
 import { SchemaExplorer } from './components/SchemaExplorer';
-import { SearchEverywhere, type SearchItem } from './components/SearchEverywhere';
+import { SearchEverywhere, type SearchItem, type SearchServers } from './components/SearchEverywhere';
 import { addEndpoint } from './natsEndpoints';
 import { forgetKept, forgetMissing, keepConnected, keptNow, loadKept, touchKept, useKept, useKeepSources } from './kept';
 import { keptPayload, lastUsedFirst, pgConnectPayload, pgSource, redisSource, sourceOfSession, type KeptConnection } from './keptSources';
@@ -88,6 +88,7 @@ import { setCellsTo, setCellValues, setRowsDeleted, type CellEdits } from './pen
 import type { PastePlan } from './gridPaste';
 import { decodeText } from './importFile';
 import { fillParams, findParams, type ParamValue, type QueryParam } from './queryParams';
+import { searchable } from './searchGroups';
 import { DoubleShift } from './searchRank';
 import type { SqlObject } from './sqlObjects';
 import { pinTab, tabAfterClosing } from './tabList';
@@ -2150,6 +2151,14 @@ export default function App() {
   const [quickDoc, setQuickDoc] = useState<{ object: SqlObject; database: string } | null>(null);
   const closeQuickDoc = useCallback(() => setQuickDoc(null), []);
   const [palette, setPalette] = useState<{ recent: boolean; items: SearchItem[] } | null>(null);
+  /** What was chosen in the search, until the screen of its engine has opened it. */
+  const [found, setFound] = useState<{ engine: EngineMode; name: string } | null>(null);
+  /** It was found on the server datacc itself is connected to, so it opens here, not in the page around datacc. */
+  const openFound = useCallback((engine: 'redis' | 'kafka' | 'nats', name: string) => {
+    setFound({ engine, name });
+    setActiveEngine(engine);
+  }, []);
+  const foundIn = (engine: EngineMode) => ({ open: found?.engine === engine ? found.name : null, onOpened: () => setFound(null) });
 
   /** The tabs looked at, latest first; a table's can be opened again after it is closed. */
   const recentRef = useRef<{ id: string; title: string; database: string; source: ConsoleTab['sourceTablePreview'] }[]>([]);
@@ -2237,6 +2246,7 @@ export default function App() {
       detail: `action${detail}`,
       icon,
       run,
+      action: true,
     });
     return [
       ...items,
@@ -2475,6 +2485,14 @@ export default function App() {
     kafka: Boolean(kafkaSession?.connected),
     nats: Boolean(natsSession?.connected),
   };
+  const searchServers: SearchServers = {
+    current: activeEngine === 'http' ? 'postgres' : activeEngine,
+    postgres: ready.postgres,
+    redis: ready.redis ? { db: redisSession?.db ?? 0 } : undefined,
+    kafka: ready.kafka ? kafkaSession : undefined,
+    nats: ready.nats ? natsSession : undefined,
+    open: openFound,
+  };
   // Its screen is a page of its own, without the explorer.
   const panelEngine = activeEngine === 'kafka' || activeEngine === 'nats';
   const natsHostPart = natsSession?.connected ? `${natsSession.host}:${natsSession.port}` : 'Not connected';
@@ -2575,7 +2593,7 @@ export default function App() {
           aria-label="Search Everywhere"
         >
           <SearchIcon size={14} />
-          <span className="cmd-search-text">Search tables, tabs and actions</span>
+          <span className="cmd-search-text">Search {searchable(ready)}</span>
           <kbd>Shift Shift</kbd>
         </button>
 
@@ -2677,6 +2695,8 @@ export default function App() {
                 theme={theme}
                 hidden={false}
                 onEditConnection={() => setConnectEngine('kafka')}
+                {...foundIn('kafka')}
+                onSearch={() => shortcutsRef.current.search()}
               />
             </div>
           )}
@@ -2688,6 +2708,8 @@ export default function App() {
                 hidden={false}
                 onEditConnection={() => setConnectEngine('nats')}
                 onDisconnected={() => void handleNatsClosed()}
+                {...foundIn('nats')}
+                onSearch={() => shortcutsRef.current.search()}
               />
             </div>
           )}
@@ -2710,6 +2732,7 @@ export default function App() {
                 setAuthError('Authentication token rejected.');
                 setStage('auth');
               }}
+              {...foundIn('redis')}
             />
           ) : (
             <PanelGroup
@@ -2922,8 +2945,9 @@ export default function App() {
       {palette && (
         <SearchEverywhere
           title={palette.recent ? 'Recent Tabs' : 'Search Everywhere'}
-          placeholder={palette.recent ? 'Recent tabs and tables' : 'Search tabs, tables, columns and actions'}
+          placeholder={palette.recent ? 'Recent tabs and tables' : `Search ${searchable(ready, true)}`}
           items={palette.items}
+          servers={palette.recent ? undefined : searchServers}
           onClose={() => setPalette(null)}
         />
       )}

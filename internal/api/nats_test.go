@@ -33,6 +33,8 @@ func TestNATSRoutes(t *testing.T) {
 		{"POST", "/api/nats/session/connect", "secret", js, `{`, 400, `"invalid"`},
 		{"POST", "/api/nats/session/connect", "secret", js, `{"host":"a b","port":1}`, 400, `"invalid"`},
 		{"POST", "/api/nats/run", "secret", js, `{"id":"1","command":{"op":"streams"}}`, 400, `"closed"`},
+		{"GET", "/api/nats/streams", "", "", "", 401, ""},
+		{"GET", "/api/nats/streams", "secret", "", "", 400, `"connection"`},
 		{"POST", "/api/nats/text", "secret", js, `{"id":"1","ref":"r"}`, 400, `"closed"`},
 		{"POST", "/api/nats/payload", "secret", js, `{"id":"1","ref":"r"}`, 400, `"closed"`},
 		{"POST", "/api/nats/archive", "secret", js, `{"id":"1","ref":"r"}`, 400, `"closed"`},

@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react';
 import type { ThemeMode } from '../types';
-import { PanelFrame } from './PanelFrame';
+import { PanelFrame, type PanelOpening } from './PanelFrame';
 
-interface NatsWorkspaceProps {
+interface NatsWorkspaceProps extends PanelOpening {
   theme: ThemeMode;
   hidden: boolean;
   onEditConnection: () => void;
@@ -10,7 +10,7 @@ interface NatsWorkspaceProps {
 }
 
 /** The NATS screen (public/panels/nats). */
-export function NatsWorkspace({ theme, hidden, onEditConnection, onDisconnected }: NatsWorkspaceProps) {
+export function NatsWorkspace({ theme, hidden, onEditConnection, onDisconnected, ...opening }: NatsWorkspaceProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const actions = useRef({ onEditConnection, onDisconnected });
   actions.current = { onEditConnection, onDisconnected };
@@ -28,5 +28,5 @@ export function NatsWorkspace({ theme, hidden, onEditConnection, onDisconnected 
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
-  return <PanelFrame engine="nats" theme={theme} hidden={hidden} frameRef={frameRef} />;
+  return <PanelFrame engine="nats" theme={theme} hidden={hidden} frameRef={frameRef} {...opening} />;
 }

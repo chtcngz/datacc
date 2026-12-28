@@ -27,6 +27,11 @@ func (s *Server) serveNATS(w http.ResponseWriter, r *http.Request, name string) 
 		writeJSON(w, http.StatusOK, s.nats.Info())
 		return
 	}
+	if name == "streams" && r.Method == http.MethodGet {
+		names, err := s.nats.StreamNames(r.Context())
+		natsAnswer(w, map[string][]string{"streams": names}, err)
+		return
+	}
 	if r.Method != http.MethodPost {
 		writeMethodNotAllowed(w)
 		return
