@@ -6,7 +6,7 @@ export type EngineMode = 'postgres' | 'redis' | 'kafka' | 'nats';
 export type ScreenMode = EngineMode | 'http';
 
 /** GET /api/kafka/session: no password, no certificate. */
-export interface KafkaSession {
+export interface KafkaSession extends SshFields {
   connected: boolean;
   autoConnected: boolean;
   brokers: string;
@@ -39,7 +39,7 @@ export interface KafkaFields {
   keep: boolean;
 }
 
-export interface KafkaConnectPayload {
+export interface KafkaConnectPayload extends SshFields {
   brokers: string;
   tls: boolean;
   ca?: string;
@@ -59,7 +59,7 @@ export interface KafkaConnectPayload {
 }
 
 /** GET /api/nats/session: no secret. */
-export interface NatsSession {
+export interface NatsSession extends SshFields {
   connected: boolean;
   autoConnected: boolean;
   host: string;
@@ -96,7 +96,7 @@ export interface NatsFields {
   keep: boolean;
 }
 
-export interface NatsConnectPayload {
+export interface NatsConnectPayload extends SshFields {
   host: string;
   port: number;
   domain: string;
@@ -133,7 +133,29 @@ export interface ConsoleRef {
   manualTx?: boolean;
 }
 
+/** An SSH server to connect through; none without sshHost. A session has no secret in it. */
+export interface SshFields {
+  sshHost?: string;
+  sshPort?: number;
+  sshUser?: string;
+  sshAuth?: 'password' | 'key';
+  sshPassword?: string;
+  sshKey?: string;
+  sshPassphrase?: string;
+  /** The server fills in the secrets that are missing from an earlier connection. */
+  useCurrentSsh?: boolean;
+}
+
+/** The key of an SSH server that the user has to look at. */
+export interface SshHostKey {
+  host: string;
+  key: string;
+  /** The one it had until now. */
+  before?: string;
+}
+
 export interface ApiErrorInfo {
+  hostKey?: SshHostKey;
   txStatus?: TxStatus;
   code: string;
   message: string;
@@ -154,7 +176,7 @@ export interface HealthResponse {
   defaultTheme: ThemeMode;
 }
 
-export interface SessionResponse {
+export interface SessionResponse extends SshFields {
   connected: boolean;
   autoConnected: boolean;
   defaultTheme: ThemeMode;
@@ -206,7 +228,7 @@ export interface ExportOutcome {
   cutCells?: number;
 }
 
-export interface ConnectPayload {
+export interface ConnectPayload extends SshFields {
   host: string;
   port: number;
   user: string;
@@ -226,7 +248,7 @@ export interface TestConnectionResponse {
 
 export type DataSourceColor = 'none' | 'rose' | 'amber' | 'emerald' | 'sky' | 'violet';
 
-export interface DataSourceConfig {
+export interface DataSourceConfig extends SshFields {
   id: string;
   name: string;
   comment?: string;
@@ -532,7 +554,7 @@ export interface QueryHistoryEntry {
 /* Faz 3: Redis types */
 export type RedisKeyType = 'string' | 'hash' | 'list' | 'set' | 'zset' | 'stream' | 'none' | 'unknown';
 
-export interface RedisSessionResponse {
+export interface RedisSessionResponse extends SshFields {
   connected: boolean;
   autoConnected: boolean;
   host: string;
@@ -559,7 +581,7 @@ export interface RedisTlsFields {
   useCurrentTls?: boolean;
 }
 
-export interface RedisConnectPayload extends RedisTlsFields {
+export interface RedisConnectPayload extends RedisTlsFields, SshFields {
   host: string;
   port: number;
   username: string;
@@ -569,7 +591,7 @@ export interface RedisConnectPayload extends RedisTlsFields {
   tls: boolean;
 }
 
-export interface RedisDataSourceConfig extends RedisTlsFields {
+export interface RedisDataSourceConfig extends RedisTlsFields, SshFields {
   id: string;
   name: string;
   comment?: string;

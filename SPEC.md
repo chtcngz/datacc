@@ -58,6 +58,7 @@ datacc/
 │       └── main.go          # Giriş noktası, ENV okuma, HTTP sunucu, -healthcheck flag, SIGTERM/SIGINT zarif kapanış
 ├── internal/
 │   ├── keep/                # cmd/app'in şifreli dosyası (AES-256-GCM, anahtarı işletim sisteminin parola kasasında)
+│   ├── sshtunnel/           # SSH sunucusu üzerinden bağlanma: dört motorun bağlantıları buradan geçer (bkz. 5.2.1)
 │   ├── db/                  # pgx/v5 havuz yönetimi, otomatik/manuel bağlantı, katalog ağacı, sorgu yürütme, tip dönüşümü, aktif sorgu kaydı ve iptali
 │   └── api/                 # HTTP router, subpath uyumluluğu, X-Auth-Token middleware, API handler'ları, //go:embed all:dist ile SPA sunumu
 │       └── dist/            # Gömülü frontend derleme çıktısı (Kapı 2 için minimal placeholder index.html; Kapı 3/4'te Vite çıktısı)
@@ -164,7 +165,7 @@ Tüm API yanıtları `Content-Type: application/json; charset=utf-8` döner.
 ```json
 {
   "error": {
-    "code": "SQL_ERROR | UNAUTHORIZED | NOT_CONNECTED | QUERY_CANCELLED | ROW_CONFLICT | TRANSACTION_LOST | BAD_REQUEST | INTERNAL_ERROR",
+    "code": "SQL_ERROR | UNAUTHORIZED | NOT_CONNECTED | QUERY_CANCELLED | ROW_CONFLICT | TRANSACTION_LOST | BAD_REQUEST | SSH_ERROR | SSH_HOST_KEY | INTERNAL_ERROR",
     "message": "İnsan tarafından okunabilir hata mesajı",
     "sqlState": "42P01",
     "detail": "Opsiyonel PostgreSQL detail",
@@ -245,6 +246,23 @@ datacc, bağlandığı sunucuya yük olmamalıdır:
 - `giveWay` (**yol verme**): datacc bir şey çalıştırdığı sürece başkalarının açık transaction'ları (`pg_locks`) 0,4 saniyede bir sayılır ve datacc başlamadan önceki durumla (en çok 30 saniyelik) karşılaştırılır. Sayıları art arda iki kez en az iki katına ve 6 fazlasına çıkarsa, ya da zaten dolu bir sunucuda (en az 8 açık transaction) hızları en az %12 düşerse sunucu yoğun sayılır. O anda 0,7 saniyeden uzun süredir çalışan sorgular durdurulur: `503`, `SERVER_BUSY`; aynı SQL 30 saniye boyunca yeniden çalıştırılmaz. Zaten dolu bir sunucuda sorgular aynı anda değil, birbirinden en az 1,2 saniye arayla başlar; önceki bitince sıradaki hemen başlar. Son yoğun ölçümden sonraki 10 saniye boyunca her sorgudan sonra o sorgunun süresinin 4 katı (en çok 5 saniye) ara verilir ve aynı anda tek sorgu çalışır. Dışa ve içe aktarma da aynı kurala uyar (durdurulan içe aktarma hiçbir satır yazmaz). Yavaşlatmak daha kötüdür: uzun süren transaction sunucunun temizliğini engeller.
 - `readOnly`: her bağlantıda `default_transaction_read_only = on`; sonuçlar düzenlenemez, yazan ifade `25006` hatası alır. Kazaya karşıdır, yetki sınırı değildir: kullanıcı konsolunda açıkça kapatabilir.
 - `live` (**canlı veritabanı modu**): verilmeyen alanların varsayılanı sıkılaşır (10 sn, 2 sn, 60 sn, 5 bağlantı, 1 sorgu, salt okunur). Arayüz üst çubukta `LIVE` gösterir; satır saymadan, tüm tabloyu okuyan ya da tabloyu kilitleyen ifadeden önce onay ister.
+
+---
+
+### 5.2.1 SSH tüneli
+PostgreSQL, Redis, Kafka ve NATS'in `session/connect` ve `session/test` istekleri şu alanları da alır; `sshHost` boşsa tünel yoktur:
+- `sshHost`, `sshPort` (varsayılan 22), `sshUser`, `sshAuth` (`password` ya da `key`), `sshPassword` veya `sshKey` (OpenSSH/PEM metni) ile `sshPassphrase`.
+- `useCurrentSsh`: eksik gizli değerleri, aynı SSH sunucusuna aynı kullanıcıyla açılmış önceki bağlantıdan alır.
+- `sshHostKey`: kullanıcının az önce onayladığı sunucu anahtarı.
+
+Kurallar:
+- **Sunucunun kimliği:** Tanınmayan ya da anahtarı değişen sunucuya giriş bilgisi gönderilmez. Yanıt `400 SSH_HOST_KEY` ve `hostKey: { "host": "bastion:22", "key": "ssh-ed25519 SHA256:…", "before": "…" }` olur (`before` yalnız anahtar değiştiyse). Arayüz sorar, onay gelirse isteği `sshHostKey` ile yeniden gönderir. Onaylanan anahtarlar bellekte, `cmd/app`'te şifreli dosyada durur.
+- **SSH hataları** `400 SSH_ERROR` ile, arkadaki sunucunun hatalarından ayrı döner.
+- **Adresler SSH sunucusunda çözülür.** Kafka broker'larının bildirdiği adreslere ve Schema Registry'ye de aynı tünelden gidilir.
+- **Aynı adres, tünelin arkasında başka bir sunucudur:** hatırlanan parolalar tünelle birlikte eşleşir.
+- Oturum yanıtları yalnız `sshHost`, `sshPort`, `sshUser`, `sshAuth` döner; gizli değer dönmez.
+- Bir SSH bağlantısını aynı ayarlı bütün bağlantılar paylaşır. Son kullanan kapandıktan bir dakika sonra biter, koparsa ilk istekte yeniden açılır.
+- Bilgisayarda yeni bir port açılmaz. Ortam değişkeni, ara sunucu zinciri (ProxyJump), SSH agent ve `known_hosts` desteği yoktur.
 
 ---
 

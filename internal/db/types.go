@@ -1,6 +1,10 @@
 package db
 
-import "errors"
+import (
+	"errors"
+
+	"datacc/internal/sshtunnel"
+)
 
 const (
 	// DefaultQueryLimit is applied when limit is omitted or <= 0.
@@ -46,6 +50,8 @@ type ConnectParams struct {
 	Database           string `json:"database"`
 	SSLMode            string `json:"sslMode"`
 	Limits             Limits `json:"limits"`
+
+	sshtunnel.Config // to reach Host through; prepared by the caller
 }
 
 // TestConnectionResult is returned by POST /api/session/test.
@@ -66,6 +72,8 @@ type SessionInfo struct {
 	SSLMode       string `json:"sslMode"`
 	ServerVersion string `json:"serverVersion"`
 	Limits        Limits `json:"limits"`
+
+	sshtunnel.Info
 }
 
 // SchemaResponse matches GET /api/schema.

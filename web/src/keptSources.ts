@@ -1,4 +1,5 @@
-import type { ConnectPayload, DataSourceConfig, EngineMode, KafkaConnectPayload, NatsConnectPayload, RedisConnectPayload, RedisDataSourceConfig } from './types';
+import type { ConnectPayload, DataSourceConfig, EngineMode, KafkaConnectPayload, NatsConnectPayload, RedisConnectPayload, RedisDataSourceConfig, SshFields } from './types';
+import { hiddenSsh, keptSsh, sameWay, sshPayload, withoutSsh } from './ssh.ts';
 
 /** A connection that datacc on this computer keeps (/api/keep). Its secrets stay on the server. */
 export interface KeptConnection {
@@ -33,6 +34,8 @@ export interface KeptSecrets {
 
 const TLS_SECRETS = ['tlsCert', 'tlsKey'];
 
+const knowsSsh = (k: KeptConnection) => k.secrets.includes('sshPassword') || k.secrets.includes('sshKey');
+
 export function pgSource(k: KeptConnection): DataSourceConfig {
   const d = k.data as Partial<DataSourceConfig>;
   return {
@@ -47,6 +50,7 @@ export function pgSource(k: KeptConnection): DataSourceConfig {
     name: k.name,
     password: '',
     useCurrentPassword: k.secrets.includes('password'),
+    useCurrentSsh: knowsSsh(k),
   };
 }
 
@@ -65,6 +69,7 @@ export function redisSource(k: KeptConnection): RedisDataSourceConfig {
     password: '',
     useCurrentPassword: k.secrets.includes('password'),
     useCurrentTls: k.secrets.includes('tlsKey'),
+    useCurrentSsh: knowsSsh(k),
   };
 }
 
@@ -73,7 +78,7 @@ function hidden(ds: DataSourceConfig | RedisDataSourceConfig): string[] {
   const names: string[] = [];
   if (!ds.password && ds.useCurrentPassword) names.push('password');
   if ('tls' in ds && ds.tls && ds.useCurrentTls && !ds.tlsCert && !ds.tlsKey) names.push(...TLS_SECRETS);
-  return names;
+  return [...names, ...hiddenSsh(ds)];
 }
 
 export function keptSecretsOf(ds: DataSourceConfig | RedisDataSourceConfig): KeptSecrets {
@@ -84,19 +89,19 @@ export function keptSecretsOf(ds: DataSourceConfig | RedisDataSourceConfig): Kep
 /** How a data source is kept. */
 export function keepRequest(engine: 'postgres' | 'redis', ds: DataSourceConfig | RedisDataSourceConfig): KeepRequest {
   const { id: _id, name, serverVersion: _v, isAuto: _a, useCurrentPassword: _p, transient: _t, secretsFrom, usedAt: _u, ...data } = ds;
-  const rest: Record<string, unknown> = { ...data };
+  const rest: Record<string, unknown> = { ...withoutSsh(data), ...keptSsh(ds, ds.savePassword !== false) };
   delete rest.useCurrentTls;
-  if (ds.savePassword === false) return { engine, name, data: { ...rest, password: '' }, keep: hidden(ds).filter((n) => n !== 'password'), ...(secretsFrom ? { from: secretsFrom } : {}) };
+  if (ds.savePassword === false) return { engine, name, data: { ...rest, password: '' }, keep: hidden(ds).filter((n) => n !== 'password' && !n.startsWith('ssh')), ...(secretsFrom ? { from: secretsFrom } : {}) };
   return { engine, name, data: rest, keep: hidden(ds), ...(secretsFrom ? { from: secretsFrom } : {}) };
 }
 
 /** The data source that a session is of. */
-export function sourceOfSession<T extends { host: string; port: number }>(
+export function sourceOfSession<T extends { host: string; port: number } & SshFields>(
   sources: readonly T[],
-  session: { host: string; port: number; user?: string; username?: string; database?: string },
+  session: { host: string; port: number; user?: string; username?: string; database?: string } & SshFields,
 ): T | undefined {
   const userOf = (x: object) => (x as { user?: string }).user ?? (x as { username?: string }).username ?? '';
-  const same = sources.filter((s) => s.host === session.host && Number(s.port) === session.port && userOf(s) === userOf(session));
+  const same = sources.filter((s) => s.host === session.host && Number(s.port) === session.port && userOf(s) === userOf(session) && sameWay(s, session));
   return same.find((s) => (s as { database?: string }).database === session.database) ?? same[0];
 }
 
@@ -110,7 +115,7 @@ const PLACE: Record<EngineMode, string[]> = {
 /** The kept connection to the same place with the same user. */
 export function findKept(list: readonly KeptConnection[], engine: EngineMode, data: object): KeptConnection | undefined {
   const d = data as Record<string, unknown>;
-  return list.find((k) => k.engine === engine && PLACE[engine].every((f) => String(k.data[f] ?? '') === String(d[f] ?? '')));
+  return list.find((k) => k.engine === engine && PLACE[engine].every((f) => String(k.data[f] ?? '') === String(d[f] ?? '')) && sameWay(k.data, d));
 }
 
 /** The connections of an engine, the last used first. */
@@ -131,11 +136,13 @@ export function keepPayload(
 ): KeepRequest {
   const data: Record<string, unknown> = { ...payload };
   const kept = data.keepSecrets === true;
-  for (const field of ['keepSecrets', 'keptId', 'keptSecrets', 'useCurrentPassword', 'useCurrentTls']) delete data[field];
+  const ssh = hiddenSsh(payload);
+  for (const field of ['keepSecrets', 'keptId', 'keptSecrets', 'useCurrentPassword', 'useCurrentTls', 'useCurrentSsh']) delete data[field];
   // NATS starts read-only each time: its own screen allows changes.
   if (engine === 'nats') data.write = false;
   // A field that is left empty stood for what was there before.
-  const keep = kept && before ? before.secrets.filter((n) => !data[n] && (engine === 'nats' ? natsSecretWanted(n, data) : n in data)) : [];
+  const keep = kept && before ? before.secrets.filter((n) => !data[n] && !n.startsWith('ssh') && (engine === 'nats' ? natsSecretWanted(n, data) : n in data)) : [];
+  if (before) keep.push(...before.secrets.filter((n) => ssh.includes(n)));
   if (engine === 'redis') return { engine, name: before?.name ?? `redis@${data.host}`, data: { ...(before?.data ?? {}), ...data }, keep, used: true };
   const name = engine === 'kafka' ? String(data.brokers) : natsName(data);
   return { engine, name: before?.name ?? name, data, keep, used: true };
@@ -152,6 +159,11 @@ function natsName(d: Record<string, unknown>): string {
 
 /** What tells a kept connection from the others of the same name. */
 export function keptDetail(k: KeptConnection): string {
+  const at = place(k);
+  return k.data.sshHost ? `${at} · via ${k.data.sshHost}` : at;
+}
+
+function place(k: KeptConnection): string {
   const d = k.data;
   switch (k.engine) {
     case 'postgres':
@@ -178,6 +190,7 @@ export function pgConnectPayload(ds: DataSourceConfig, kept: boolean): PgConnect
     database: ds.database,
     sslMode: ds.sslMode || 'prefer',
     limits: ds.limits,
+    ...sshPayload(ds),
     ...(kept && !ds.transient ? keptSecretsOf(ds) : {}),
   };
 }

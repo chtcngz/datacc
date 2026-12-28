@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"datacc/internal/sshtunnel"
 )
 
 type schema struct {
@@ -28,7 +30,10 @@ type schema struct {
 }
 
 // registry is a Schema Registry and the login for it.
-type registry struct{ url, user, password, ca string }
+type registry struct {
+	url, user, password, ca string
+	ssh                     sshtunnel.Config
+}
 
 type decoder func([]byte) (string, error)
 
@@ -84,12 +89,18 @@ func (g registry) fetchSchema(ctx context.Context, id uint32) (decoder, error) {
 	return compileSchema(*root)
 }
 
-var registryClients sync.Map // a CA's PEM -> *http.Client, whose connections are used again
+// way is how a registry is reached: a client's connections are used again for the same one.
+type way struct {
+	ca  string
+	ssh sshtunnel.Config
+}
+
+var registryClients sync.Map // way -> *http.Client
 
 // registryClient trusts the public CAs and the one given for the registry ("": none). A redirect
 // is not followed: it would take the login elsewhere.
-func registryClient(ca string) (*http.Client, error) {
-	if c, ok := registryClients.Load(ca); ok {
+func registryClient(ca string, ssh sshtunnel.Config) (*http.Client, error) {
+	if c, ok := registryClients.Load(way{ca, ssh}); ok {
 		return c.(*http.Client), nil
 	}
 	pool, err := x509.SystemCertPool()
@@ -101,8 +112,11 @@ func registryClient(ca string) (*http.Client, error) {
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	if ssh.Tunneled() {
+		transport.DialContext, transport.Proxy = ssh.Dial, nil
+	}
 	c := &http.Client{Transport: transport, Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	registryClients.Store(ca, c)
+	registryClients.Store(way{ca, ssh}, c)
 	return c, nil
 }
 
@@ -114,7 +128,7 @@ func (g registry) get(ctx context.Context, addr string) (*schema, error) {
 	if g.user != "" {
 		req.SetBasicAuth(g.user, g.password)
 	}
-	client, err := registryClient(g.ca)
+	client, err := registryClient(g.ca, g.ssh)
 	if err != nil {
 		return nil, err
 	}

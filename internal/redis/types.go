@@ -1,6 +1,10 @@
 package redis
 
-import "errors"
+import (
+	"errors"
+
+	"datacc/internal/sshtunnel"
+)
 
 var (
 	// ErrNotConnected is returned when no Redis connection is active.
@@ -41,6 +45,8 @@ type ConnectParams struct {
 	TLSServerName string `json:"tlsServerName,omitempty"`
 	// UseCurrentTLS fills in the PEM texts that are missing, like UseCurrentPassword.
 	UseCurrentTLS bool `json:"useCurrentTls,omitempty"`
+
+	sshtunnel.Config // to reach Host through; prepared by the caller
 }
 
 // TestConnectionResult is returned by POST /api/redis/session/test.
@@ -88,7 +94,8 @@ type SessionInfo struct {
 	ServerVersion   string `json:"serverVersion"`
 	DBSize          int64  `json:"dbSize"`
 	UsedMemoryHuman string `json:"usedMemoryHuman"`
-	Databases       int    `json:"databases"`
+	sshtunnel.Info
+	Databases int `json:"databases"`
 }
 
 // KeySummary carries lightweight metadata returned by SCAN.

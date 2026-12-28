@@ -3,11 +3,14 @@ package kafka
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"net"
 	"slices"
 	"strings"
 	"time"
+
+	"datacc/internal/sshtunnel"
 )
 
 // thisComputer: a host that means the machine the containers run on. In the agent's own
@@ -41,6 +44,10 @@ func brokerDialer(own string, seeds []string, conf *tls.Config, dial dialFunc) d
 			at = container
 		}
 		c, err := dial(ctx, network, at)
+		var far *sshtunnel.DialError
+		if errors.As(err, &far) {
+			return nil, err // localhost is the SSH server there
+		}
 		if err != nil && thisComputer(host) && at == addr && slices.Contains(seeds, addr) {
 			if strings.EqualFold(host, "host.docker.internal") {
 				return nil, err

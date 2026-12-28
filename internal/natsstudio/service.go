@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"datacc/internal/sshtunnel"
 )
 
 // Login is one way to sign in; the zero value is none.
@@ -51,6 +53,7 @@ type Info struct {
 	Login         string `json:"login"` // user, token, creds or ""
 	User          string `json:"user"`
 	Write         bool   `json:"write"`
+	sshtunnel.Info
 }
 
 // Params is a filled-in form.
@@ -101,12 +104,13 @@ func (s *Service) Info() Info {
 	return Info{
 		Connected: s.open, AutoConnected: s.open && s.auto.Host != "" && address(p) == address(s.auto),
 		Host: p.Host, Port: p.Port, Domain: p.Domain, TLS: p.TLS, First: p.First, CustomCA: p.CA != "", ClientCert: p.Cert != "",
-		Login: l.kind(), User: l.User, Write: p.Write,
+		Login: l.kind(), User: l.User, Write: p.Write, Info: p.SSHInfo(),
 	}
 }
 
+// address names the server; behind an SSH server the same one is another.
 func address(p Profile) string {
-	return net.JoinHostPort(strings.ToLower(p.Host), strconv.Itoa(p.Port))
+	return p.SSHPlace() + " " + net.JoinHostPort(strings.ToLower(p.Host), strconv.Itoa(p.Port))
 }
 
 // Connect opens a connection to what the form says, and remembers it if that worked.
