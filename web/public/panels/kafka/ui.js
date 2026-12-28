@@ -113,18 +113,24 @@ async function fetchJSON(path, signal, onRetry) {
   }
 }
 // failed clears what the answer would have replaced: old numbers must not
-// stand as if they were read now.
-async function load(path, done, failed) {
+// stand as if they were read now. A broker that is away is asked again by itself,
+// less and less often, until it answers or something else is read: again counts those.
+const askAgain = again => Math.min(3000 * 2 ** again, 15000);
+async function load(path, done, failed, again = 0) {
   request?.abort();
   const current = loading = request = new AbortController();
-  $("status").className = "";
-  $("status").title = "";
-  $("status").textContent = T(following ? "Following…" : "Loading…");
+  if (!again) {
+    $("status").className = "";
+    $("status").title = "";
+    $("status").textContent = T(following ? "Following…" : "Loading…");
+  }
   try {
     const data = await fetchJSON(path, current.signal, () => {
-      if (request === current) $("status").textContent = T("Reconnecting…");
+      if (request === current && !again) $("status").textContent = T("Reconnecting…");
     });
     if (request !== current) return;
+    $("status").className = "";
+    $("status").title = "";
     $("status").textContent = "";
     done(data);
   } catch (e) {
@@ -140,6 +146,9 @@ async function load(path, done, failed) {
       $("status").append(stale?action("Refresh cluster",refresh):action("Retry",()=>load(path,done,failed)));
       if(e.retryable||e instanceof TypeError) $("status").append(action("Connection settings",()=>parent.postMessage({type:"kafka-reopen",cluster:cluster||"unknown"},"*")));
     }
+    if (e.retryable || e instanceof TypeError) setTimeout(() => {
+      if (request === current && !current.signal.aborted) load(path, done, failed, again + 1);
+    }, askAgain(again));
   } finally {
     if (loading === current) loading = null;
   }

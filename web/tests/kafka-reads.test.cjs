@@ -88,3 +88,40 @@ test("live reads keep exact cursors, pause safely and never display a superseded
   get("live").onclick();
   assert.match(pending.shift().path,/offset=0%3A9007199254740993/,"the answer after the pause moved nothing");
 });
+
+test("a broker that comes back is read by itself, and a definite refusal is not asked again", async () => {
+  const start = (replies) => {
+    const status = {textContent: "", append() {}}, timers = [], paths = [], got = [];
+    const ctx = {AbortController, TypeError, T: s => s, $: () => status, stopLive() {}, request: null, loading: null, following: false,
+      setTimeout: (fn, ms) => { if (ms < 3000) setImmediate(fn); else timers.push([fn, ms]); return 1; },
+      fetch: async path => { paths.push(path); const [code, body] = replies.shift(); return {ok: code === 200, status: code, text: async () => body, json: async () => body}; }};
+    vm.runInNewContext(cut(read("../public/panels/kafka/ui.js"), "function api(", "function clearRecords("), ctx);
+    return {ctx, status, timers, paths, got, open: path => ctx.load(path, data => got.push(data))};
+  };
+  const gone = [502, "unable to dial: connection refused"], wait = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
+  const away = start([gone, gone, gone, gone, gone, gone, [200, {topics: 1}]]);
+  await away.open("cluster");
+  assert.match(away.status.textContent, /connection refused/);
+  away.timers.shift()[0]();
+  assert.match(away.status.textContent, /connection refused/, "the error stands while it is asked again");
+  await wait();
+  const [again, ms] = away.timers.shift();
+  assert.equal(ms, 6000, "less often each time");
+  again();
+  await wait();
+  assert.deepEqual(away.got, [{topics: 1}]);
+  assert.equal(away.status.textContent + away.status.className, "");
+  assert.equal(away.timers.length, 0);
+
+  // Something else was opened meanwhile: the old read stays away.
+  const left = start([gone, gone, gone, [200, {groups: 1}]]);
+  await left.open("cluster");
+  await left.open("groups");
+  left.timers.shift()[0]();
+  await wait();
+  assert.equal(left.paths.length, 4);
+
+  const refused = start([[502, "SASL_AUTHENTICATION_FAILED"]]);
+  await refused.open("cluster");
+  assert.equal(refused.timers.length, 0);
+});
