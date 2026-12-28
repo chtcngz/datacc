@@ -35,7 +35,7 @@ test("a NATS stream waits for the operation in hand, and the list is read first 
   let idle;
   const model = {busy: true, about: {ORDERS: {}}, choose: n => did.push(n), open: op => { did.push(op); model.busy = true; }};
   const {ctx, tell} = page({$: () => ({model, addEventListener: (_, fn) => { idle = fn; }})});
-  vm.runInContext(cut(load("nats/page.js"), "let wantedStream"), ctx);
+  vm.runInContext(cut(load("nats/start.js"), "let wantedStream"), ctx);
   const done = () => { model.busy = false; idle(); };
   tell({type: "nats-open", name: "ORDERS"});
   assert.deepEqual(did, []);
