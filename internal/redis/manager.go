@@ -254,6 +254,7 @@ func (m *Manager) sessionInfoLocked() SessionInfo {
 		DBSize:          m.dbSize,
 		UsedMemoryHuman: m.usedMemory,
 		Databases:       m.databases,
+		Info:            m.params.SSHInfo(),
 	}
 }
 

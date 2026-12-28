@@ -23,7 +23,7 @@ func secretsOf(p ConnectParams) secrets {
 
 // serverKey names the server and the user that secrets are for.
 func serverKey(p ConnectParams) string {
-	return net.JoinHostPort(p.Host, strconv.Itoa(p.Port)) + "\n" + p.Username
+	return net.JoinHostPort(p.Host, strconv.Itoa(p.Port)) + "\n" + p.Username + "\n" + p.SSHPlace()
 }
 
 // explainMissing says that the secrets were left out, where that may be why it failed.

@@ -44,6 +44,9 @@ func (s *Server) handleRedisConnect(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	if !openTunnel(w, r, &req.Config) {
+		return
+	}
 	info, err := s.redis.Connect(r.Context(), req)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, ErrorDetail{
@@ -90,6 +93,9 @@ func (s *Server) handleRedisTestConnection(w http.ResponseWriter, r *http.Reques
 			Code:    "BAD_REQUEST",
 			Message: "invalid request body",
 		})
+		return
+	}
+	if !openTunnel(w, r, &req.Config) {
 		return
 	}
 	res, err := s.redis.TestConnection(r.Context(), req)

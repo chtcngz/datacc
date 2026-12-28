@@ -39,6 +39,7 @@ import type {
 } from './types';
 import { eventReader } from './pubSub.ts';
 import { redisTlsOf } from './redisTls.ts';
+import { askHostKey, sshPayload } from './ssh.ts';
 
 let inMemoryAuthToken = '';
 
@@ -139,17 +140,24 @@ export function fetchSession(): Promise<SessionResponse> {
 }
 
 export function connectSession(payload: ConnectPayload): Promise<SessionResponse> {
-  return apiFetch<SessionResponse>('./api/session/connect', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
+  return connectTo<SessionResponse>('./api/session/connect', payload);
 }
 
 export function testConnection(payload: ConnectPayload): Promise<TestConnectionResponse> {
-  return apiFetch<TestConnectionResponse>('./api/session/test', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
+  return connectTo<TestConnectionResponse>('./api/session/test', payload);
+}
+
+/** Sends a request to connect. For an SSH server that is not known, the user is asked, and it is sent again. */
+async function connectTo<T>(path: string, payload: object): Promise<T> {
+  const send = (body: object) => apiFetch<T>(path, { method: 'POST', body: JSON.stringify(body) });
+  try {
+    return await send(payload);
+  } catch (err) {
+    const asked = err instanceof ApiError ? err.info.hostKey : undefined;
+    if (!asked) throw err;
+    if (!(await askHostKey(asked))) throw new Error(`Not connected: the key of the SSH server ${asked.host} was not accepted.`);
+    return send({ ...payload, sshHostKey: asked.key });
+  }
 }
 
 /** The connections kept on this computer, without their secrets. */
@@ -187,7 +195,7 @@ export function fetchKafkaSession(): Promise<KafkaSession> {
 }
 
 export function connectKafka(payload: KafkaConnectPayload): Promise<KafkaSession> {
-  return apiFetch<KafkaSession>('./api/kafka/session/connect', { method: 'POST', body: JSON.stringify(payload) });
+  return connectTo<KafkaSession>('./api/kafka/session/connect', payload);
 }
 
 export function fetchNatsSession(): Promise<NatsSession> {
@@ -195,7 +203,7 @@ export function fetchNatsSession(): Promise<NatsSession> {
 }
 
 export function connectNats(payload: NatsConnectPayload): Promise<NatsSession> {
-  return apiFetch<NatsSession>('./api/nats/session/connect', { method: 'POST', body: JSON.stringify(payload) });
+  return connectTo<NatsSession>('./api/nats/session/connect', payload);
 }
 
 export function sendHttp(payload: HttpPayload, signal: AbortSignal): Promise<HttpAnswer> {
@@ -454,17 +462,11 @@ export function fetchRedisSession(): Promise<RedisSessionResponse> {
 }
 
 export function connectRedisSession(payload: RedisConnectPayload): Promise<RedisSessionResponse> {
-  return apiFetch<RedisSessionResponse>('./api/redis/session/connect', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  }).then(keepDbOf);
+  return connectTo<RedisSessionResponse>('./api/redis/session/connect', payload).then(keepDbOf);
 }
 
 export function testRedisConnection(payload: RedisConnectPayload): Promise<TestConnectionResponse> {
-  return apiFetch<TestConnectionResponse>('./api/redis/session/test', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
+  return connectTo<TestConnectionResponse>('./api/redis/session/test', payload);
 }
 
 export function deleteRedisKeysByRegex(
@@ -487,6 +489,7 @@ export function redisConnectPayload(ds: RedisDataSourceConfig, kept = false): Re
     db: Number(ds.db) || 0,
     tls: Boolean(ds.tls),
     ...(ds.tls ? redisTlsOf(ds) : {}),
+    ...sshPayload(ds),
     ...(kept && !ds.transient ? keptSecretsOf(ds) : {}),
   };
 }

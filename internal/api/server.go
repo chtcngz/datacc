@@ -16,6 +16,7 @@ import (
 	"datacc/internal/kafka"
 	"datacc/internal/natsstudio"
 	"datacc/internal/redis"
+	"datacc/internal/sshtunnel"
 )
 
 const (
@@ -139,6 +140,8 @@ type ErrorDetail struct {
 	TxStatus string `json:"txStatus,omitempty"` // of the console, see db.QueryResponse
 
 	Conflict *RedisConflict `json:"conflict,omitempty"`
+	// HostKey is what to ask the user about an SSH server.
+	HostKey *sshtunnel.HostKeyError `json:"hostKey,omitempty"`
 }
 
 // RedisConflict says why a Redis change was not written; see redis.ConflictError.
@@ -186,6 +189,7 @@ func NewServer(database DB, cfg Config) (*Server, error) {
 		s.httpStore.data = s.keep.Get(keptHTTP)
 		s.workspace.keep = s.keep
 		s.workspace.restore()
+		keepHostKeys(s.keep)
 	}
 	return s, nil
 }
