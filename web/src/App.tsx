@@ -290,6 +290,11 @@ export default function App() {
   /** The engine whose connection form is open. */
   // Kept open once it was, for the requests under way.
   const [httpOpened, setHttpOpened] = useState(false);
+  /** The engines looked at so far: their screens stay as they are behind the one in view. */
+  const seen = useRef(new Set<ScreenMode>());
+  if (stage === 'ide') seen.current.add(activeEngine);
+  /** Counts the connections made on the connect screen: each has a Redis screen of its own. */
+  const [redisScreen, setRedisScreen] = useState(0);
   const [connectEngine, setConnectEngine] = useState<EngineMode | null>(null);
 
   // In-memory DataGrip Data Sources (multiple connections & Ctrl+C/Ctrl+V copies)
@@ -708,6 +713,7 @@ export default function App() {
     const sess = await connectRedisSession(payload);
     await save?.();
     setRedisSession(sess);
+    setRedisScreen((n) => n + 1);
     setActiveEngine('redis');
     setConnectEngine(null);
     setStage('ide');
@@ -1854,7 +1860,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (stage !== 'ide') return;
+    // Changes in a table of PostgreSQL are not applied from another engine's screen.
+    if (stage !== 'ide' || activeEngine !== 'postgres') return;
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         const active = tabsRef.current.find((t) => t.id === activeTabId);
@@ -2743,15 +2750,19 @@ export default function App() {
             </div>
           )}
           {httpOpened && <HttpWorkspace hidden={activeEngine !== 'http'} showExplorer={showExplorer} />}
-          {activeEngine === 'nats' && !natsSession?.connected ? (
+          {activeEngine === 'nats' && !natsSession?.connected && (
             <div className="panel-closed">
               <p>Not connected to NATS.</p>
               <button type="button" className="btn btn-primary" onClick={() => setConnectEngine('nats')}>
                 Connect
               </button>
             </div>
-          ) : panelEngine || activeEngine === 'http' ? null : activeEngine === 'redis' ? (
+          )}
+          {seen.current.has('redis') && (
+            <div className="engine-pane" hidden={activeEngine !== 'redis'}>
             <RedisWorkspace
+              key={`redis-${redisScreen}`}
+              hidden={activeEngine !== 'redis'}
               session={redisSession}
               showExplorer={showExplorer}
               dockSide={explorerSide}
@@ -2763,7 +2774,10 @@ export default function App() {
               }}
               {...foundIn('redis')}
             />
-          ) : (
+            </div>
+          )}
+          {seen.current.has('postgres') && (
+            <div className="engine-pane" hidden={activeEngine !== 'postgres'}>
             <PanelGroup
               key={`pg-${explorerSide}`}
               direction="horizontal"
@@ -2878,6 +2892,7 @@ export default function App() {
                 </>
               )}
             </PanelGroup>
+            </div>
           )}
         </main>
       </div>

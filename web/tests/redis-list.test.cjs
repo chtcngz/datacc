@@ -25,7 +25,9 @@ window.fetch = async (url) => {
 // As the app does: a session of its own, and a new onAuthError whenever it is drawn.
 function App() {
   const [session, setSession] = useState({ connected: true, host: "h", port: 6379, db: 0, dbSize: 5, serverVersion: "7" });
-  return <div style={{ display: "flex", width: 900, height: 500 }}><RedisWorkspace session={session} showExplorer dockSide="left" onToggleDockSide={() => {}} onSessionChange={setSession} onAuthError={() => {}} /></div>;
+  const [hidden, setHidden] = useState(false);
+  window.leave = setHidden;
+  return <div className="ide-body" style={{ width: 900, height: 500 }}><div className="engine-pane" hidden={hidden}><RedisWorkspace hidden={hidden} session={session} showExplorer dockSide="left" onToggleDockSide={() => {}} onSessionChange={setSession} onAuthError={() => {}} /></div></div>;
 }
 const errors = []; addEventListener("error", (e) => errors.push(e.message));
 (async () => {
@@ -47,8 +49,16 @@ const errors = []; addEventListener("error", (e) => errors.push(e.message));
   [...document.querySelectorAll("[role=tab]")].find((b) => b.textContent === "Console").click();
   await wait();
   const open = bottom();
+  // Another engine is looked at: this screen waits as it is, and reads its list again once it is back.
+  const askedSoFar = [...asked];
+  window.leave(true);
+  await wait();
+  const away = { asked: asked.length - askedSoFar.length, input: getComputedStyle(document.querySelector(".redis-cli-input")).visibility };
+  window.leave(false);
+  await wait(200);
+  const back = { asked: asked.slice(askedSoFar.length), open: bottom().input };
   const right = document.querySelector("[title='Clear output']").getBoundingClientRect().right;
-  return { shut, open, asked, listed: [...document.querySelectorAll(".explorer-tree *")].filter((e) => !e.children.length && /^(a|b|row:\\d+)$/.test(e.textContent)).map((e) => e.textContent), inView: right <= document.querySelector(".redis-cli").getBoundingClientRect().right };
+  return { shut, open, away, back, asked: askedSoFar, listed: [...document.querySelectorAll(".explorer-tree *")].filter((e) => !e.children.length && /^(a|b|row:\\d+)$/.test(e.textContent)).map((e) => e.textContent), inView: right <= document.querySelector(".redis-cli").getBoundingClientRect().right };
 })().then((x) => x, (e) => ({ error: String(e && e.stack || e) }))
   .then((x) => { const r = new XMLHttpRequest(); r.open("POST", "/"); r.send(JSON.stringify(x)); });
 `;
@@ -67,6 +77,8 @@ test("a search stays listed when the number of keys changed meanwhile", { skip: 
   assert.deepEqual(seen.asked, ["*", "row:*"]);
   assert.deepEqual(seen.listed, ["row:2", "row:10"]);
   assert.equal(seen.inView, true);
+  assert.deepEqual(seen.away, { asked: 0, input: "hidden" });
+  assert.deepEqual(seen.back, { asked: ["row:*"], open: true });
   assert.ok(seen.shut.height < 40 && !seen.shut.input, JSON.stringify(seen.shut));
   assert.ok(seen.open.height > 90 && seen.open.input, JSON.stringify(seen.open));
 });
