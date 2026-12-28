@@ -265,6 +265,47 @@ func TestOpensAgain(t *testing.T) {
 	conn.Close()
 }
 
+// silent is a connection that ended while a channel was asked for: the ssh package leaves that without an answer.
+type silent struct {
+	ssh.Conn
+	stop chan struct{}
+}
+
+func (s silent) OpenChannel(string, []byte) (ssh.Channel, <-chan *ssh.Request, error) {
+	<-s.stop
+	return nil, nil, io.EOF
+}
+func (silent) Wait() error  { return io.EOF }
+func (silent) Close() error { return nil }
+
+func TestEndsWhileDialing(t *testing.T) {
+	addr := echo(t)
+	s := sshtest.Start(t, &sshtest.Server{Password: "pw"})
+	ls, c := newLinks(), configFor(s)
+	if err := ls.prepare(t.Context(), &c); err != nil {
+		t.Fatal(err)
+	}
+	stop := make(chan struct{})
+	t.Cleanup(func() { close(stop) })
+	channels, requests := make(chan ssh.NewChannel), make(chan *ssh.Request)
+	close(channels)
+	close(requests)
+	gone := &link{ready: make(chan struct{}), ended: make(chan struct{}), client: ssh.NewClient(silent{stop: stop}, channels, requests)}
+	close(gone.ready)
+	ls.mu.Lock()
+	ls.open[c] = gone
+	ls.mu.Unlock()
+	time.AfterFunc(50*time.Millisecond, func() { close(gone.ended) })
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	conn, err := ls.dial(ctx, c, addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	say(t, conn, "on a new connection")
+	conn.Close()
+}
+
 // Requests at the same moment sign in once, and one that is given up does not take the others with it.
 func TestTogether(t *testing.T) {
 	addr := echo(t)

@@ -29,6 +29,7 @@ type link struct {
 	ready  chan struct{} // closed once client or err is set
 	client *ssh.Client
 	err    error
+	ended  chan struct{} // closed when the connection is over
 
 	users int // guarded by links.mu, like idle
 	idle  *time.Timer
@@ -93,7 +94,7 @@ func (ls *links) link(ctx context.Context, c Config, accepted string) (*link, er
 	ls.mu.Lock()
 	l := ls.open[c]
 	if l == nil {
-		l = &link{ready: make(chan struct{})}
+		l = &link{ready: make(chan struct{}), ended: make(chan struct{})}
 		ls.open[c] = l
 		go ls.connect(c, l, accepted)
 	}
@@ -159,17 +160,16 @@ func (ls *links) connect(c Config, l *link, accepted string) {
 	ls.mu.Unlock()
 	close(l.ready)
 
-	ended := make(chan struct{})
 	go func() {
 		_ = l.client.Wait()
 		ls.forget(c, l)
-		close(ended)
+		close(l.ended)
 	}()
 	tick := time.NewTicker(aliveEvery)
 	defer tick.Stop()
 	for {
 		select {
-		case <-ended:
+		case <-l.ended:
 			return
 		case <-tick.C:
 			l.check()
@@ -273,6 +273,20 @@ func (ls *links) algorithms(place string) []string {
 	return slices.Concat(first, rest)
 }
 
+// dial gives up when the connection ends. What is asked for in the moment it ends, the ssh package never answers.
+func (l *link) dial(ctx context.Context, addr string) (net.Conn, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-l.ended:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	return l.client.DialContext(ctx, "tcp", addr)
+}
+
 func (ls *links) dial(ctx context.Context, c Config, addr string) (net.Conn, error) {
 	c.UseCurrentSSH, c.SSHHostKey = false, ""
 	for again := false; ; again = true {
@@ -280,7 +294,7 @@ func (ls *links) dial(ctx context.Context, c Config, addr string) (net.Conn, err
 		if err != nil {
 			return nil, err
 		}
-		far, err := l.client.DialContext(ctx, "tcp", addr)
+		far, err := l.dial(ctx, addr)
 		if err == nil {
 			return bridge(far, addr, func() { ls.release(c, l) }), nil
 		}
