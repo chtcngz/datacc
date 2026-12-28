@@ -70,7 +70,7 @@ const nsCreateOps = ["createStream", "createKV", "createBucket", "restore"];
 const nsConsumerOps = ["createConsumer", "consumer", "updateConsumer", "pauseConsumer", "resumeConsumer", "consumerLeader", "resetConsumer", "deleteConsumer"];
 const nsKinds = () => ({
   stream: {
-    views: [["browse", __("Messages")], ["consumers"], ["subjects"], ["stream", __("Details")]], main: "send",
+    views: [["browse", __("Messages")], ["consumers"], ["subjects"], ["stream", __("Details")]], main: "send", mainName: __("Publish"),
     more: () => ["message", "replay", "snapshot", "updateStream", "streamLeader", "limits", "deleteMessage", "purge", "deleteStream"],
   },
   KV: {
@@ -181,14 +181,13 @@ function natsWorkspace(root, write) {
     const groups=nsCatalog();
     content.removeAttribute("aria-live");
     content.innerHTML=`<div class="ns-top ${conn.write?"ns-armed":""}"><div class="ns-bar">
-      <strong>${esc(conn.address)}</strong>
+      <div class="tabs ns-tabs" role="tablist">${[["data",__("Streams and buckets")],["messaging",__("Messaging")],["server",__("Server")]].map(([id,title])=>`<button type="button" class="tab" role="tab" data-ns-area="${id}">${title}</button>`).join("")}</div><span class="ns-gap"></span>
       <span class="pill ${conn.write?"paused":""}">${conn.write ? __("Changes allowed") : __("Read only")}</span>
-      <span class="ns-dim">${__("Account")} ${esc(conn.account || __("Unknown"))}</span>
+      <span class="ns-dim ns-account">${__("Account")} ${esc(conn.account || __("Unknown"))}</span>
       <details class="ns-about"><summary>${__("Connection details")}</summary><dl class="kv">
-        <dt>${__("Server")}</dt><dd>${esc(conn.name)} v${esc(conn.version)}</dd><dt>${__("Server ID")}</dt><dd>${esc(conn.serverID)}</dd>
+        <dt>${__("Address")}</dt><dd>${esc(conn.address)}</dd><dt>${__("Account")}</dt><dd>${esc(conn.account || __("Unknown"))}</dd><dt>${__("Server")}</dt><dd>${esc(conn.name)} v${esc(conn.version)}</dd><dt>${__("Server ID")}</dt><dd>${esc(conn.serverID)}</dd>
         <dt>${__("Cluster")}</dt><dd>${esc(conn.cluster || "—")}</dd><dt>${__("JetStream domain")}</dt><dd>${esc(conn.domain || __("Default"))}</dd></dl></details>
-      <span class="ns-gap"></span>${conn.account&&!conn.write?`<button class="btn" data-ns-write title="${__("Connects again, with changes allowed until you disconnect.")}">${__("Allow changes")}</button>`:""}<button class="btn" data-ns-close>${__("Disconnect")}</button></div>
-      <div class="tabs ns-tabs" role="tablist">${[["data",__("Streams and buckets")],["messaging",__("Messaging")],["server",__("Server")]].map(([id,title])=>`<button type="button" class="tab" role="tab" data-ns-area="${id}">${title}</button>`).join("")}</div></div>
+      ${conn.account&&!conn.write?`<button class="btn" data-ns-write title="${__("Connects again, with changes allowed until you disconnect.")}">${__("Allow changes")}</button>`:""}<button class="btn" data-ns-close>${__("Disconnect")}</button></div></div>
       <div class="ns-split"><nav class="ns-list" aria-label="${__("Streams and buckets")}"><input type="search" class="ns-list-find" placeholder="${__("Filter by name")}" aria-label="${__("Filter the list")}"><div class="ns-list-rows"></div></nav>
       <nav class="ns-ops" aria-label="${__("Operations")}" hidden></nav>
       <div class="ns-work"><div class="ns-head"></div><div class="ns-op"></div><div class="ns-feedback" aria-live="polite"></div></div></div>
@@ -235,7 +234,7 @@ function natsWorkspace(root, write) {
     const find=id=>{
       for(let i=0;i<groups.length;i++){const j=groups[i][1].findIndex(o=>o[0]===id);if(j>=0)return [i,j];}
     };
-    const open=(id,set={})=>{if(model.busy)return;once={};for(const k in set)(kept.includes(k)?values:once)[k]=set[k];const f=show(...find(id));if(f?.checkValidity())f.requestSubmit();};
+    const open=(id,set={},latest=false)=>{if(model.busy)return;once={};for(const k in set)(kept.includes(k)?values:once)[k]=set[k];const f=show(...find(id));if(f?.checkValidity()){model.latest=latest;f.requestSubmit();}model.latest=false;};
     const opOf=id=>{const [i,j]=find(id);return groups[i][1][j];};
     const locked=w=>w&&!conn.write;
     const lock='<span class="ns-lock" aria-hidden="true">⊘</span>';
@@ -258,7 +257,7 @@ function natsWorkspace(root, write) {
     const areaOf=action=>nsServerOps().includes(action)?"server":nsMessagingOps().includes(action)?"messaging":"data";
     function newest() {
       const last=model.about[values.stream]?.last;
-      open("browse",{filter:"",sequence:/^\d+$/.test(last||"")&&BigInt(last)>20n?String(BigInt(last)-19n):"1"});
+      open("browse",{filter:"",sequence:/^\d+$/.test(last||"")&&BigInt(last)>20n?String(BigInt(last)-19n):"1"},true);
     }
     function choose(name) {
       if(values.stream!==name)for(const k of ["consumer","key","object"])delete values[k];
@@ -311,17 +310,17 @@ function natsWorkspace(root, write) {
         wire(head);
         return;
       }
-      const kind=nsKind(name), {views,main,more}=nsKinds()[kind], consumers=action==="consumers"||nsConsumerOps.includes(action);
+      const kind=nsKind(name), {views,main,mainName,more}=nsKinds()[kind], consumers=action==="consumers"||nsConsumerOps.includes(action);
       const first=consumers?"createConsumer":main, rest=(consumers?nsConsumerOps:more()).filter(id=>id!==first);
       head.innerHTML=`<div class="ns-title"><strong title="${esc(name)}">${esc(nsShort(name))}</strong><span class="ns-kind">${{stream:__("Stream"),KV:__("KV bucket"),OBJ:__("Object store")}[kind]}</span><span class="ns-gap"></span>
-        <button type="button" class="btn ${locked(true)?"":"primary"}" data-ns-op="${first}" ${why(true)}>${opOf(first)[1]}${locked(true)?lock:""}</button>${menu(consumers?__("Consumer actions"):__("Actions"),rest)}</div>
+        <button type="button" class="btn ${locked(true)?"":"primary"}" data-ns-op="${first}" ${why(true)}>${first===main&&mainName||opOf(first)[1]}${locked(true)?lock:""}</button>${menu(consumers?__("Consumer actions"):__("Actions"),rest)}</div>
         <div class="tabs ns-views" role="tablist">${views.map(([id,title])=>{
           const on=id===action||id==="consumers"&&consumers;
           return `<button type="button" role="tab" class="tab ${on?"active":""}" aria-selected="${on}" data-ns-op="${id}">${title||opOf(id)[1]}</button>`;}).join("")}</div>`;
       wire(head);
     }
     let timer=0;
-    const clear=()=>{clearInterval(timer);out.classList.remove("ns-stale");out.replaceChildren();};
+    const clear=()=>{clearInterval(timer);head.querySelector(".ns-read")?.remove();out.classList.remove("ns-stale");out.replaceChildren();};
 
     function show(i,index=0) {
       if (model.busy) return;
@@ -362,7 +361,7 @@ function natsWorkspace(root, write) {
       const input=k=>k==="json"||k==="payload"
         ? `<label class="ns-body">${labels[k]}<textarea name="${k}" rows="4" spellcheck="false" ${k==="json"?"required":""}>${esc(example||"")}</textarea></label>`
         : choices(k).length ? pick(k,choices(k),given[k]??values[k]??"")
-        : ask(k,action==="browse"&&k==="sequence"?__("From sequence"):labels[k],shown(write&&k==="sequence"?"":given[k]??values[k]??fresh[k]??""),"text",`${optional.includes(k)?"":"required"} ${numeric.includes(k)?'inputmode="numeric" pattern="[0-9]+"':""}`);
+        : ask(k,action==="browse"&&k==="sequence"?__("From sequence"):action==="browse"&&k==="filter"?__("Subject filter"):labels[k],shown(write&&k==="sequence"?"":given[k]??values[k]??fresh[k]??""),"text",`${optional.includes(k)?"":"required"} ${numeric.includes(k)?'inputmode="numeric" pattern="[0-9]+"':""}`);
       // What is chosen in the list needs no field.
       const fixed=model.target&&names.find(k=>k==="stream"||k==="bucket"), isView=nsKinds()[nsKind(model.target||"-")].views.some(([id])=>id===action)||action==="streams";
       // A list starts at its beginning. Where to go on is offered below it.
@@ -389,7 +388,7 @@ function natsWorkspace(root, write) {
         delete exact[ev?.target?.name];
         // A plan for other data must go. An answer stays, visibly older.
         if(write||out.querySelector("[data-ns-plan]"))clear();
-        else out.classList.toggle("ns-stale",!!out.firstChild);
+        else {out.classList.toggle("ns-stale",!!out.firstChild);head.querySelector(".ns-read")?.classList.toggle("ns-stale",!!out.firstChild);}
       };
       const loaded=f.querySelector("[data-ns-file]");
       if(loaded)f.elements.payload.addEventListener("input",()=>loaded.textContent="");
@@ -442,7 +441,7 @@ function natsWorkspace(root, write) {
         if(names.includes("payload")&&!body)fields.push([labels.payload,__("Empty content.")]);
         if(body)fields.push([__("Size"),(cmd.binary?Math.floor(body.replace(/=+$/,"").length*3/4):new TextEncoder().encode(body).length)+" B"]);
         if(body&&!cmd.binary&&body.includes("\n"))fields.push([__("Line endings"),__("All line breaks are sent as LF. Load the content from a file to keep CRLF.")]);
-        run(cmd,{label,target,note,action,fields,given:Object.fromEntries(names.map(k=>[k,data.get(k)])),stream:data.get("stream")||(bucket?(i===4?"OBJ_":"KV_")+bucket:"")});
+        run(cmd,{label,target,note,action,fields,latest:model.latest,given:Object.fromEntries(names.map(k=>[k,data.get(k)])),stream:data.get("stream")||(bucket?(i===4?"OBJ_":"KV_")+bucket:"")});
       };
       return f;
     }
@@ -457,7 +456,7 @@ function natsWorkspace(root, write) {
         return [[__("Newest messages"),"browse",{sequence:newest,filter:""}],[__("Oldest messages"),"browse",{sequence:"1",filter:""}],
           [__("Consumers"),"consumers"],[__("Subjects"),"subjects",{filter:""}],[__("Take a snapshot"),"snapshot"]];
       }
-      if(cmd.op==="browse"&&model.about[cmd.stream]?.last)return [[__("Newest messages"),"newest"],[__("Oldest messages"),"browse",{sequence:"1",filter:""}]];
+      if(cmd.op==="browse"&&model.about[cmd.stream]?.last)return [[__("Newest"),"newest"],[__("Oldest"),"browse",{sequence:"1",filter:""}]];
       if(cmd.op==="key")return [[__("History"),"history",{sequence:"1"}],[__("Keys"),"keys"]];
       if(cmd.op==="consumer")return [[__("Stream details"),"stream"],[__("Consumers"),"consumers"]];
       if(cmd.op==="message"&&!/^(KV|OBJ)_/.test(cmd.stream))return [[__("Continue from here"),"browse",{sequence:cmd.sequence,filter:""}]];
@@ -485,6 +484,9 @@ function natsWorkspace(root, write) {
       try {
         const r=await api().NATSRun(conn.id,cmd);
         if (!current()) return;
+        // The newest are read with the last one on top. Where more follow, the order stays that of the stream.
+        const last=model.about[cmd.stream]?.last;
+        if (about.latest&&r.rows&&(!r.next||/^\d+$/.test(last||"")&&BigInt(r.next)>BigInt(last))) r.rows.reverse();
         out.innerHTML=`<div class="ns-read">${op.querySelector(".ns-view")?"":`<strong>${esc(about.target)}</strong>`}
           <span class="ns-dim" title="${__("Read at, this computer's clock")} · UTC ${esc(r.at)}">${__("Read at")} ${nsTime(r.at)}</span></div>`;
         if (op.querySelector(".ns-view.ns-nofields")) button(__("Read again"),()=>op.querySelector("form").requestSubmit(),out.firstElementChild).classList.add("small-btn");
@@ -511,6 +513,11 @@ function natsWorkspace(root, write) {
         if(next.length){
           const links=op.querySelector(".ns-view")?document.createElement("div"):add('<div class="ns-links"></div>');
           if(!links.parentNode){links.className="ns-links";out.querySelector(".ns-read").prepend(links);}
+          if(cmd.op==="browse"&&op.querySelector(".ns-view")){
+            op.querySelector(".ns-act .ns-links")?.remove();
+            op.querySelector(".ns-act").prepend(links);
+            head.querySelector(".ns-kind").after(out.querySelector(".ns-read"));
+          }
           for(const [text,id,set] of next)button(text,()=>id==="newest"?newest():open(id,set),links).classList.add("small-btn");
         }
         if (r.facts?.length) add(nsFacts(r.facts));

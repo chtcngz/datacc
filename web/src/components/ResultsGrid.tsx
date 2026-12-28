@@ -2492,7 +2492,7 @@ export function ResultsGrid({
                   disabled={applying}
                   title={`Preview DML SQL transaction (${formatPendingSummary(pendingCounts)})`}
                 >
-                  <span>Preview SQL</span>
+                  <span>Preview<span className="preview-word"> SQL</span></span>
                 </button>
               </div>
             )}
@@ -2809,7 +2809,7 @@ export function ResultsGrid({
                         <th
                           key={header.id}
                           data-head-col={colMeta?.colIndex}
-                          className={`grid-th sortable${isActiveCol ? ' active-col' : ''}${left !== undefined ? ' pinned' : ''}${drop}`}
+                          className={`grid-th sortable${isActiveCol ? ' active-col' : ''}${left !== undefined ? ' pinned' : ''}${colMeta && isNumericDataType(colMeta.col.dataType) ? ' numeric' : ''}${drop}`}
                           style={{
                             left,
                             width: header.getSize(),

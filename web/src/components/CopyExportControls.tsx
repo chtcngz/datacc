@@ -45,7 +45,10 @@ export function CopyFormatPicker({ onPicked }: { onPicked: () => void }) {
         aria-expanded={open}
         title={keyHint(`Ctrl+C copies the selected cells as ${formatInfo(format).label}`)}
       >
-        <span>Copy as {formatInfo(format).short}</span>
+        <span>
+          <span className="copy-word">Copy as </span>
+          {formatInfo(format).short}
+        </span>
         <ChevronDownIcon size={10} />
       </button>
       {open && (
@@ -130,7 +133,7 @@ export function ExportButton({
         aria-expanded={open}
       >
         {exporting ? <span className="spinner" /> : <DownloadIcon size={14} />}
-        <span>Export</span>
+        <span className="export-word">Export</span>
       </button>
       {open && (
         <form

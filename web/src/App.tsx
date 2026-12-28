@@ -2874,7 +2874,7 @@ export default function App() {
           <div className="ide-statusbar-group">
             <span className="ide-statusbar-item">
               <span className={`status-dot ${kafkaSession?.connected ? 'ok' : 'err'}`} />
-              <span>{kafkaSession?.connected ? (kafkaSession.manage ? 'Changes allowed' : 'Read only') : 'Disconnected'}</span>
+              <span>{kafkaSession?.connected ? 'Connected' : 'Disconnected'}</span>
             </span>
           </div>
         ) : activeEngine === 'nats' ? (

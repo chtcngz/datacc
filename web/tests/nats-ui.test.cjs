@@ -97,6 +97,18 @@ test("the NATS screen in a browser: navigation, permissions and exact preview", 
       find.value="";find.oninput({target:find});
       expect($("[data-ns-object]").dataset.nsObject==="orders","filter emptied");
       $("[data-ns-object]").click();await wait();
+      // The newest come with the last one on top; from a sequence on, in the order of the stream. An answer
+      // that stops short of the last message is not turned round.
+      root.model.about.orders.last="30";
+      const seqs=()=>[...document.querySelectorAll(".ns-seq")].map(e=>e.textContent).join(),some=next=>()=>({at:"2026-12-22T16:02:11Z",text:"{}",next,rows:["11","30"].map(seq=>({seq,subject:"a",time:"",body:"x",size:"1"}))});
+      const quick=async text=>{[...document.querySelectorAll(".ns-act .ns-links button")].find(b=>b.textContent===text).click();await wait();};
+      const usual=window.answer;
+      window.answer=some("31");$("[data-ns-object]").click();await wait();
+      expect(calls.at(-1).sequence==="11"&&seqs()==="30,11","newest on top: "+calls.at(-1).sequence+" "+seqs());
+      expect($(".ns-title .ns-read")&&!$(".ns-feedback .ns-read"),"the read time stands beside the name");
+      await quick("Oldest");expect(calls.at(-1).sequence==="1"&&seqs()==="11,30","oldest first: "+seqs());
+      window.answer=some("20");await quick("Newest");expect(seqs()==="11,30","cut answer turned round");
+      window.answer=usual;delete root.model.about.orders.last;
       // Records are readable lines, still text and still exact.
       const go=async(id,set)=>{
         root.model.show(id);
