@@ -274,7 +274,7 @@ function refresh() {
     onCluster(data);
     $("schemaLabel").hidden = !data.registry;
     topics = data.topics;
-    $("cluster").textContent = topics.length + " " + T("topics") + ", " + data.brokers.length + " broker";
+    $("cluster").textContent = topics.length + " " + T("topics") + ", " + data.brokers.length + (turkish || data.brokers.length === 1 ? " broker" : " brokers");
     $("cluster").title = T("Cluster") + " " + data.cluster;
     list();
     countRecords();
