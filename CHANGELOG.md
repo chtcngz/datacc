@@ -3,6 +3,14 @@
 All notable changes to **datacc** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.0](https://github.com/chtcngz/datacc/compare/v0.21.1...v0.22.0) (2026-12-28)
+
+
+### Features
+
+* **ui:** more room for the data: NATS in one strip, one-line grid toolbar ([#83](https://github.com/chtcngz/datacc/issues/83)) ([4e9da34](https://github.com/chtcngz/datacc/commit/4e9da3459bbcab35a312e247bebd8f3565396c14))
+* **ui:** rework every screen: named rail, object-first NATS, clearer grid toolbar ([#81](https://github.com/chtcngz/datacc/issues/81)) ([5b6c127](https://github.com/chtcngz/datacc/commit/5b6c127cd92cf78089bd143bfbaaa9652575fef5))
+
 ## [0.21.1](https://github.com/chtcngz/datacc/compare/v0.21.0...v0.21.1) (2026-12-28)
 
 
