@@ -129,6 +129,11 @@ func groupMainRedis() {
 				return reply{status: 200, err: err, ms: since(begin)}
 			})
 		}},
+		{"live commands while the application runs", func(ctx context.Context) {
+			load(ctx, 1, 500*time.Millisecond, func(ctx context.Context, w, i int) reply {
+				return call(ctx, "POST", "/redis/monitor", obj{"seconds": 10})
+			})
+		}},
 		{"KEYS * in the console", func(ctx context.Context) {
 			load(ctx, 1, time.Second, func(ctx context.Context, w, i int) reply { return command(ctx, "KEYS *") })
 		}},

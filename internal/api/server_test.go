@@ -757,6 +757,13 @@ func (f *fakeRedis) Subscribe(_ context.Context, req redis.SubscribeRequest, emi
 	_ = emit(redis.PubSubBatch{Messages: []redis.PubSubMessage{{Channel: req.Channels[0], Message: "a\nb"}}})
 	return &redis.RedisCommandError{Message: "too much"}
 }
+func (f *fakeRedis) Monitor(_ context.Context, req redis.MonitorRequest, emit func(redis.MonitorBatch) error) error {
+	if req.Seconds < 0 {
+		return &redis.BadRequestError{Message: "seconds"}
+	}
+	_ = emit(redis.MonitorBatch{Commands: []redis.MonitorCommand{}})
+	return emit(redis.MonitorBatch{Commands: []redis.MonitorCommand{{DB: 2, Client: "lua", Name: "GET", Args: "a"}}, Done: true})
+}
 func (f *fakeRedis) Publish(_ context.Context, _, _ string) (int64, error) { return 3, nil }
 func (f *fakeRedis) PubSubChannels(_ context.Context) (redis.PubSubChannelsResponse, error) {
 	return redis.PubSubChannelsResponse{Channels: []redis.PubSubChannel{{Name: "news", Subscribers: 2}}, Total: 1}, nil
@@ -792,6 +799,29 @@ func TestRedisPubSubEndpoints(t *testing.T) {
 		if rec := call(http.MethodGet, path, ""); rec.Code != http.StatusMethodNotAllowed {
 			t.Errorf("GET %s: %d", path, rec.Code)
 		}
+	}
+}
+
+func TestRedisMonitorEndpoint(t *testing.T) {
+	srv, err := NewServer(&fakeDB{}, Config{DistFS: fstest.MapFS{"index.html": {Data: []byte("x")}}, Redis: &fakeRedis{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(method, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, newRequest(method, "/explorer/r1/api/redis/monitor", strings.NewReader(body)))
+		return rec
+	}
+	want := "data: {\"commands\":[]}\n\n" +
+		"data: {\"commands\":[{\"time\":0,\"db\":2,\"client\":\"lua\",\"name\":\"GET\",\"args\":\"a\"}],\"done\":true}\n\n"
+	if rec := call(http.MethodPost, `{"seconds":10}`); rec.Header().Get("Content-Type") != "text/event-stream" || rec.Body.String() != want {
+		t.Errorf("%v\n%s", rec.Header(), rec.Body)
+	}
+	if rec := call(http.MethodPost, `{"seconds":-1}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("refused: %d %s", rec.Code, rec.Body)
+	}
+	if rec := call(http.MethodGet, ""); rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("GET: %d", rec.Code)
 	}
 }
 

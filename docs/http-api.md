@@ -19,6 +19,7 @@
 | `GET` / `PUT` / `DELETE` | `/api/redis/key` | Token | Inspect, create/update/rename/TTL/mutate (`xadd`/`xdel`), or delete keys |
 | `POST` | `/api/redis/command` | Token | Execute arbitrary Redis command |
 | `GET` | `/api/redis/info` | Token | Parsed live Redis `INFO` metrics |
+| `POST` | `/api/redis/monitor` | Token | Watch the commands that Redis runs for some `seconds` (server-sent events) |
 | `POST` | `/api/redis/pubsub/subscribe` | Token | Listen to `channels` and `patterns` (server-sent events) |
 | `POST` | `/api/redis/pubsub/publish` | Token | Publish a `message` to a `channel` |
 | `GET` | `/api/redis/pubsub/channels` | Token | Channels that somebody listens to |

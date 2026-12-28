@@ -22,12 +22,13 @@ The full list, screen by screen. A short tour with pictures is in the [README](.
 - **Type-Specific Editors:**
   - `STRING`: JSON auto-detection, `Format JSON`/`Minify`, binary hex preview, automatic **`KEEPTTL`** preservation when editing values.
   - `HASH`, `LIST` (`LPUSH`/`RPUSH`/`LSET`/Lua-free index remove), `SET`, `ZSET`.
-  - `STREAM`: Inspect entries, add entries (`XADD`), and delete entries (`XDEL`).
+  - `STREAM`: Inspect entries, start a new stream, add entries (`XADD`), and delete entries (`XDEL`).
   - Inline **TTL editor** (`EXPIRE` / `PERSIST`), inline **Key Rename** (`RENAMENX`), and `+ New Key` modal.
   - **No silent overwrites:** a change is saved only if what it replaces is still as you saw it (`WATCH`/`MULTI`). Otherwise datacc shows the current value and lets you overwrite or reload, and a key that expired or was deleted does not come back by itself.
 - **Memory Analysis:** which kinds of keys (`user:*:profile`) take the memory, the largest keys, types, and keys that never expire. Small paced steps that slow down when Redis is busy; stops after 50,000 keys with an estimate for the rest.
 - **Pub/Sub:** listen to channels and patterns (`news user:*`) on a connection of its own, filter, publish, and list active channels. Messages that come too fast are counted, not queued in Redis; a subscription that floods ends by itself.
-- **CLI Console & Server `INFO`:** The console and Pub/Sub share the lower panel, which stays a strip until one of them is clicked. Interactive `redis:db0>` console with command history (`ArrowUp`/`ArrowDown`), quick chips (`PING`, `DBSIZE`, `INFO server`), latency readout, and a `Server` dialog with sectioned live `INFO` stats.
+- **Live commands:** every command that programs send to Redis (`MONITOR`), with time, database, client and values, a filter, and how often each command came. Watching costs Redis some speed, so only one can watch, for 10 seconds to 5 minutes, and it does not start on a busy server and ends when it gets busy (over 5,000 commands or 2 MB a second).
+- **CLI Console & Server `INFO`:** The console, Pub/Sub and Live commands share the lower panel, which stays a strip until one of them is clicked. Interactive `redis:db0>` console with command history (`ArrowUp`/`ArrowDown`), quick chips (`PING`, `DBSIZE`, `INFO server`), latency readout, and a `Server` dialog with sectioned live `INFO` stats.
 - **TLS:** custom CA, client certificate (mTLS) and server name, as PEM text or files in the connection dialog, or from the environment.
 - **Slow Log:** the commands the server found slow (`SLOWLOG`), with duration, client, filter and sorting. The threshold can be changed and the log cleared there.
 

@@ -26,12 +26,13 @@ import type { RefusedChange } from '../redisEdit';
 import { useExplorerSize } from '../explorerSize';
 import { afterKeyChange, sortKeys, withKeys } from '../redisKeys';
 import { useTabInView } from '../useTabInView';
-import { ChevronDownIcon, ChevronUpIcon, CloseIcon } from './Icons';
+import { ChevronDownIcon, ChevronUpIcon, CloseIcon, PlusIcon } from './Icons';
 import { RedisBulkDeleteModal } from './RedisBulkDeleteModal';
 import { RedisConsole } from './RedisConsole';
 import { RedisKeyExplorer } from './RedisKeyExplorer';
 import { RedisKeyViewer } from './RedisKeyViewer';
 import { RedisPropertiesModal, makeRedisCopyName } from './RedisPropertiesModal';
+import { RedisMonitor } from './RedisMonitor';
 import { RedisPubSub } from './RedisPubSub';
 import { RedisServerDialog } from './RedisServerDialog';
 
@@ -116,14 +117,16 @@ export function RedisWorkspace({
   // + New Key modal state
   const [showNewModal, setShowNewModal] = useState(false);
   const [nkName, setNkName] = useState('');
-  const [nkType, setNkType] = useState<'string' | 'hash' | 'list' | 'set' | 'zset'>('string');
+  const [nkType, setNkType] = useState<'string' | 'hash' | 'list' | 'set' | 'zset' | 'stream'>('string');
   const [nkTTL, setNkTTL] = useState('');
   const [nkValue, setNkValue] = useState('');
   const [nkField, setNkField] = useState('');
   const [nkScore, setNkScore] = useState('0');
+  const [nkId, setNkId] = useState('');
+  const [nkEntry, setNkEntry] = useState([{ field: '', value: '' }]);
   const [nkError, setNkError] = useState('');
 
-  const [bottom, setBottom] = useState<'console' | 'pubsub'>('console');
+  const [bottom, setBottom] = useState<'console' | 'pubsub' | 'monitor'>('console');
   /** The lower panel shows its tabs only, until it is wanted. */
   const [bottomOpen, setBottomOpen] = useState(false);
   const [showServer, setShowServer] = useState(false);
@@ -483,6 +486,14 @@ export function RedisWorkspace({
       payload.members = [nkValue];
     } else if (nkType === 'zset') {
       payload.zsetEntries = [{ member: nkValue, score: nkScore.trim() || '0' }];
+    } else if (nkType === 'stream') {
+      const entry = nkEntry.map((e) => ({ field: e.field.trim(), value: e.value })).filter((e) => e.field || e.value);
+      if (entry.length === 0 || entry.some((e) => !e.field)) {
+        setNkError(entry.length === 0 ? 'A stream begins with an entry: give it at least one field.' : 'Each value needs a field name.');
+        return;
+      }
+      payload.hashEntries = entry;
+      payload.field = nkId.trim();
     }
 
     setNkError('');
@@ -497,6 +508,8 @@ export function RedisWorkspace({
     setNkField('');
     setNkTTL('');
     setNkScore('0');
+    setNkId('');
+    setNkEntry([{ field: '', value: '' }]);
   };
 
   const tabBarRef = useTabInView(selectedKey, openTabs.length);
@@ -519,7 +532,7 @@ export function RedisWorkspace({
 
   const bottomTabs = (
     <div role="tablist" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-      {(['console', 'pubsub'] as const).map((id) => (
+      {(['console', 'pubsub', 'monitor'] as const).map((id) => (
         <button
           key={id}
           type="button"
@@ -531,7 +544,7 @@ export function RedisWorkspace({
             setBottomOpen(!bottomOpen || bottom !== id);
           }}
         >
-          {id === 'console' ? 'Console' : 'Pub/Sub'}
+          {{ console: 'Console', pubsub: 'Pub/Sub', monitor: 'Live commands' }[id]}
         </button>
       ))}
       <button
@@ -739,6 +752,9 @@ export function RedisWorkspace({
               <div className="redis-bottom" hidden={bottom !== 'pubsub'}>
                 <RedisPubSub tabs={bottomTabs} onAuthError={onAuthError} />
               </div>
+              <div className="redis-bottom" hidden={bottom !== 'monitor'}>
+                <RedisMonitor tabs={bottomTabs} onAuthError={onAuthError} />
+              </div>
             </div>
           </Panel>
         </PanelGroup>
@@ -804,12 +820,13 @@ export function RedisWorkspace({
               <div className="form-row">
                 <div className="form-field">
                   <label htmlFor="nk-type">Type</label>
-                  <select id="nk-type" className="input" value={nkType} onChange={(e) => setNkType(e.target.value as 'string' | 'hash' | 'list' | 'set' | 'zset')}>
+                  <select id="nk-type" className="input" value={nkType} onChange={(e) => setNkType(e.target.value as typeof nkType)}>
                     <option value="string">string</option>
                     <option value="hash">hash</option>
                     <option value="list">list</option>
                     <option value="set">set</option>
                     <option value="zset">zset</option>
+                    <option value="stream">stream</option>
                   </select>
                 </div>
                 <div className="form-field">
@@ -829,10 +846,38 @@ export function RedisWorkspace({
                   <input id="nk-score" className="input" value={nkScore} onChange={(e) => setNkScore(e.target.value)} />
                 </div>
               )}
+              {nkType === 'stream' ? (
+                <>
+                  <div className="form-field">
+                    <label htmlFor="nk-id">ID of the First Entry</label>
+                    <input id="nk-id" className="input" placeholder="Optional; Redis makes one from the time" value={nkId} onChange={(e) => setNkId(e.target.value)} />
+                  </div>
+                  <div className="form-field" role="group" aria-label="First entry">
+                    <label>First Entry</label>
+                    {nkEntry.map((entry, i) => {
+                      const change = (part: Partial<typeof entry>) => setNkEntry(nkEntry.map((e, at) => (at === i ? { ...e, ...part } : e)));
+                      return (
+                        <div key={i} className="redis-stream-row">
+                          <input className="input" style={{ flex: 2, minWidth: 0 }} placeholder="Field" aria-label={`Field ${i + 1}`} value={entry.field} onChange={(e) => change({ field: e.target.value })} />
+                          <input className="input" style={{ flex: 3, minWidth: 0 }} placeholder="Value" aria-label={`Value ${i + 1}`} value={entry.value} onChange={(e) => change({ value: e.target.value })} />
+                          <button type="button" className="btn btn-icon btn-ghost" title="Remove this field" aria-label={`Remove field ${i + 1}`} disabled={nkEntry.length === 1} onClick={() => setNkEntry(nkEntry.filter((_, at) => at !== i))}>
+                            <CloseIcon size={11} />
+                          </button>
+                        </div>
+                      );
+                    })}
+                    <button type="button" className="btn" style={{ alignSelf: 'flex-start' }} onClick={() => setNkEntry([...nkEntry, { field: '', value: '' }])}>
+                      <PlusIcon size={11} />
+                      <span>Add Field</span>
+                    </button>
+                  </div>
+                </>
+              ) : (
               <div className="form-field">
                 <label htmlFor="nk-val">{nkType === 'set' || nkType === 'zset' ? 'Initial Member' : 'Initial Value'}</label>
                 <textarea id="nk-val" className="input" style={{ height: 76, padding: 8, fontFamily: 'var(--font-mono)', resize: 'vertical' }} value={nkValue} onChange={(e) => setNkValue(e.target.value)} />
               </div>
+              )}
               {nkError && <div className="form-error">{nkError}</div>}
             </div>
             <div className="modal-footer">
