@@ -130,4 +130,4 @@ function management(original, listener) {
   }
   select.onchange=build;build();
 }
-$("manage").onclick=()=>management();
+$("manage").onclick=$("newTopic").onclick=()=>management();

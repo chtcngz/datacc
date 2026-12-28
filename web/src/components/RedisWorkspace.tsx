@@ -26,7 +26,7 @@ import type { RefusedChange } from '../redisEdit';
 import { useExplorerSize } from '../explorerSize';
 import { afterKeyChange, sortKeys, withKeys } from '../redisKeys';
 import { useTabInView } from '../useTabInView';
-import { CloseIcon } from './Icons';
+import { ChevronDownIcon, ChevronUpIcon, CloseIcon } from './Icons';
 import { RedisBulkDeleteModal } from './RedisBulkDeleteModal';
 import { RedisConsole } from './RedisConsole';
 import { RedisKeyExplorer } from './RedisKeyExplorer';
@@ -124,6 +124,8 @@ export function RedisWorkspace({
   const [nkError, setNkError] = useState('');
 
   const [bottom, setBottom] = useState<'console' | 'pubsub'>('console');
+  /** The lower panel shows its tabs only, until it is wanted. */
+  const [bottomOpen, setBottomOpen] = useState(false);
   const [showServer, setShowServer] = useState(false);
 
   const sessionRef = useRef(session);
@@ -510,20 +512,38 @@ export function RedisWorkspace({
 
   const activeDB = session?.db ?? 0;
 
+  const openNewKey = () => {
+    setNkError('');
+    setShowNewModal(true);
+  };
+
   const bottomTabs = (
-    <div role="tablist" style={{ display: 'flex', gap: 4 }}>
+    <div role="tablist" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
       {(['console', 'pubsub'] as const).map((id) => (
         <button
           key={id}
           type="button"
           role="tab"
-          aria-selected={bottom === id}
-          className={`redis-info-tab${bottom === id ? ' active' : ''}`}
-          onClick={() => setBottom(id)}
+          aria-selected={bottomOpen && bottom === id}
+          className={`redis-info-tab${bottomOpen && bottom === id ? ' active' : ''}`}
+          onClick={() => {
+            setBottom(id);
+            setBottomOpen(!bottomOpen || bottom !== id);
+          }}
         >
           {id === 'console' ? 'Console' : 'Pub/Sub'}
         </button>
       ))}
+      <button
+        type="button"
+        className="btn btn-icon btn-ghost dg-tb-btn"
+        onClick={() => setBottomOpen(!bottomOpen)}
+        title={bottomOpen ? 'Close this panel' : 'Open this panel'}
+        aria-label={bottomOpen ? 'Close this panel' : 'Open this panel'}
+        aria-expanded={bottomOpen}
+      >
+        {bottomOpen ? <ChevronDownIcon size={13} /> : <ChevronUpIcon size={13} />}
+      </button>
     </div>
   );
 
@@ -554,10 +574,7 @@ export function RedisWorkspace({
       onSelectDB={(d) => void handleSelectDB(d)}
       onSelectKey={(k) => void loadKey(k)}
       onDeleteKey={(k) => void handleDelete(k)}
-      onOpenNewKey={() => {
-        setNkError('');
-        setShowNewModal(true);
-      }}
+      onOpenNewKey={openNewKey}
       onOpenBulkDelete={(initialRegex = '', initialScanPattern = '*', autoPreview = false) =>
         setBulkModal({ open: true, initialRegex, initialScanPattern, autoPreview })
       }
@@ -628,7 +645,7 @@ export function RedisWorkspace({
       )}
 
       <Panel defaultSize={showExplorer ? 100 - treeSize.defaultSize : 100} minSize={40} order={2}>
-        <PanelGroup direction="vertical" style={{ height: '100%', width: '100%' }}>
+        <PanelGroup direction="vertical" className={bottomOpen ? undefined : 'bottom-closed'} style={{ height: '100%', width: '100%' }}>
           <Panel defaultSize={64} minSize={24}>
             <div className="island-panel" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
               {openTabs.length > 0 && (
@@ -650,7 +667,7 @@ export function RedisWorkspace({
                         }}
                         title={`${t.key} (middle-click to close)`}
                       >
-                        <span className={`redis-type-badge redis-t-${t.type}`} style={{ fontSize: 9, padding: '0 4px' }}>
+                        <span className={`redis-type-badge redis-t-${t.type}`} style={{ fontSize: 11, padding: '0 4px' }}>
                           {keyTypeShort(t.type)}
                         </span>
                         <span className="status-mono" style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -684,6 +701,12 @@ export function RedisWorkspace({
                   onRefresh={() => {
                     if (selectedKey) void loadKey(selectedKey);
                   }}
+                  onNewKey={openNewKey}
+                  onOpenConsole={() => {
+                    setBottom('console');
+                    setBottomOpen(true);
+                  }}
+                  onOpenServer={() => setShowServer(true)}
                   onMutate={handleMutate}
                   onDelete={handleDelete}
                   onCloseKey={handleCloseTab}

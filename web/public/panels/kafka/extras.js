@@ -43,8 +43,8 @@ const tr = {
   "This broker gives topics no id: a topic deleted and made again with the same name cannot be told apart.":"Bu broker topic'lere kimlik vermiyor: silinip aynı adla yeniden oluşturulan topic ayırt edilemez.",
   "Depth":"Derinlik","All":"Hepsi","Open {0} deep":"{0} derinliğe kadar aç","Open everything":"Hepsini aç","Copy":"Kopyala","Copy the whole JSON":"JSON'un tamamını kopyala","Copy this value":"Bu değeri kopyala","Expand":"Aç","Collapse":"Kapat","{0} keys":"{0} alan","{0} items":"{0} öğe","… {0} more":"… {0} tane daha","… {0} more characters":"… {0} karakter daha","Not all of it is open: it is too long.":"Hepsi açılmadı: çok uzun.",
   "Topics that could not be checked":"Denetlenemeyen topic","State unknown":"Durum bilinmiyor","Not in the cluster now, yet it holds replicas":"Şu an kümede değil, ama replikaları var","no answer":"yanıt yok","brokers":"broker",
-  "Topics":"Topic'ler","Listeners":"Dinleyenler","Partitions":"Partition'lar","Go to, search, export":"Git, ara, dışa aktar","Go to":"Git","5 min ago":"5 dk önce","15 min ago":"15 dk önce","1 hour ago":"1 saat önce","Go to offset":"Offset'e git","Newest":"En yeni","Older":"Daha eski","Newer":"Daha yeni",
-  "From the time above, if one is set":"Yukarıda zaman seçiliyse oradan başlar","Select a consumer group":"Tüketici grubu seç","Filter groups":"Grup filtrele","Choose a partition first":"Önce partition seçin","This topic is empty.":"Bu topic boş.",
+  "Topics":"Topic'ler","Listeners":"Dinleyenler","Partitions":"Partition'lar","Search topic":"Topic'te ara","Go to":"Git","5 min ago":"5 dk önce","15 min ago":"15 dk önce","1 hour ago":"1 saat önce","Go to offset":"Offset'e git","Newest":"En yeni","Older":"Daha eski","Newer":"Daha yeni",
+  "From the time under Go to, if one is set":"Git bölümünde zaman seçiliyse oradan başlar","Select a consumer group":"Tüketici grubu seç","Filter groups":"Grup filtrele","Choose a partition first":"Önce partition seçin","This topic is empty.":"Bu topic boş.",
   "Partitions that cannot be read":"Okunamayan partition'lar","Paused":"Duraklatıldı","Records":"Kayıt","Leader":"Lider","Replicas":"Replikalar","In sync":"Eşit olanlar (ISR)","member":"üye","members":"üye",
   "Nobody is listening now":"Şu an dinleyen yok","Lag unknown":"Gecikme bilinmiyor","behind":"kayıt geride","Up to date":"Güncel","Open group":"Grubu aç","Listener":"Dinleyen","no commit":"commit yok","commit expired":"commit silinmiş aralıkta","commit beyond high watermark":"commit, son offset'in ötesinde",
   "No consumer group reads this topic. A reader without a group cannot be seen here.":"Bu topic'i okuyan tüketici grubu yok. Grupsuz okuyanlar burada görünmez.","Groups that could not be read":"Okunamayan gruplar","Settings":"Ayarlar","Setting":"Ayar","Without it":"Bu olmasaydı","Comes from":"Nereden geliyor","Set on this topic":"Bu topic'e özel","Taken from the cluster":"Genelden gelenler","This topic":"Bu topic","Kafka's default":"Kafka varsayılanı","Not told by the broker":"Broker bildirmiyor",
@@ -95,7 +95,7 @@ function onCluster(data) {
   writable=data.manage;
   $("mode").textContent=T(writable?"Changes allowed":"Read only");
   $("mode").classList.toggle("write",writable);
-  $("manage").hidden=!writable;
+  $("manage").hidden=!writable;$("newTopic").hidden=!writable||view==="groups";
   parent.postMessage({type:"kafka-load",cluster},"*");
   savedOptions();
 }

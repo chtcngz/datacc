@@ -9,6 +9,16 @@ test('exact, prefix and word matches come before scattered letters', () => {
   assert.deepEqual(rank(names, '', (n) => n, 2), ['reorders', 'order_items']);
 });
 
+test('of names that fit alike, tables come before columns', () => {
+  const items = [
+    { name: 'payload', column: 1 },
+    { name: 'payments', column: 0 },
+    { name: 'pay', column: 1 },
+  ];
+  const found = rank(items, 'pay', (i) => i.name, 10, (i) => i.column);
+  assert.deepEqual(found.map((i) => i.name), ['pay', 'payments', 'payload']);
+});
+
 test('only two quick taps of Shift alone count', () => {
   const s = new DoubleShift();
   const tap = (at: number) => {

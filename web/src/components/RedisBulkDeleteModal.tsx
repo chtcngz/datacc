@@ -316,7 +316,7 @@ export function RedisBulkDeleteModal({
           </button>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             {isPreviewFresh && preview && preview.matchedCount > 0 && (
-              <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                 Non-blocking UNLINK · irreversible
               </span>
             )}

@@ -478,7 +478,7 @@ function HttpDialog({ dialog, store, setStore, onChange }: HttpDialogProps) {
               </>
             )}
           </div>
-          <div className="modal-footer">
+          <div className="modal-footer" style={{ justifyContent: 'flex-end' }}>
             <button type="button" className="btn btn-primary" onClick={close}>
               Done
             </button>

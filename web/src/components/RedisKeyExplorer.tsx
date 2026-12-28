@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildRedisUrl } from '../api';
 import { writeClipboard } from '../clipboard';
-import { compareNames } from '../redisKeys';
+import { buildKeyTree, compareNames, formatTTL, type KeyTreeNode } from '../redisKeys';
 import { isToggleClick } from '../treeClick';
 import type { RedisDataSourceConfig, RedisKeySummary, RedisKeyType } from '../types';
 import {
@@ -58,14 +58,6 @@ interface RedisKeyExplorerProps {
   onRemoveDataSource: (dsId: string) => void;
 }
 
-interface TreeNode {
-  path: string;
-  label: string;
-  children: Map<string, TreeNode>;
-  leaf?: RedisKeySummary;
-  count: number;
-}
-
 type CtxMenuState =
   | { kind: 'key'; x: number; y: number; keyName: string }
   | { kind: 'folder'; x: number; y: number; folderPath: string; count: number }
@@ -95,41 +87,6 @@ function keyTypeShort(t: RedisKeyType): string {
     case 'stream': return 'STRM';
     default: return t.toUpperCase().slice(0, 4);
   }
-}
-
-export function formatRedisTTL(ttl: number): string {
-  if (ttl < 0) return '';
-  if (ttl < 60) return `${ttl}s`;
-  if (ttl < 3600) return `${Math.floor(ttl / 60)}m`;
-  if (ttl < 86400) return `${Math.floor(ttl / 3600)}h`;
-  return `${Math.floor(ttl / 86400)}d`;
-}
-
-function buildKeyTree(keys: RedisKeySummary[]): TreeNode {
-  const root: TreeNode = { path: '', label: '', children: new Map(), count: keys.length };
-  for (const item of keys) {
-    const parts = item.key.split(':');
-    let cur = root;
-    for (let i = 0; i < parts.length; i++) {
-      const seg = parts[i] || '(empty)';
-      const isLast = i === parts.length - 1;
-      const nodeKey = isLast ? `leaf:${item.key}` : `dir:${seg}`;
-      let next = cur.children.get(nodeKey);
-      if (!next) {
-        next = {
-          path: isLast ? item.key : parts.slice(0, i + 1).join(':'),
-          label: seg,
-          children: new Map(),
-          count: 0,
-        };
-        cur.children.set(nodeKey, next);
-      }
-      next.count += 1;
-      if (isLast) next.leaf = item;
-      cur = next;
-    }
-  }
-  return root;
 }
 
 export function RedisKeyExplorer({
@@ -242,9 +199,10 @@ export function RedisKeyExplorer({
       if (prev.size <= 1) {
         const topDirs: string[] = [];
         for (const [k, node] of tree.children.entries()) {
-          if (k.startsWith('dir:')) topDirs.push(node.path);
+          // A large folder stays shut, or it would push the others out of sight.
+          if (k.startsWith('dir:') && node.children.size <= 12) topDirs.push(node.path);
         }
-        if (topDirs.length <= 12) {
+        if (tree.children.size <= 12) {
           for (const d of topDirs) next.add(d);
         }
       }
@@ -317,7 +275,7 @@ export function RedisKeyExplorer({
     }
   };
 
-  const renderNode = (node: TreeNode, depth: number) => {
+  const renderNode = (node: KeyTreeNode, depth: number) => {
     const entries = Array.from(node.children.entries()).sort(([, a], [, b]) => {
       const aDir = a.leaf ? 1 : 0;
       const bDir = b.leaf ? 1 : 0;
@@ -329,7 +287,7 @@ export function RedisKeyExplorer({
       if (child.leaf) {
         const item = child.leaf;
         const active = selectedKey === item.key;
-        const ttlText = formatRedisTTL(item.ttl);
+        const ttlText = formatTTL(item.ttl);
         return (
           <div
             key={nodeKey}
@@ -425,12 +383,13 @@ export function RedisKeyExplorer({
       <div className="dg-explorer-toolbar">
         <button
           type="button"
-          className="btn btn-icon btn-ghost dg-tb-btn"
+          className="btn btn-ghost dg-text-btn"
           onClick={onOpenNewKey}
           title="Create new Redis key"
           aria-label="New Key"
         >
           <PlusIcon size={15} strokeWidth={1.25} />
+          <span>Key</span>
         </button>
         <button
           type="button"
@@ -451,15 +410,6 @@ export function RedisKeyExplorer({
           <RefreshIcon size={15} strokeWidth={1.25} />
         </button>
         <span className="toolbar-sep" />
-        <button
-          type="button"
-          className="btn btn-icon btn-ghost dg-tb-btn btn-remove"
-          onClick={() => onOpenBulkDelete('', pattern && pattern !== '*' ? pattern : '*', false)}
-          title="Bulk Delete Keys by Regex (SCAN + UNLINK)"
-          aria-label="Bulk Delete by Regex"
-        >
-          <TrashIcon size={15} strokeWidth={1.25} />
-        </button>
         {onOpenInfo && (
           <button
             type="button"
@@ -484,6 +434,15 @@ export function RedisKeyExplorer({
               </option>
             ))}
           </select>
+          <button
+            type="button"
+            className="btn btn-icon btn-ghost dg-tb-btn btn-remove"
+            onClick={() => onOpenBulkDelete('', pattern && pattern !== '*' ? pattern : '*', false)}
+            title="Bulk Delete Keys by Regex (SCAN + UNLINK)"
+            aria-label="Bulk Delete by Regex"
+          >
+            <TrashIcon size={15} strokeWidth={1.25} />
+          </button>
         </div>
       </div>
 
@@ -501,7 +460,8 @@ export function RedisKeyExplorer({
               ref={searchInputRef}
               type="text"
               className="input"
-              placeholder="SCAN glob (e.g. user:*)"
+              placeholder="Find keys, e.g. user:*"
+              aria-label="SCAN glob"
               value={pattern}
               onChange={(e) => onPatternChange(e.target.value)}
             />
@@ -522,7 +482,7 @@ export function RedisKeyExplorer({
           <button
             type="submit"
             className="btn"
-            style={{ height: 26, padding: '0 8px', fontSize: 12 }}
+            title="Search the server for keys that match (SCAN)"
             disabled={loading}
           >
             Scan
@@ -653,7 +613,7 @@ export function RedisKeyExplorer({
                     ? renderNode(tree, 0)
                     : filteredKeys.map((item) => {
                         const active = selectedKey === item.key;
-                        const ttlText = formatRedisTTL(item.ttl);
+                        const ttlText = formatTTL(item.ttl);
                         return (
                           <div
                             key={item.key}

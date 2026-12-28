@@ -122,17 +122,13 @@ export function RedisConsole({ tabs, db, onCommandExecuted }: RedisConsoleProps)
   return (
     <section className="redis-cli" aria-label="Redis CLI Console">
       <div className="redis-cli-header">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          {tabs}
-          <span className="db-context-chip">db{db}</span>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+        {tabs}
+        <div className="redis-cli-quick">
           {QUICK_COMMANDS.map((qc) => (
             <button
               key={qc}
               type="button"
-              className="btn"
-              style={{ height: 22, padding: '0 7px', fontSize: 11 }}
+              className="btn btn-ghost dg-text-btn"
               disabled={running}
               onClick={() => void runCommand(qc)}
             >

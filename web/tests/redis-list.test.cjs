@@ -41,8 +41,14 @@ const errors = []; addEventListener("error", (e) => errors.push(e.message));
   await wait(200);
   [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Flat").click();
   await wait();
+  // The lower panel is a strip with its tabs, until one is wanted.
+  const bottom = () => ({ height: document.querySelector(".redis-cli").getBoundingClientRect().height, input: document.querySelector(".redis-cli-input").offsetHeight > 0 });
+  const shut = bottom();
+  [...document.querySelectorAll("[role=tab]")].find((b) => b.textContent === "Console").click();
+  await wait();
+  const open = bottom();
   const right = document.querySelector("[title='Clear output']").getBoundingClientRect().right;
-  return { asked, listed: [...document.querySelectorAll(".explorer-tree *")].filter((e) => !e.children.length && /^(a|b|row:\\d+)$/.test(e.textContent)).map((e) => e.textContent), inView: right <= document.querySelector(".redis-cli").getBoundingClientRect().right };
+  return { shut, open, asked, listed: [...document.querySelectorAll(".explorer-tree *")].filter((e) => !e.children.length && /^(a|b|row:\\d+)$/.test(e.textContent)).map((e) => e.textContent), inView: right <= document.querySelector(".redis-cli").getBoundingClientRect().right };
 })().then((x) => x, (e) => ({ error: String(e && e.stack || e) }))
   .then((x) => { const r = new XMLHttpRequest(); r.open("POST", "/"); r.send(JSON.stringify(x)); });
 `;
@@ -61,4 +67,6 @@ test("a search stays listed when the number of keys changed meanwhile", { skip: 
   assert.deepEqual(seen.asked, ["*", "row:*"]);
   assert.deepEqual(seen.listed, ["row:2", "row:10"]);
   assert.equal(seen.inView, true);
+  assert.ok(seen.shut.height < 40 && !seen.shut.input, JSON.stringify(seen.shut));
+  assert.ok(seen.open.height > 90 && seen.open.input, JSON.stringify(seen.open));
 });

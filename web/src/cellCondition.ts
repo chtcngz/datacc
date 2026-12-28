@@ -102,3 +102,13 @@ export function relatedRows(
     summary: short(parts.join(', ')),
   };
 }
+
+/** A condition on the table's own columns, to show how a filter is written. */
+export function filterExample(columns: { name: string; dataType: string }[] | undefined): string {
+  const pick = (type: RegExp) => columns?.find((c) => type.test(c.dataType));
+  const text = columns?.find((c) => /^(status|state|name|type|email|title)$/i.test(c.name));
+  if (text) return `${ident(text.name)} = '...'`;
+  const number = pick(/int|numeric|float|double|real/i);
+  if (number) return `${ident(number.name)} > 100`;
+  return `${ident(columns?.[0]?.name ?? 'id')} IS NOT NULL`;
+}

@@ -58,29 +58,48 @@ test("the NATS screen in a browser: navigation, permissions and exact preview", 
       expect($(".ns-feedback").innerText.includes("9007199254740993"),"precision");
       $("[data-ns-stream]").click();await wait();
       expect(calls.at(-1).stream==="orders","stream");
-      for(const tab of document.querySelectorAll("[data-ns-tab]")){
-        tab.click();
-        const ids=[...document.querySelectorAll("[data-ns-op]")].map(b=>b.dataset.nsOp);
-        for(const id of ids){
-          $('[data-ns-op="'+id+'"]').click();
-          expect($(".ns-ops .on").dataset.nsOp===id&&$(".ns-op h2"),"selection");
-        }
-      }
-      // Destructive operations sit together at the end of their group, set apart.
-      for(const tab of [3,4,5]){
-        document.querySelectorAll("[data-ns-tab]")[tab].click();
+      expect(calls.at(-1).op==="browse"&&$(".ns-title strong").textContent==="orders"&&$("[data-ns-object].on").dataset.nsObject==="orders","its messages, at once");
+      const root=$(".ns-workbench"), shown=()=>[...document.querySelectorAll("[data-ns-op]")].filter(b=>!b.closest("[hidden]"));
+      const offers=new Set();
+      const note=()=>{for(const b of shown())offers.add(b.dataset.nsOp);};
+      const guards=box=>{
+        // Destructive operations sit together at the end of their group, set apart.
         let risky=false;
-        for(const e of $(".ns-ops").children){
+        for(const e of box.children){
           if(e.matches(".ns-label")){risky=false;continue;}
           const risk=nsDanger.has(e.dataset.nsOp);
           expect(risk||!risky,"harmless after destructive: "+e.dataset.nsOp);
           expect(e.classList.contains("ns-guard")===(risk&&!risky&&!e.previousElementSibling.matches(".ns-label")),"guard: "+e.dataset.nsOp);
           risky=risk;
         }
+      };
+      // Every operation has its place: beside the stream or bucket it is for, or under Messaging or Server.
+      for(const name of ["orders","KV_cfg","OBJ_files"]){
+        root.model.choose(name);await wait();
+        note();guards($(".ns-pop"));
+        $('[data-ns-op="consumers"]').click();await wait();
+        note();guards($(".ns-pop"));
       }
+      $("[data-ns-all]").click();await wait();
+      note();
+      for(const area of ["messaging","server"]){$('[data-ns-area="'+area+'"]').click();await wait();note();}
+      const missing=nsCatalog().flatMap(([,ops])=>ops.map(o=>o[0])).filter(id=>id!=="streams"&&!offers.has(id));
+      expect(!missing.length,"no way to: "+missing);
+      for(const id of offers){
+        root.model.show(id);
+        expect($(".ns-op h2"),"selection");
+      }
+      $('[data-ns-area="data"]').click();await wait();
+      // The list on the left: sections, filter.
+      const find=$(".ns-list-find");
+      find.value="zzz";find.oninput({target:find});
+      expect(!$("[data-ns-object]")&&$(".ns-none"),"filter");
+      find.value="";find.oninput({target:find});
+      expect($("[data-ns-object]").dataset.nsObject==="orders","filter emptied");
+      $("[data-ns-object]").click();await wait();
       // Records are readable lines, still text and still exact.
-      const go=async(tab,id,set)=>{
-        document.querySelectorAll("[data-ns-tab]")[tab].click();$('[data-ns-op="'+id+'"]').click();
+      const go=async(id,set)=>{
+        root.model.show(id);
         for(const k in set){
           const box=$(".ns-op form").elements[k];
           if(box.tagName==="SELECT"&&![...box.options].some(o=>o.value===set[k])){box.selectedIndex=box.options.length-1;box.dispatchEvent(new Event("change",{bubbles:true}));}
@@ -88,7 +107,7 @@ test("the NATS screen in a browser: navigation, permissions and exact preview", 
         }
         $(".ns-op form").requestSubmit();await wait();
       };
-      await go(0,"browse",{});
+      await go("browse",{});
       expect(calls.at(-1).stream==="orders","stream carried over");
       expect($(".ns-seq").textContent==="9007199254740993"&&!$(".ns-feedback i,.ns-feedback b")&&$(".ns-feedback").textContent.includes("Binary"),"rows");
       const json=$(".ns-msgs .ns-msg:last-child");
@@ -100,98 +119,97 @@ test("the NATS screen in a browser: navigation, permissions and exact preview", 
       $("[data-ns-message]").click();await wait();
       expect(calls.at(-1).op==="message"&&calls.at(-1).sequence==="9007199254740993","open message");
       expect($(".ns-feedback [role=alert]").textContent.includes("not found"),"wrapped error");
-      await go(5,"deleteStream",{});
+      await go("deleteStream",{});
       expect($(".ns-feedback button").textContent==="Take a snapshot","way out of a missing backup");
       // The shortcut goes to the bucket at hand, not to a stream read earlier.
-      await go(3,"purgeKey",{bucket:"cfg",key:"k",revision:"1"});
+      await go("purgeKey",{bucket:"cfg",key:"k",revision:"1"});
       $(".ns-feedback button").click();await wait();
       expect(calls.at(-1).op==="snapshot"&&calls.at(-1).stream==="KV_cfg","snapshot of another stream: "+calls.at(-1).stream);
       // A number left from reading is no default for a deletion.
-      $('[data-ns-op="deleteMessage"]').click();
+      root.model.show("deleteMessage");
       expect($(".ns-op form").elements.sequence.value==="","sequence offered for deletion");
       // What the panel says about an answer has to be true for that answer.
       const says=text=>$(".ns-feedback").textContent.includes(text);
-      const formOf=(tab,id)=>{document.querySelectorAll("[data-ns-tab]")[tab].click();$('[data-ns-op="'+id+'"]').click();return $(".ns-op form").elements;};
+      const formOf=id=>{root.model.show(id);return $(".ns-op form").elements;};
       window.answer=c=>({text:"{}",next:"21",rows:[{seq:"500",subject:"a",time:"",body:"x",size:"1"}]});
-      await go(0,"browse",{stream:"orders",sequence:"500",filter:"a.b"});
-      expect(formOf(3,"history").sequence.value==="1","history starts late, older revisions silently missing");
-      expect(formOf(0,"subjects").filter.value==="","filter of another reading kept");
-      await go(0,"browse",{stream:"orders",sequence:"500",filter:"a.b"});
+      await go("browse",{stream:"orders",sequence:"500",filter:"a.b"});
+      expect(formOf("history").sequence.value==="1","history starts late, older revisions silently missing");
+      expect(formOf("subjects").filter.value==="","filter of another reading kept");
+      await go("browse",{stream:"orders",sequence:"500",filter:"a.b"});
       const g=$(".ns-op form");g.elements.stream.value="other";g.elements.filter.value="";g.oninput();
       [...document.querySelectorAll(".ns-feedback > button")].find(b=>b.textContent.includes("21")).click();await wait();
       expect(calls.at(-1).stream==="orders"&&calls.at(-1).subject==="a.b"&&calls.at(-1).sequence==="21","continued another stream: "+JSON.stringify(calls.at(-1)));
       window.answer=()=>({text:"{}"});
-      await go(3,"keys",{bucket:"cfg",offset:"5000"});
+      await go("keys",{bucket:"cfg",offset:"5000"});
       expect(!says("is empty")&&says("Nothing more"),"full bucket called empty");
-      await go(3,"keys",{bucket:"cfg",offset:"0"});
+      await go("keys",{bucket:"cfg",offset:"0"});
       expect(says("is empty"),"empty bucket");
-      await go(0,"consumers",{stream:"orders",offset:"9"});
+      await go("consumers",{stream:"orders",offset:"9"});
       expect(!says("has no consumers"),"consumers denied");
       window.answer=()=>({text:"{}",facts:[{key:"config.subjects",value:"a",cut:true}],rows:[
         {seq:"1",subject:"a",time:"",operation:"UNKNOWN",body:"",size:"0",headers:"K: v",headerNote:"cut"},
         {seq:"2",subject:"a",time:"",operation:"DEL",body:"",size:"0",headerNote:"binary"}]});
-      await go(3,"history",{bucket:"cfg",key:"k",sequence:"1"});
+      await go("history",{bucket:"cfg",key:"k",sequence:"1"});
       const [unknown,del]=document.querySelectorAll(".ns-msg");
       expect(!unknown.textContent.includes("Deleted")&&unknown.textContent.includes("Empty content"),"unknown called deleted");
       expect(del.textContent.includes("Deleted"),"deletion");
       expect(unknown.textContent.includes("Only the beginning of the headers")&&del.textContent.includes("headers are not text"),"headers left out silently");
       expect($(".ns-facts").textContent.includes("see the raw answer"),"value cut silently");
       // Success is worded as far as it is proven.
-      const commit=async(tab,id,set,done)=>{
+      const commit=async(id,set,done)=>{
         window.answer=c=>c.op==="commit"?done:{text:"{}",challenge:"confirm"};
-        await go(tab,id,set);
+        await go(id,set);
         const plan=$("[data-ns-plan]").textContent, i=$("[data-ns-plan] input");i.value="confirm";i.oninput();i.form.requestSubmit();await wait();
         return plan;
       };
-      const plan=await commit(2,"send",{stream:"orders",subject:"a",last:"1",payload:""},{text:"{}",facts:[{key:"duplicate",value:"true"}]});
+      const plan=await commit("send",{stream:"orders",subject:"a",last:"1",payload:""},{text:"{}",facts:[{key:"duplicate",value:"true"}]});
       expect(plan.includes("Empty content"),"empty content not told before sending");
       expect(says("Nothing new was stored")&&!says("confirmed the change"),"duplicate called a change");
-      await commit(5,"streamLeader",{stream:"orders"},{text:"{}"});
+      await commit("streamLeader",{stream:"orders"},{text:"{}"});
       expect(says("election")&&!says("confirmed the change"),"election called done");
-      await commit(5,"deleteStream",{stream:"orders"},{text:"{}"});
+      await commit("deleteStream",{stream:"orders"},{text:"{}"});
       expect(says("confirmed the change"),"verified change");
       // What only adds something new takes one click, and is then there to choose.
-      const make=async(tab,id,set)=>{
+      const make=async(id,set)=>{
         window.answer=c=>c.op==="commit"?{text:"{}"}:{text:"{}",challenge:"make it"};
-        await go(tab,id,set);
+        await go(id,set);
         expect(!$("[data-ns-plan] input")&&!$("[data-ns-plan] [type=submit]").disabled,"a code to type for "+id);
         $("[data-ns-plan] [type=submit]").click();await wait();
         expect(calls.at(-1).op==="commit"&&calls.at(-1).name==="make it","not made: "+id);
       };
-      const offered=(tab,id,k)=>{const e=formOf(tab,id)[k];return e.tagName==="SELECT"?[...e.options].map(o=>o.value).filter(Boolean).join():e.tagName;};
-      expect(offered(0,"stream","stream")==="INPUT","the last stream was deleted: "+offered(0,"stream","stream"));
-      await make(5,"createStream",{stream:"invoices",json:"{}"});
-      await make(3,"createKV",{bucket:"settings",history:"5"});
-      await make(4,"createBucket",{bucket:"photos"});
-      expect(offered(5,"purge","stream")==="KV_settings,OBJ_photos,invoices","streams: "+offered(5,"purge","stream"));
-      expect(offered(3,"keys","bucket").endsWith("settings")&&offered(4,"objects","bucket").endsWith("photos"),"buckets");
-      expect(offered(5,"createStream","stream")==="INPUT"&&offered(3,"createKV","bucket")==="INPUT","a new name is typed");
+      const offered=(id,k)=>{const e=formOf(id)[k];return e.tagName==="SELECT"?[...e.options].map(o=>o.value).filter(Boolean).join():e.tagName;};
+      expect(offered("stream","stream")==="INPUT","the last stream was deleted: "+offered("stream","stream"));
+      await make("createStream",{stream:"invoices",json:"{}"});
+      await make("createKV",{bucket:"settings",history:"5"});
+      await make("createBucket",{bucket:"photos"});
+      expect(offered("purge","stream")==="KV_settings,OBJ_photos,invoices","streams: "+offered("purge","stream"));
+      expect(offered("keys","bucket").endsWith("settings")&&offered("objects","bucket").endsWith("photos"),"buckets");
+      expect(offered("createStream","stream")==="INPUT"&&offered("createKV","bucket")==="INPUT","a new name is typed");
       // A name that is not listed can be typed all the same.
-      const buckets=formOf(3,"keys").bucket;
+      const buckets=formOf("keys").bucket;
       buckets.selectedIndex=buckets.options.length-1;buckets.dispatchEvent(new Event("change",{bubbles:true}));
       expect($(".ns-op form").elements.bucket.tagName==="INPUT","no way to type a name");
       // A name an input cannot hold still names the same object, until edited.
       window.answer=c=>c.op==="objects"?{text:"{}",items:["a\\nb","ab"]}:c.op==="deleteObject"?{text:"{}",challenge:"confirm"}:{text:"{}"};
-      await go(4,"objects",{bucket:"files"});
+      await go("objects",{bucket:"files"});
       $(".ns-items button").click();await wait();
       expect(calls.at(-1).op==="object"&&calls.at(-1).name==="a\\nb","opened another object: "+JSON.stringify(calls.at(-1).name));
       expect($(".ns-op form").elements.object.value==="a⏎b","line break hidden in the field");
-      await go(4,"deleteObject",{});
+      await go("deleteObject",{});
       expect(calls.at(-1).name==="a\\nb"&&$("[data-ns-plan]").textContent.includes("a⏎b"),"deletes another object: "+JSON.stringify(calls.at(-1).name));
       const name=$(".ns-op form").elements.object;name.value="ab";name.dispatchEvent(new Event("input",{bubbles:true}));
       $(".ns-op form").requestSubmit();await wait();
       expect(calls.at(-1).name==="ab","edited name ignored");
       // The plan tells the size and the line endings that will be sent.
       window.answer=()=>({text:"{}",challenge:"confirm"});
-      await go(2,"publish",{subject:"a",payload:"ş\\r\\nb"});
+      await go("publish",{subject:"a",payload:"ş\\r\\nb"});
       expect(calls.at(-1).body==="ş\\nb"&&$("[data-ns-plan]").textContent.includes("4 B")&&says("line breaks are sent as LF"),"line endings changed silently");
-      await go(2,"publish",{subject:"a",payload:"ab"});
+      await go("publish",{subject:"a",payload:"ab"});
       expect($("[data-ns-plan]").textContent.includes("2 B")&&!says("line breaks"),"needless note");
       window.answer=null;
       // A large answer is cut for display only, and says so.
-      document.querySelectorAll("[data-ns-tab]")[1].click();
-      $('[data-ns-op="identity"]').click();
-      $(".ns-op form").requestSubmit();await wait();
+      $('[data-ns-area="server"]').click();await wait();
+      $('[data-ns-op="identity"]').click();await wait();
       expect($(".ns-raw pre").textContent.length===65536&&$(".ns-cut").textContent.includes("200014"),"silent or missing cut");
       $("[data-ns-save-body]").click();await wait();
       expect(calls.at(-1).op==="save"&&calls.at(-1).ref==="r1","save by reference");
@@ -199,7 +217,7 @@ test("the NATS screen in a browser: navigation, permissions and exact preview", 
       expect($(".ns-raw .jv .jv-more")&&!$(".ns-cut"),"show all, as a tree");
       $(".ns-raw .jv .jv-more").click();
       expect($(".ns-raw .jv-str").textContent.endsWith('END"'),"the whole of a long value");
-      document.querySelectorAll("[data-ns-tab]")[2].click();
+      $('[data-ns-area="messaging"]').click();
       $('[data-ns-op="publish"]').click();
       const op=$(".ns-op form");
       op.elements.subject.value="test";
@@ -285,7 +303,7 @@ test("the NATS screen in a browser: navigation, permissions and exact preview", 
       expect(!about.open,"details stay over the page");
       // On a wide screen a field and its button stay together.
       main.style.width="3400px";
-      expect($(".ns-workbench").offsetWidth<=1400,"spread over a wide screen: "+$(".ns-workbench").offsetWidth);
+      expect($(".ns-work").offsetWidth<=1400,"spread over a wide screen: "+$(".ns-work").offsetWidth);
       main.style.width="712px";
       bridge.NATSOpen=async()=>({id:"1",address:long+":4222",account:long,name:long,version:"2",serverID:long,write:true});
       bridge.NATSRun=async(id,c)=>({at:"2026-12-22T16:02:11Z",text:long,items:[long],facts:[{key:"config.subjects",value:long}],challenge:c.op==="deleteStream"?long:"",
@@ -293,8 +311,8 @@ test("the NATS screen in a browser: navigation, permissions and exact preview", 
       await enter();
       $(".ns-about").open=true;
       expect(getComputedStyle($(".ns-top")).position==="sticky"&&$(".ns-top").classList.contains("ns-armed"),"target and mode stay in sight");
-      for(const [tab,id] of [[0,"browse"],[0,"message"],[5,"deleteStream"]]){
-        await go(tab,id,tab?{stream:long}:{stream:long,sequence:"1"});
+      for(const id of ["browse","message","deleteStream"]){
+        await go(id,id==="deleteStream"?{stream:long}:{stream:long,sequence:"1"});
         document.querySelectorAll(".ns-feedback details").forEach(d=>d.open=true);
         fits(id);
       }
@@ -304,7 +322,7 @@ test("the NATS screen in a browser: navigation, permissions and exact preview", 
           if(c.op==="commit")throw Error(code);
           return {at:"2026-12-22T16:02:11Z",text:'{"config":{"subjects":["orders.>"]}}',challenge:c.op==="deleteStream"?"code":""};
         };
-        await go(5,"deleteStream",{stream:"orders"});
+        await go("deleteStream",{stream:"orders"});
         const answer=$("[data-ns-plan] input");
         answer.value="code";answer.oninput();
         $("[data-ns-plan]").requestSubmit();await wait();
@@ -314,9 +332,9 @@ test("the NATS screen in a browser: navigation, permissions and exact preview", 
       }
       // Without the system account the server tab says so, not that JetStream is missing.
       bridge.NATSRun=async()=>{throw Error("unavailable");};
-      await go(1,"VARZ",{});
+      await go("VARZ",{});
       expect($(".ns-feedback").textContent.includes("system account"),"server report without the system account");
-      await go(0,"account",{});
+      await go("account",{});
       expect($(".ns-feedback").textContent.includes("No JetStream responder"),"JetStream not there");
       return "STUDIO_OK";
     }

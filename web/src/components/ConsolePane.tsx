@@ -32,6 +32,7 @@ import { isPageable } from '../resultTabs';
 import { formatSQL } from '../sqlFormat';
 import type { RelatedRows } from '../cellCondition';
 import { findTable, type SqlObject } from '../sqlObjects';
+import { errorPlace } from '../sqlStatement';
 import { tabsToClose, type CloseScope } from '../tabList';
 import { keyHint } from '../keyHint';
 
@@ -329,6 +330,16 @@ export function ConsolePane({
       queuePosition={activeTab.queuePosition}
       result={activeTab.result}
       error={activeTab.error}
+      errorPlace={
+        !isTableTab && activeTab.failedRun && activeTab.error?.position
+          ? errorPlace(activeTab.sql, activeTab.failedRun, activeTab.error.position)
+          : null
+      }
+      onGoToError={() =>
+        document
+          .querySelector(`[data-tab-editor="${activeTab.id}"]`)
+          ?.dispatchEvent(new CustomEvent('datacc-go-to-error'))
+      }
       pendingChanges={activeTab.pendingChanges}
       applying={activeTab.applying}
       mutateError={activeTab.mutateError}
@@ -736,7 +747,7 @@ export function ConsolePane({
                         <button
                           type="button"
                           className="btn"
-                          style={{ height: 20, padding: '0 6px', fontSize: 10.5 }}
+                          style={{ height: 20, padding: '0 6px', fontSize: 11 }}
                           onClick={() => takeFromHistory(h.sql, false)}
                         >
                           Load
@@ -744,7 +755,7 @@ export function ConsolePane({
                         <button
                           type="button"
                           className="btn btn-execute"
-                          style={{ height: 20, padding: '0 6px', fontSize: 10.5 }}
+                          style={{ height: 20, padding: '0 6px', fontSize: 11 }}
                           onClick={() => takeFromHistory(h.sql, true)}
                         >
                           Run

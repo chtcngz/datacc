@@ -181,10 +181,13 @@ async function monitor(){
   finally{if(epoch===monitorEpoch)whenIdle(5000,()=>epoch===monitorEpoch,()=>document.hidden||view!=="monitor"||!!scan,id=>monitorTimer=id,monitor);}
 }
 $("monitor").onclick=()=>{setView("monitor");monitor();};
-$("findToggle").onclick=()=>{
-  const open=$("find").hidden;$("find").hidden=!open;
-  $("findToggle").classList.toggle("on",open);$("findToggle").setAttribute("aria-expanded",String(open));
-  if(open)$("query").focus();
+// One panel, for one thing at a time.
+for(const button of $("finders").children)button.onclick=()=>{
+  const part=button.dataset.find, open=!button.classList.contains("on");
+  $("find").hidden=!open;
+  for(const row of $("find").children)row.hidden=row.dataset.part!==part;
+  for(const b of $("finders").children){const on=open&&b===button;b.classList.toggle("on",on);b.setAttribute("aria-expanded",String(on));}
+  if(open)$({go:"offset",search:"query",export:"json"}[part]).focus();
 };
 $("query").onkeydown=e=>{if(e.key==="Enter")$("apply").click();};
 $("offset").onkeydown=e=>{if(e.key==="Enter")$("go").click();};

@@ -213,7 +213,7 @@ export function ConnectScreen({
               </h1>
               <span className="gate-trust-pill">
                 <LockIcon size={10} />
-                <span>{kept.on ? 'Encrypted on this computer' : 'In-memory session · Zero disk footprint · < 20 MB'}</span>
+                <span>{kept.on ? 'Encrypted on this computer' : 'Kept in memory only, not saved'}</span>
               </span>
             </div>
           </div>

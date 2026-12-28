@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  errorPlace,
   errorRange,
   extractActiveStatement,
   isReadOnlySql,
@@ -101,4 +102,13 @@ test('what a live server can suffer from', () => {
     'select count(*)', 'create table t (a int)', 'update t set a = 1 where b = 2',
   ]) assert.equal(heavy(sql), 0, sql);
   assert.equal(heavy('select 1; alter table t add c int; select count(*) from t'), 2);
+});
+
+test('an error is told by its line and column in the whole text', () => {
+  const doc = 'select 1;\n\nselect *\nfrom missing';
+  const run = { sql: 'select *\nfrom missing', from: 11 };
+  assert.deepEqual(errorPlace(doc, run, 15), { line: 4, col: 6 });
+  assert.deepEqual(errorPlace(doc, { sql: 'select 1', from: 0 }, 1), { line: 1, col: 1 });
+  // Edited since: the place would be wrong.
+  assert.equal(errorPlace(doc.replace('1', '22'), run, 15), null);
 });

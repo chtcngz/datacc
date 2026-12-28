@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addCondition, conditionsFor, relatedRows } from '../src/cellCondition.ts';
+import { addCondition, conditionsFor, filterExample, relatedRows } from '../src/cellCondition.ts';
 
 const col = (name: string, dataType: string) => ({ name, dataType, typeOid: 0, editable: true });
 const sqlOf = (type: string, values: unknown[]) => conditionsFor(col('c', type), values).map((c) => c.sql);
@@ -48,4 +48,11 @@ test('a foreign key leads to the rows with the same values', () => {
   });
   assert.equal(relatedRows(relation, columns, [null, 7]), null);
   assert.equal(relatedRows(relation, columns.slice(0, 1), ['ab']), null);
+});
+
+test('the example filter is about a column the table has', () => {
+  assert.equal(filterExample([col('id', 'int8'), col('status', 'order_status')]), "status = '...'");
+  assert.equal(filterExample([col('at', 'timestamptz'), col('Total', 'numeric')]), '"Total" > 100');
+  assert.equal(filterExample([col('at', 'timestamptz')]), 'at IS NOT NULL');
+  assert.equal(filterExample(undefined), 'id IS NOT NULL');
 });

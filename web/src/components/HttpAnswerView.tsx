@@ -50,13 +50,11 @@ export function HttpAnswerView({ outcome, sending }: { outcome?: HttpOutcome; se
       <div className="http-empty">
         <div className="empty-state-card">
           <HttpIcon size={28} />
-          <h3>Ready to send</h3>
-          <p>Paste any <code>curl</code> command directly into the address bar or use <code>{'{{variables}}'}</code> from your active environment.</p>
-          <div className="empty-state-chips">
-            <span>Zero Browser CORS</span>
-            <span>Docker Internal DNS</span>
-            <span>Postman Import</span>
-          </div>
+          <h3>The answer appears here</h3>
+          <p>
+            Write an address above and press Send. A whole <code>curl</code> command can be pasted there too, and{' '}
+            <code>{'{{name}}'}</code> takes its value from the environment you choose.
+          </p>
         </div>
       </div>
     );

@@ -656,8 +656,24 @@ export function SqlEditor({
       if (stmt) onRunRef.current(stmt.sql, stmt.from, (e as CustomEvent).detail === 'explain' ? 'explain' : 'run');
     };
 
+    /** Puts the cursor on the marked error. */
+    const goToError = () => {
+      const view = viewRef.current;
+      const mark = view?.state.field(errorMarkField).iter();
+      if (!view || !mark?.value) return;
+      view.dispatch({
+        selection: { anchor: mark.from, head: mark.to },
+        effects: EditorView.scrollIntoView(mark.from, { y: 'center' }),
+      });
+      view.focus();
+    };
+
     el.addEventListener('datacc-run-active', handleExternalRun);
-    return () => el.removeEventListener('datacc-run-active', handleExternalRun);
+    el.addEventListener('datacc-go-to-error', goToError);
+    return () => {
+      el.removeEventListener('datacc-run-active', handleExternalRun);
+      el.removeEventListener('datacc-go-to-error', goToError);
+    };
   }, []);
 
   useEffect(() => {

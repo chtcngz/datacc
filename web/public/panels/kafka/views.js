@@ -19,6 +19,8 @@ function setView(name) {
   $("groupList").hidden = name !== "groups";
   $("topics").hidden = name === "groups";
   $("stars").hidden = name === "groups";
+  $("newTopic").hidden = name === "groups" || $("manage").hidden;
+  $("layout").classList.toggle("alone", name === "monitor");
   $("filter").placeholder = T(name === "groups" ? "Filter groups" : "Filter topics");
 }
 function setTab(name) {

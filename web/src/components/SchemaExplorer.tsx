@@ -329,7 +329,6 @@ export function SchemaExplorer({
   onRemoveDataSource,
 }: SchemaExplorerProps) {
   const [filter, setFilter] = useState('');
-  const [showFilter, setShowFilter] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [selectedDsId, setSelectedDsId] = useState<string>(activeDataSourceId);
   const [selectedNode, setSelectedNode] = useState<SelectedNode | null>(null);
@@ -339,7 +338,6 @@ export function SchemaExplorer({
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const ctxMenuRef = useRef<HTMLDivElement | null>(null);
-  const filterInputRef = useRef<HTMLInputElement | null>(null);
 
   const flashToast = (msg: string) => {
     setToast(msg);
@@ -836,14 +834,14 @@ export function SchemaExplorer({
           <button
             type="button"
             className="tree-hover-action"
-            title="Open Data (LIMIT 500)"
+            title="Open data"
             aria-label={`Open ${tbl.name}`}
             onClick={(e) => {
               e.stopPropagation();
               onOpenTable(scName, tbl.name, db);
             }}
           >
-            <PlayIcon size={9} />
+            <TableDataIcon size={13} />
           </button>
         </div>
 
@@ -1113,17 +1111,6 @@ export function SchemaExplorer({
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 2 }}>
           <button
             type="button"
-            className={`btn btn-icon btn-ghost dg-tb-btn${showFilter || filter ? ' active-tb' : ''}`}
-            onClick={() => {
-              setShowFilter((v) => !v);
-              window.requestAnimationFrame(() => filterInputRef.current?.focus());
-            }}
-            title="Filter objects"
-          >
-            <SearchIcon size={15} strokeWidth={1.25} />
-          </button>
-          <button
-            type="button"
             className={`btn btn-icon btn-ghost dg-tb-btn${includeSystem ? ' active-tb' : ''}`}
             onClick={() => onToggleSystem(!includeSystem)}
             title={includeSystem ? 'Hide system schemas (pg_catalog, information_schema)' : 'Show system schemas'}
@@ -1133,21 +1120,19 @@ export function SchemaExplorer({
         </div>
       </div>
 
-      {(showFilter || filter) && (
-        <div className="explorer-controls">
-          <div className="search-box">
-            <SearchIcon size={12} />
-            <input
-              ref={filterInputRef}
-              type="text"
-              className="input"
-              placeholder="Filter tables, columns, functions…"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-            />
-          </div>
+      <div className="explorer-controls">
+        <div className="search-box">
+          <SearchIcon size={12} />
+          <input
+            type="search"
+            className="input"
+            aria-label="Filter objects"
+            placeholder="Filter tables, columns, functions…"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          />
         </div>
-      )}
+      </div>
 
       {toast && <div className="explorer-toast">{toast}</div>}
 
