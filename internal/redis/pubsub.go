@@ -64,19 +64,19 @@ type PubSubChannelsResponse struct {
 	Patterns int64           `json:"patterns"` // subscriptions to patterns
 }
 
-var errSubscriptionClosed = errors.New("the subscription was ended: the Redis connection was changed or closed")
+var errSubscriptionClosed = errors.New("ended: the Redis connection was changed or closed")
 
-// subscriptions holds the running ones, to end them when the connection changes.
+// subscriptions holds the running ones of a kind, to end them when the connection changes.
 type subscriptions struct {
 	mu   sync.Mutex
 	ends map[*context.CancelCauseFunc]struct{}
 }
 
-func (s *subscriptions) begin(ctx context.Context) (context.Context, func(), error) {
+func (s *subscriptions) begin(ctx context.Context, most int, tooMany string) (context.Context, func(), error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.ends) >= maxSubscriptions {
-		return nil, nil, &BadRequestError{Message: fmt.Sprintf("%d subscriptions are running already. End one in another window first", maxSubscriptions)}
+	if len(s.ends) >= most {
+		return nil, nil, &BadRequestError{Message: tooMany}
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	if s.ends == nil {
@@ -99,8 +99,11 @@ func (s *subscriptions) endAll() {
 	}
 }
 
-// EndSubscriptions ends all running subscriptions.
-func (m *Manager) EndSubscriptions() { m.subscriptions.endAll() }
+// EndSubscriptions ends all that listen: the subscriptions and who watches the commands.
+func (m *Manager) EndSubscriptions() {
+	m.subscriptions.endAll()
+	m.monitors.endAll()
+}
 
 // Subscribe listens on a connection of its own until ctx ends, and passes on what arrives. The first
 // batch, an empty one, says that Redis has accepted the subscription.
@@ -116,7 +119,7 @@ func (m *Manager) Subscribe(ctx context.Context, req SubscribeRequest, emit func
 	if params.Host == "" {
 		return ErrNotConnected
 	}
-	ctx, end, err := m.subscriptions.begin(ctx)
+	ctx, end, err := m.subscriptions.begin(ctx, maxSubscriptions, fmt.Sprintf("%d subscriptions are running already. End one in another window first", maxSubscriptions))
 	if err != nil {
 		return err
 	}

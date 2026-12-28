@@ -9,7 +9,7 @@ const src = path.join(__dirname, "../src");
 
 test("every button that deletes has the red look", () => {
   // These empty a list on the screen; nothing is lost on the server.
-  const onlyTheScreen = ["Clear output", "Clear messages"];
+  const onlyTheScreen = ["Clear output", "Clear messages", "Clear commands"];
   let found = 0;
   for (const file of fs.readdirSync(path.join(src, "components"))) {
     const text = fs.readFileSync(path.join(src, "components", file), "utf8");

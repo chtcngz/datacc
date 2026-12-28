@@ -29,6 +29,7 @@ import type {
   RedisKeysResponse,
   RedisMemoryPage,
   RedisMutateKeyPayload,
+  RedisMonitorBatch,
   RedisPubSubBatch,
   RedisSessionResponse,
   RedisSlowLogResponse,
@@ -611,17 +612,26 @@ export function fetchRedisMemory(pattern: string, cursor: string, signal: AbortS
 }
 
 /** Listens until the signal, and passes on what arrives. The first batch, an empty one, says that it began. */
-export async function subscribeRedis(
+export function subscribeRedis(
   names: { channels: string[]; patterns: string[] },
   signal: AbortSignal,
   onBatch: (batch: RedisPubSubBatch) => void,
 ): Promise<void> {
+  return readEvents('./api/redis/pubsub/subscribe', names, signal, onBatch);
+}
+
+/** Watches the commands that Redis runs, for so many seconds. The first batch says that it began. */
+export function monitorRedis(seconds: number, signal: AbortSignal, onBatch: (batch: RedisMonitorBatch) => void): Promise<void> {
+  return readEvents('./api/redis/monitor', { seconds }, signal, onBatch);
+}
+
+async function readEvents<T>(path: string, body: unknown, signal: AbortSignal, onEvent: (event: T) => void): Promise<void> {
   const headers = new Headers({ 'Content-Type': 'application/json' });
   if (inMemoryAuthToken) headers.set('X-Auth-Token', inMemoryAuthToken);
-  const resp = await fetch('./api/redis/pubsub/subscribe', {
+  const resp = await fetch(path, {
     method: 'POST',
     headers,
-    body: JSON.stringify(names),
+    body: JSON.stringify(body),
     credentials: 'omit',
     signal,
   });
@@ -633,9 +643,9 @@ export async function subscribeRedis(
     const { done, value } = await reader.read();
     if (done) return;
     for (const data of events(decoder.decode(value, { stream: true }))) {
-      const event = JSON.parse(data) as RedisPubSubBatch & { error?: ApiErrorInfo };
+      const event = JSON.parse(data) as T & { error?: ApiErrorInfo };
       if (event.error) throw new ApiError(resp.status, event.error);
-      onBatch(event);
+      onEvent(event);
     }
   }
 }

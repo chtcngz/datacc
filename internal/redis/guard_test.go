@@ -234,3 +234,33 @@ func TestConflictLeavesTheConnectionUsable(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestNewStream(t *testing.T) {
+	m, ctx, other := guardRedis(t)
+	create := MutateKeyRequest{Key: "x", Op: "set", Type: "stream", Field: " 5-1 ", TTL: ptr(int64(90)), Expected: &Expected{Type: "none"},
+		HashEntries: []HashEntry{{"type", "order"}, {"id", ""}}}
+	d, err := m.MutateKey(ctx, create)
+	if err != nil || d.Type != "stream" || d.TTL != 90 || fmt.Sprint(d.StreamEntries) != "[{5-1 map[id: type:order]}]" {
+		t.Errorf("%+v %v", d, err)
+	}
+	var conflict *ConflictError
+	if _, err := m.MutateKey(ctx, create); !errors.As(err, &conflict) || conflict.Reason != ConflictKeyExists {
+		t.Errorf("it exists already: %v", err)
+	}
+	create.Key, create.Field, create.TTL = "y", "", nil
+	if d, err := m.MutateKey(ctx, create); err != nil || d.TTL != -1 || len(d.StreamEntries) != 1 || len(d.StreamEntries[0].ID) < 15 {
+		t.Errorf("an ID from the time: %+v %v", d, err)
+	}
+	create.Key, create.Field = "z", "not-an-id"
+	var refused *RedisCommandError
+	if _, err := m.MutateKey(ctx, create); !errors.As(err, &refused) || other("EXISTS", "z").Int != 0 {
+		t.Errorf("a wrong ID: %v", err)
+	}
+	for _, entries := range [][]HashEntry{nil, {{"", "1"}}} {
+		create.HashEntries = entries
+		var bad *BadRequestError
+		if _, err := m.MutateKey(ctx, create); !errors.As(err, &bad) {
+			t.Errorf("%v: %v", entries, err)
+		}
+	}
+}

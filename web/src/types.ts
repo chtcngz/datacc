@@ -805,6 +805,25 @@ export interface RedisPubSubBatch {
   dropped?: number;
 }
 
+export interface RedisMonitorCommand {
+  /** Unix milliseconds, by the clock of Redis. */
+  time: number;
+  db: number;
+  /** Its address, or "lua" for a script. */
+  client: string;
+  /** In capitals. */
+  name: string;
+  args: string;
+  truncated?: boolean;
+}
+
+export interface RedisMonitorBatch {
+  commands: RedisMonitorCommand[];
+  dropped?: number;
+  /** The time is over. */
+  done?: boolean;
+}
+
 export interface RedisChannelsResponse {
   channels: Array<{ name: string; subscribers: number }>;
   total: number;

@@ -5704,6 +5704,24 @@ button.col-sort-icon:hover {
 .redis-pubsub-text .truncated-badge {
   margin: 0 6px 0 0;
 }
+.redis-monitor-output {
+  gap: 0;
+}
+.redis-monitor-from {
+  flex-shrink: 0;
+  max-width: 30%;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+}
+.redis-monitor-name {
+  color: var(--syntax-type);
+  font-weight: 600;
+}
+.redis-stream-row {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 6px;
+}
 .redis-pubsub-note {
   color: var(--text-muted);
 }

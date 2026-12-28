@@ -1,6 +1,7 @@
 package redis
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -52,6 +53,7 @@ type Manager struct {
 	memoryPace    pace
 	findPace      pace
 	subscriptions subscriptions
+	monitors      subscriptions
 }
 
 // unlock publishes the state and lets the next command run.
@@ -801,17 +803,7 @@ func mutationCommands(req MutateKeyRequest) ([][]string, error) {
 		return one("ZREM", req.Key, req.Value)
 
 	case "xadd":
-		if len(req.HashEntries) == 0 {
-			return bad("hashEntries (field/value pairs) required for xadd")
-		}
-		args := []string{"XADD", req.Key, "*"}
-		for _, e := range req.HashEntries {
-			if e.Field == "" {
-				return bad("stream field name must not be empty")
-			}
-			args = append(args, e.Field, e.Value)
-		}
-		return one(args...)
+		return addToStream(req)
 
 	case "xdel":
 		if req.Field == "" {
@@ -865,10 +857,31 @@ func setCommands(req MutateKeyRequest) ([][]string, error) {
 		for _, e := range req.ZSetEntries {
 			args = append(args, scoreOrZero(e.Score), e.Member)
 		}
+	case "stream":
+		cmds, err := addToStream(req)
+		if err != nil {
+			return nil, err
+		}
+		return withTTL(cmds, req)
 	default:
 		return nil, &BadRequestError{Message: fmt.Sprintf("unsupported key type %q", keyType)}
 	}
 	return withTTL([][]string{args}, req)
+}
+
+// addToStream adds an entry with the ID in Field, or one that Redis makes from the time.
+func addToStream(req MutateKeyRequest) ([][]string, error) {
+	if len(req.HashEntries) == 0 {
+		return nil, &BadRequestError{Message: "hashEntries (field/value pairs) are required for a stream"}
+	}
+	args := []string{"XADD", req.Key, cmp.Or(strings.TrimSpace(req.Field), "*")}
+	for _, e := range req.HashEntries {
+		if e.Field == "" {
+			return nil, &BadRequestError{Message: "stream field name must not be empty"}
+		}
+		args = append(args, e.Field, e.Value)
+	}
+	return [][]string{args}, nil
 }
 
 func scoreOrZero(score string) string {
