@@ -1,18 +1,18 @@
 import { useEffect, useRef } from 'react';
 import type { ThemeMode } from '../types';
-import { PanelFrame } from './PanelFrame';
+import { PanelFrame, type PanelOpening } from './PanelFrame';
 
 /** Favorites and saved filters, by cluster, until the page is loaded again. */
 const preferences = new Map<string, unknown>();
 
-interface KafkaWorkspaceProps {
+interface KafkaWorkspaceProps extends PanelOpening {
   theme: ThemeMode;
   hidden: boolean;
   onEditConnection: () => void;
 }
 
 /** The Kafka screen (public/panels/kafka). */
-export function KafkaWorkspace({ theme, hidden, onEditConnection }: KafkaWorkspaceProps) {
+export function KafkaWorkspace({ theme, hidden, onEditConnection, ...opening }: KafkaWorkspaceProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const editRef = useRef(onEditConnection);
   editRef.current = onEditConnection;
@@ -44,5 +44,5 @@ export function KafkaWorkspace({ theme, hidden, onEditConnection }: KafkaWorkspa
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
-  return <PanelFrame engine="kafka" theme={theme} hidden={hidden} frameRef={frameRef} />;
+  return <PanelFrame engine="kafka" theme={theme} hidden={hidden} frameRef={frameRef} {...opening} />;
 }

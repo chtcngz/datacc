@@ -54,6 +54,7 @@ type RedisDB interface {
 	ExecuteCommand(ctx context.Context, rawCommand string, explicitArgs []string) (redis.CommandResponse, error)
 	GetInfo(ctx context.Context) (redis.InfoResponse, error)
 	SlowLog(ctx context.Context, count int) (redis.SlowLogResponse, error)
+	FindKeys(ctx context.Context, text, cursor string) (redis.KeysResponse, error)
 	MemoryUsage(ctx context.Context, pattern, cursor string) (redis.MemoryPage, error)
 	Subscribe(ctx context.Context, req redis.SubscribeRequest, emit func(redis.PubSubBatch) error) error
 	Publish(ctx context.Context, channel, message string) (int64, error)
@@ -68,6 +69,8 @@ type NATSServer interface {
 	Connect(natsstudio.Params) (natsstudio.Info, error)
 	Open(write *bool) (natsstudio.Connection, error)
 	Disconnect() natsstudio.Info
+	// StreamNames is for the search: it leaves the screen's operations alone.
+	StreamNames(ctx context.Context) ([]string, error)
 	Session() *natsstudio.Manager
 }
 
@@ -415,6 +418,12 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, apiPath string
 			return
 		}
 		s.handleRedisInfo(w, r)
+	case "/api/redis/find":
+		if r.Method != http.MethodGet {
+			writeMethodNotAllowed(w)
+			return
+		}
+		s.handleRedisFind(w, r)
 	case "/api/redis/memory":
 		if r.Method != http.MethodGet {
 			writeMethodNotAllowed(w)

@@ -592,6 +592,7 @@ function natsWorkspace(root, write) {
         if((code==="uncertain"||code==="kept")&&cmd.op==="commit"&&about.stream)button(__("Read the stream"),()=>open("stream",{stream:about.stream}));
       } finally {
         model.busy=false;
+        root.dispatchEvent(new Event("ns-idle"));
         fieldset.disabled=false;
         nav.inert=list.inert=head.inert=false;
         tabs.forEach(b=>b.disabled=false);
@@ -636,7 +637,7 @@ function natsWorkspace(root, write) {
       else if(values.stream&&model.streams.includes(values.stream))choose(values.stream);
       else open("streams");
     });
-    Object.assign(model,{choose,show:id=>show(...find(id))});
+    Object.assign(model,{choose,open,show:id=>show(...find(id))});
     model.busy=false;
     show(0).requestSubmit();
   }

@@ -117,6 +117,9 @@ type session struct {
 	files    sync.Mutex // backup and upload, which are also read outside Run
 	active   atomic.Pointer[context.CancelFunc]
 	answer   atomic.Pointer[answer]
+	// Of StreamNames, which runs beside the operation in hand.
+	naming      sync.Mutex
+	namesDenied atomic.Pointer[context.CancelCauseFunc]
 }
 
 var token = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
@@ -227,7 +230,7 @@ func (m *Manager) Open(parent context.Context, p Profile) (Connection, error) {
 	m.mu.Unlock()
 	s := &session{prefix: "$JS.API.", critical: &m.critical}
 	opts = append(opts, nats.ErrorHandler(func(_ *nats.Conn, _ *nats.Subscription, e error) {
-		if errors.Is(e, nats.ErrPermissionViolation) {
+		if errors.Is(e, nats.ErrPermissionViolation) && !s.refusedNames(e) {
 			s.denied.Add(1)
 			if stop := s.active.Load(); stop != nil {
 				(*stop)()

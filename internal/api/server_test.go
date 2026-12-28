@@ -732,6 +732,27 @@ func (f *fakeRedis) MemoryUsage(_ context.Context, pattern, cursor string) (redi
 	return redis.MemoryPage{Cursor: cursor + "1", Keys: []redis.KeyMemory{{Key: pattern, Bytes: 7}}}, nil
 }
 
+func (f *fakeRedis) FindKeys(_ context.Context, text, cursor string) (redis.KeysResponse, error) {
+	return redis.KeysResponse{Cursor: cursor + "1", HasMore: true, Keys: []redis.KeySummary{{Key: text, Type: "hash", TTL: -1}}}, nil
+}
+
+func TestRedisFindEndpoint(t *testing.T) {
+	srv, err := NewServer(&fakeDB{}, Config{DistFS: fstest.MapFS{"index.html": {Data: []byte("x")}}, Redis: &fakeRedis{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for method, want := range map[string]int{http.MethodGet: http.StatusOK, http.MethodPost: http.StatusMethodNotAllowed} {
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, newRequest(method, "/explorer/r1/api/redis/find?text=user%3A1&cursor=4", nil))
+		if rec.Code != want {
+			t.Errorf("%s: %d", method, rec.Code)
+		}
+		if body := rec.Body.String(); want == http.StatusOK && (!strings.Contains(body, `"cursor":"41"`) || !strings.Contains(body, `"key":"user:1"`)) {
+			t.Errorf("%s", body)
+		}
+	}
+}
+
 func TestRedisMemoryEndpoint(t *testing.T) {
 	srv, err := NewServer(&fakeDB{}, Config{DistFS: fstest.MapFS{"index.html": {Data: []byte("x")}}, Redis: &fakeRedis{}})
 	if err != nil {

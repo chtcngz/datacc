@@ -305,6 +305,18 @@ func (s *Server) handleRedisMemory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+func (s *Server) handleRedisFind(w http.ResponseWriter, r *http.Request) {
+	if !s.requireRedis(w) {
+		return
+	}
+	resp, err := s.redis.FindKeys(redisContext(r), r.URL.Query().Get("text"), r.URL.Query().Get("cursor"))
+	if err != nil {
+		s.writeRedisError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
 // redisContext adds the window and the logical database that a request is for.
 func redisContext(r *http.Request) context.Context {
 	scope := redis.Scope{Window: r.Header.Get("X-Window-Id")}
