@@ -95,17 +95,19 @@ func loadTypes(ctx context.Context, pool *pgxpool.Pool, includeSystem bool, add 
 }
 
 // loadTriggers reads the triggers users made; those behind foreign keys are left out.
-func loadTriggers(ctx context.Context, pool *pgxpool.Pool, includeSystem bool, add func(schema, table string, t TriggerInfo)) error {
+// The condition of a trigger (WHEN) cannot be read while its table is locked.
+func loadTriggers(ctx context.Context, pool *pgxpool.Pool, includeSystem bool, locked []uint32, add func(schema, table string, t TriggerInfo)) error {
 	rows, err := pool.Query(ctx, `
 		SELECT n.nspname, c.relname, t.tgname, t.tgenabled <> 'D',
-		       pg_catalog.pg_get_triggerdef(t.oid, true) || ';'
+		       CASE WHEN t.tgqual IS NULL OR c.oid <> ALL($2::oid[]) THEN pg_catalog.pg_get_triggerdef(t.oid, true) || ';'
+		            ELSE '-- The table is locked by another connection. Refresh the tree when it is free.' END
 		FROM pg_catalog.pg_trigger t
 		JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
 		JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 		WHERE NOT t.tgisinternal
 		  AND `+userSchemas+`
 		ORDER BY n.nspname, c.relname, t.tgname
-	`, includeSystem)
+	`, includeSystem, locked)
 	if err != nil {
 		return err
 	}

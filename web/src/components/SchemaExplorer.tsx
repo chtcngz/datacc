@@ -835,6 +835,14 @@ export function SchemaExplorer({
             {isViewKind(tbl.kind) ? <ViewIcon size={13} /> : <TableIcon size={13} />}
           </span>
           <span className="tree-label">{tbl.name}</span>
+          {tbl.locked && (
+            <span
+              className="tree-locked"
+              title="Locked by another connection when the tree was read. Column defaults and index definitions are missing until you refresh; Server shows who holds the lock."
+            >
+              locked
+            </span>
+          )}
           <button
             type="button"
             className="tree-hover-action"

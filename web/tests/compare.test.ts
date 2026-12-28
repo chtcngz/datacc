@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compareRows, dataScript, pageSql, planData, type DataPlan } from '../src/compareData.ts';
-import { compareSchemas, compareTables } from '../src/compareStructure.ts';
+import { compareSchemas, compareTables, lockedTables } from '../src/compareStructure.ts';
 import { ident } from '../src/tableSql.ts';
 import type { ColumnInfo, IndexInfo, KeyInfo, SchemaInfo, TableInfo } from '../src/types.ts';
 
@@ -122,4 +122,12 @@ test('rows are matched by key', () => {
     'commit;',
   ].join('\n'));
   assert.throws(() => compareRows(plan, [], [right[0], right[0]]), /several rows with the key 4/);
+});
+
+test('locked tables are named, so that no script is made from what could not be read', () => {
+  const held = table('held', [column('id')], { locked: true });
+  const view = table('v', [column('id')], { kind: 'view', locked: true });
+  const free = table('free', [column('id')]);
+  assert.deepEqual(lockedTables({ schema: 'dev', tables: [held, view, free] }, { schema: 'dev', tables: [held] }), ['dev.held']);
+  assert.deepEqual(lockedTables({ schema: 'dev', tables: [free] }), []);
 });
