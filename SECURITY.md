@@ -5,6 +5,7 @@
 - **In-memory only:** Database credentials and `AUTH_TOKEN` are never written to disk, cookies, `localStorage`, or `sessionStorage`.
 - **Own page only:** Without an `AUTH_TOKEN`, the API answers only datacc's own page, at an address of its own ([Who may use it](docs/configuration.md#who-may-use-it)).
 - **Saved secrets stay with their server:** a remembered password or certificate is used only for the host, port and user it was entered for.
+- **SSH tunnels:** an SSH server that is not known, or has another key than before, is shown with its fingerprint. Nothing is sent to it until you accept it.
 - **Constant-time auth:** When `AUTH_TOKEN` is configured, all `/api/*` endpoints except `/api/health` validate tokens using `crypto/subtle.ConstantTimeCompare`.
 - **Query URL scrubbing:** Initial `?token=...` parameters are read into memory and immediately stripped from the URL bar with `history.replaceState`.
 - **SQL injection protection:** Visual mutations (`POST /api/data/mutate`) validate target tables and primary keys against `pg_catalog`, double-quote all identifiers, and bind every value using parameterized queries (`$1, $2, ...`).

@@ -2,6 +2,13 @@
 
 The full list, screen by screen. A short tour with pictures is in the [README](../README.md).
 
+## SSH tunnel
+- PostgreSQL, Redis, Kafka and NATS can be reached through an SSH server ("Connect through an SSH tunnel" in the connection dialog, or the SSH tab of a data source), with a password or a private key (OpenSSH or PEM, with or without a passphrase).
+- Host and port are then as the SSH server sees them: `127.0.0.1` is that server itself. The brokers and the Schema Registry of a Kafka are reached the same way.
+- The first time, datacc shows the key of the SSH server and asks. It asks again, with a warning, if the key changes.
+- No port is opened on your computer. A tunnel that breaks is opened again with the next request.
+- Not supported: several SSH servers in a row, an SSH agent, PuTTY's `.ppk` files (PuTTYgen exports them as OpenSSH).
+
 ## PostgreSQL
 - **All databases of the connection:** every database on the server is in the tree and opens on click; each table tab and console keeps its own database, and a console switches with the selector in its toolbar.
 - **Schema Explorer:** Database → Schema → Table/View/MatView/Foreign Table → Columns (color-coded type icons, `PK`/`NN` badges) & Indexes; search/filter; hover quick-open; the filter is always there; right-click actions (`Open Data`, `SELECT columns`, `INSERT` / `UPDATE` / `DELETE` templates, `View DDL`, `Copy Quoted Name`).

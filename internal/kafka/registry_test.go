@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"datacc/internal/sshtunnel"
 )
 
 // A registry whose certificate is from a company's own CA is read once that CA is given, and only
@@ -33,14 +35,14 @@ func TestRegistryOfAnOwnCA(t *testing.T) {
 }
 
 func TestRegistryClient(t *testing.T) {
-	if _, err := registryClient("not a certificate"); err == nil {
+	if _, err := registryClient("not a certificate", sshtunnel.Config{}); err == nil {
 		t.Fatal("accepted a CA that is none")
 	}
-	a, err := registryClient("")
+	a, err := registryClient("", sshtunnel.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := registryClient(""); a != b {
+	if b, _ := registryClient("", sshtunnel.Config{}); a != b {
 		t.Fatal("each request opens its own connection")
 	}
 }

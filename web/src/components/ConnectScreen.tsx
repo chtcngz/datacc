@@ -3,6 +3,7 @@ import { ENGINE_LABEL, ENGINES } from '../engines';
 import { kafkaFieldsOf, kafkaPayload } from '../kafkaForm';
 import { natsConnectProblem, natsFieldsOf, natsPayload } from '../natsForm';
 import { useKept } from '../kept';
+import { hasSsh, sshOf, sshPayload, sshProblem } from '../ssh';
 import { keptDetail, lastUsedFirst, type KeptConnection } from '../keptSources';
 import { redisTlsOf } from '../redisTls';
 import type {
@@ -16,6 +17,7 @@ import type {
   NatsSession,
   RedisConnectPayload,
   RedisTlsFields,
+  SshFields,
   ThemeMode,
 } from '../types';
 import { EngineIcon } from './EngineIcon';
@@ -23,6 +25,7 @@ import { CloseIcon, DataccLogoIcon, EyeIcon, EyeOffIcon, HttpIcon, LockIcon, Moo
 import { KafkaForm } from './KafkaForm';
 import { NatsForm } from './NatsForm';
 import { RedisTlsForm } from './RedisTlsForm';
+import { SshForm } from './SshForm';
 
 interface ConnectScreenProps {
   initialEngine?: EngineMode;
@@ -86,6 +89,9 @@ export function ConnectScreen({
   const [kafka, setKafka] = useState<KafkaFields>(() => kafkaFieldsOf(kafkaSession));
   const [nats, setNats] = useState<NatsFields>(() => natsFieldsOf(natsSession));
 
+  const [tunnels, setTunnels] = useState<Record<EngineMode, SshFields>>(() => ({ postgres: {}, redis: {}, kafka: sshOf(kafkaSession), nats: sshOf(natsSession) }));
+  const ssh = tunnels[engine];
+
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const kept = useKept();
@@ -107,7 +113,9 @@ export function ConnectScreen({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setError('');
+    const problem = sshProblem(ssh);
+    setError(problem);
+    if (problem) return;
     if (engine === 'postgres') {
       const parsedPort = Number.parseInt(port, 10);
       if (!host.trim()) {
@@ -127,6 +135,7 @@ export function ConnectScreen({
           password,
           database: database.trim() || 'postgres',
           sslMode,
+          ...sshPayload(ssh),
         }, save);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Connection failed.');
@@ -141,7 +150,7 @@ export function ConnectScreen({
       }
       setSubmitting(true);
       try {
-        await onConnectKafka(payload, save);
+        await onConnectKafka({ ...payload, ...sshPayload(ssh) }, save);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Kafka connection failed.');
       } finally {
@@ -155,9 +164,9 @@ export function ConnectScreen({
       }
       setSubmitting(true);
       try {
-        await onConnectNats(payload, save);
+        await onConnectNats({ ...payload, ...sshPayload(ssh) }, save);
       } catch (err) {
-        setError(natsConnectProblem(err instanceof Error ? err.message : '', nats, kept.on));
+        setError(natsConnectProblem(err instanceof Error ? err.message : '', nats, kept.on || hasSsh(ssh)));
       } finally {
         setSubmitting(false);
       }
@@ -186,6 +195,7 @@ export function ConnectScreen({
           db: parsedDB,
           tls: rTLS,
           ...(rTLS ? redisTlsOf(rCerts) : {}),
+          ...sshPayload(ssh),
         }, save);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Redis connection failed.');
@@ -201,6 +211,8 @@ export function ConnectScreen({
       <span>Save this connection, with its password</span>
     </label>
   );
+
+  const tunnel = <SshForm key={engine} value={ssh} onChange={(patch) => setTunnels((t) => ({ ...t, [engine]: { ...t[engine], ...patch } }))} />;
 
   const card = (
       <form className="gate-card gate-card-connect" onSubmit={handleSubmit} onClick={(e) => e.stopPropagation()}>
@@ -363,6 +375,7 @@ export function ConnectScreen({
               </select>
             </div>
 
+            {tunnel}
             {saveChoice}
             {error && <div className="form-error">{error}</div>}
 
@@ -374,6 +387,7 @@ export function ConnectScreen({
           <div className="form-grid">
             <KafkaForm value={kafka} session={kafkaSession} onChange={(patch) => setKafka((k) => ({ ...k, ...patch }))} />
 
+            {tunnel}
             {saveChoice}
             {error && <div className="form-error">{error}</div>}
 
@@ -385,6 +399,7 @@ export function ConnectScreen({
           <div className="form-grid">
             <NatsForm value={nats} session={natsSession} onChange={setNats} />
 
+            {tunnel}
             {saveChoice}
             {error && <div className="form-error">{error}</div>}
 
@@ -480,6 +495,7 @@ export function ConnectScreen({
             </label>
             {rTLS && <RedisTlsForm value={rCerts} onChange={(patch) => setRCerts((c) => ({ ...c, ...patch }))} />}
 
+            {tunnel}
             {saveChoice}
             {error && <div className="form-error">{error}</div>}
 

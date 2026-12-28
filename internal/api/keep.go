@@ -25,6 +25,7 @@ const (
 	keptWorkspaces  = "workspaces"
 	keptHTTP        = "http"
 	keptTheme       = "theme"
+	keptHostKeys    = "sshHostKeys"
 
 	maxKeptConnections = 500
 )
@@ -46,7 +47,7 @@ type shownConnection struct {
 
 // secretFields are the secrets of an engine's connection, each with the fields that say whom it is for. A
 // secret goes back only to the very same place and user.
-var secretFields = map[string]map[string][]string{
+var secretFields = throughSSH(map[string]map[string][]string{
 	"postgres": {"password": {"host", "port", "user"}},
 	"redis": {
 		"password": {"host", "port", "username"},
@@ -66,6 +67,20 @@ var secretFields = map[string]map[string][]string{
 		"key":      {"host", "port"},
 		"cert":     {"host", "port"},
 	},
+})
+
+// throughSSH adds the secrets of an SSH tunnel to each engine's. The same address behind another SSH server is
+// another place.
+func throughSSH(engines map[string]map[string][]string) map[string]map[string][]string {
+	for _, fields := range engines {
+		for name, place := range fields {
+			fields[name] = append(place, "sshHost", "sshPort")
+		}
+		for _, name := range []string{"sshPassword", "sshKey", "sshPassphrase"} {
+			fields[name] = []string{"sshHost", "sshPort", "sshUser"}
+		}
+	}
+	return engines
 }
 
 func isEmptyJSON(v json.RawMessage) bool {
@@ -154,7 +169,7 @@ func (s *Server) withKept(engine string, r *http.Request) {
 	}
 	list[at].fillSecrets(data, names)
 	// Those of the connection before are for another server.
-	for _, name := range []string{"useCurrentPassword", "useCurrentTls", "keepSecrets"} {
+	for _, name := range []string{"useCurrentPassword", "useCurrentTls", "useCurrentSsh", "keepSecrets"} {
 		delete(data, name)
 	}
 	if full, err := json.Marshal(data); err == nil {

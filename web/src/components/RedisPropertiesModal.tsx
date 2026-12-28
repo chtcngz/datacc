@@ -18,7 +18,9 @@ import {
   SettingsGearIcon,
 } from './Icons';
 import { useKept } from '../kept';
+import { sshCopy, sshProblem } from '../ssh';
 import { RedisTlsForm } from './RedisTlsForm';
+import { SshForm } from './SshForm';
 
 interface RedisPropertiesModalProps {
   dataSources: RedisDataSourceConfig[];
@@ -32,7 +34,7 @@ interface RedisPropertiesModalProps {
   onClose: () => void;
 }
 
-type ModalTab = 'general' | 'tls' | 'options';
+type ModalTab = 'general' | 'tls' | 'ssh' | 'options';
 
 const COLOR_OPTIONS: Array<{ value: DataSourceColor; label: string }> = [
   { value: 'none', label: 'No color' },
@@ -130,6 +132,7 @@ export function RedisPropertiesModal({
       useCurrentPassword: false,
       db: 0,
       tls: selected.tls || false,
+      ...sshCopy(selected),
     };
     setDrafts((prev) => [...prev, fresh]);
     setSelectedId(id);
@@ -175,6 +178,11 @@ export function RedisPropertiesModal({
   };
 
   const handleTest = async () => {
+    const problem = sshProblem(selected);
+    if (problem) {
+      setTestResult({ ok: false, message: problem });
+      return;
+    }
     setTesting(true);
     setTestResult(null);
     try {
@@ -199,6 +207,11 @@ export function RedisPropertiesModal({
   };
 
   const handleSave = async (closeModal: boolean) => {
+    const problem = sshProblem(selected);
+    if (problem) {
+      setSaveError(problem);
+      return;
+    }
     setSaving(true);
     setSaveError(null);
     try {
@@ -344,7 +357,7 @@ export function RedisPropertiesModal({
               </div>
 
               <div className="ds-tabs" role="tablist">
-                {(['general', 'tls', 'options'] as ModalTab[]).map((tab) => (
+                {(['general', 'tls', 'ssh', 'options'] as ModalTab[]).map((tab) => (
                   <button
                     key={tab}
                     type="button"
@@ -353,7 +366,7 @@ export function RedisPropertiesModal({
                     className={`ds-tab${activeTab === tab ? ' active' : ''}`}
                     onClick={() => setActiveTab(tab)}
                   >
-                    {tab === 'general' ? 'General' : tab === 'tls' ? 'TLS / Auth' : 'Options'}
+                    {tab === 'general' ? 'General' : tab === 'tls' ? 'TLS / Auth' : tab === 'ssh' ? 'SSH' : 'Options'}
                   </button>
                 ))}
               </div>
@@ -475,6 +488,12 @@ export function RedisPropertiesModal({
                   ) : (
                     <p className="ds-help-copy">Leave disabled for local unencrypted Redis instances.</p>
                   )}
+                </div>
+              )}
+
+              {activeTab === 'ssh' && (
+                <div className="ds-options-pane">
+                  <SshForm key={selected.id} value={selected} onChange={(patch) => patchSelected(patch, false)} />
                 </div>
               )}
 
