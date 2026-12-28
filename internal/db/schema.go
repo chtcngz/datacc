@@ -2,12 +2,39 @@ package db
 
 import (
 	"context"
+	"errors"
 	"strings"
+
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+// lockedRelations lists what somebody has locked, or waits to lock, so that not even reading is possible.
+// pg_get_indexdef and pg_get_expr wait for that lock, and one such table would keep the whole tree from loading.
+func lockedRelations(ctx context.Context, pool *pgxpool.Pool) ([]uint32, error) {
+	oids := make([]uint32, 0)
+	err := pool.QueryRow(ctx, `
+		SELECT COALESCE(array_agg(DISTINCT relation), ARRAY[]::oid[])
+		FROM pg_catalog.pg_locks
+		WHERE locktype = 'relation' AND mode = 'AccessExclusiveLock'
+		  AND database = (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())
+	`).Scan(&oids)
+	return oids, err
+}
 
 // GetSchema fetches the database -> schema -> table/view -> column/primaryKey/index tree
 // using bulk pg_catalog queries (no N+1).
 func (m *Manager) GetSchema(ctx context.Context, includeSystem bool) (SchemaResponse, error) {
+	out, err := m.loadSchema(ctx, includeSystem)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "55P03" {
+		// A table was locked after the locks were read; the second time it is among them.
+		return m.loadSchema(ctx, includeSystem)
+	}
+	return out, err
+}
+
+func (m *Manager) loadSchema(ctx context.Context, includeSystem bool) (SchemaResponse, error) {
 	pool, err := m.getPool()
 	if err != nil {
 		return SchemaResponse{}, err
@@ -18,6 +45,10 @@ func (m *Manager) GetSchema(ctx context.Context, includeSystem bool) (SchemaResp
 		return SchemaResponse{}, err
 	}
 	databases, err := listDatabases(ctx, pool)
+	if err != nil {
+		return SchemaResponse{}, err
+	}
+	locked, err := lockedRelations(ctx, pool)
 	if err != nil {
 		return SchemaResponse{}, err
 	}
@@ -92,7 +123,8 @@ func (m *Manager) GetSchema(ctx context.Context, includeSystem bool) (SchemaResp
 		         WHEN 'm' THEN 'matview'
 		         WHEN 'f' THEN 'foreign_table'
 		       END AS kind,
-		       c.reltuples::bigint AS estimated_rows
+		       c.reltuples::bigint AS estimated_rows,
+		       c.oid = ANY($2::oid[]) AS locked
 		FROM pg_catalog.pg_class c
 		JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 		WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f')
@@ -100,7 +132,7 @@ func (m *Manager) GetSchema(ctx context.Context, includeSystem bool) (SchemaResp
 		  AND n.nspname NOT LIKE 'pg_temp%'
 		  AND ($1::bool OR n.nspname NOT IN ('pg_catalog', 'information_schema'))
 		ORDER BY n.nspname, c.relname
-	`, includeSystem)
+	`, includeSystem, locked)
 	if err != nil {
 		return SchemaResponse{}, err
 	}
@@ -109,7 +141,8 @@ func (m *Manager) GetSchema(ctx context.Context, includeSystem bool) (SchemaResp
 	for relRows.Next() {
 		var schemaName, tableName, kind string
 		var relTuples int64
-		if err := relRows.Scan(&schemaName, &tableName, &kind, &relTuples); err != nil {
+		var isLocked bool
+		if err := relRows.Scan(&schemaName, &tableName, &kind, &relTuples, &isLocked); err != nil {
 			return SchemaResponse{}, err
 		}
 		sc, ok := schemaMap[schemaName]
@@ -124,6 +157,7 @@ func (m *Manager) GetSchema(ctx context.Context, includeSystem bool) (SchemaResp
 		sc.Tables = append(sc.Tables, TableInfo{
 			Name:          tableName,
 			Kind:          kind,
+			Locked:        isLocked,
 			EstimatedRows: est,
 			PrimaryKey:    make([]string, 0),
 			Columns:       make([]ColumnInfo, 0),
@@ -152,7 +186,7 @@ func (m *Manager) GetSchema(ctx context.Context, includeSystem bool) (SchemaResp
 		       a.attname,
 		       pg_catalog.format_type(a.atttypid, a.atttypmod) AS data_type,
 		       NOT a.attnotnull AS nullable,
-		       pg_catalog.pg_get_expr(ad.adbin, ad.adrelid) AS column_default,
+		       CASE WHEN c.oid <> ALL($2::oid[]) THEN pg_catalog.pg_get_expr(ad.adbin, ad.adrelid) END AS column_default,
 		       COALESCE(pk.is_pk, false) AS is_primary_key
 		FROM pg_catalog.pg_attribute a
 		JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
@@ -170,7 +204,7 @@ func (m *Manager) GetSchema(ctx context.Context, includeSystem bool) (SchemaResp
 		  AND n.nspname NOT LIKE 'pg_temp%'
 		  AND ($1::bool OR n.nspname NOT IN ('pg_catalog', 'information_schema'))
 		ORDER BY n.nspname, c.relname, a.attnum
-	`, includeSystem)
+	`, includeSystem, locked)
 	if err != nil {
 		return SchemaResponse{}, err
 	}
@@ -210,14 +244,16 @@ func (m *Manager) GetSchema(ctx context.Context, includeSystem bool) (SchemaResp
 		       am.amname AS method,
 		       COALESCE(
 		         ARRAY(
-		           SELECT pg_catalog.pg_get_indexdef(i.indexrelid, k.ord::int, true)
+		           SELECT CASE WHEN t.oid <> ALL($2::oid[]) THEN pg_catalog.pg_get_indexdef(i.indexrelid, k.ord::int, true)
+		                       ELSE COALESCE(pg_catalog.quote_ident(a.attname), '(expression)') END
 		           FROM unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
+		           LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
 		           WHERE k.ord <= i.indnkeyatts
 		           ORDER BY k.ord
 		         ),
 		         ARRAY[]::text[]
 		       ) AS columns,
-		       pg_catalog.pg_get_indexdef(i.indexrelid) AS definition
+		       CASE WHEN t.oid <> ALL($2::oid[]) THEN pg_catalog.pg_get_indexdef(i.indexrelid) ELSE '' END AS definition
 		FROM pg_catalog.pg_index i
 		JOIN pg_catalog.pg_class t ON t.oid = i.indrelid
 		JOIN pg_catalog.pg_class ic ON ic.oid = i.indexrelid
@@ -228,7 +264,7 @@ func (m *Manager) GetSchema(ctx context.Context, includeSystem bool) (SchemaResp
 		  AND n.nspname NOT LIKE 'pg_temp%'
 		  AND ($1::bool OR n.nspname NOT IN ('pg_catalog', 'information_schema'))
 		ORDER BY n.nspname, t.relname, i.indisprimary DESC, ic.relname
-	`, includeSystem)
+	`, includeSystem, locked)
 	if err != nil {
 		return SchemaResponse{}, err
 	}
@@ -392,7 +428,7 @@ func (m *Manager) GetSchema(ctx context.Context, includeSystem bool) (SchemaResp
 			sc.Types = append(sc.Types, t)
 		}
 	})
-	_ = loadTriggers(ctx, pool, includeSystem, func(schema, table string, tr TriggerInfo) {
+	_ = loadTriggers(ctx, pool, includeSystem, locked, func(schema, table string, tr TriggerInfo) {
 		if t := tableMap[tableKey{schema: schema, table: table}]; t != nil {
 			t.Triggers = append(t.Triggers, tr)
 		}

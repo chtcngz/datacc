@@ -159,6 +159,9 @@ type TableInfo struct {
 	Keys          []KeyInfo     `json:"keys,omitempty"`
 	Indexes       []IndexInfo   `json:"indexes"`
 	Triggers      []TriggerInfo `json:"triggers,omitempty"`
+	// Locked: somebody holds or waits for an exclusive lock. Column defaults and index definitions are
+	// missing then, because reading them waits for that lock.
+	Locked bool `json:"locked,omitempty"`
 }
 
 // ColumnInfo describes a column of a relation.

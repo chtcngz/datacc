@@ -275,6 +275,7 @@ Kurallar:
   - `includeSystem=false` iken `pg_catalog` ve `information_schema` gizlenir; `includeSystem=true` iken `isSystem: true` olarak dahil edilir.
   - Sistem dışı şemalar önce gelir; `public` şeması mevcutsa ilk sıradadır.
   - `kind` alanı: `"table" | "view" | "matview" | "foreign_table"` (`r`/`p` → `table`, `v` → `view`, `m` → `matview`, `f` → `foreign_table`).
+  - Bir bağlantının özel kilit (`ACCESS EXCLUSIVE`) tuttuğu ya da beklediği tablo ağacı bekletmez: `locked: true` ile gelir, kolon varsayılanları `null`, indeks tanımları `""` olur (bunları okumak kilidi bekler).
   - Boş diziler `null` yerine `[]` olarak serileştirilir (`schemas`, `tables`, `primaryKey`, `columns`, `indexes`).
   - `databases`: sunucunun şablon olmayan tüm veritabanları; `connectable: false`, kullanıcının bağlanamadığı veritabanıdır.
   - **Diğer veritabanları:** `GET /api/schema`, `GET /api/table/ddl` (`?database=`) ile `POST /api/query`, `/api/data/mutate`, `/api/export` (gövdede `"database"`) aynı sunucudaki başka bir veritabanında çalışabilir. Her veritabanı ilk kullanımda mevcut kimlik bilgileriyle kendi havuzunu açar; yeni bağlantıda hepsi kapanır. Alan boşsa bağlı veritabanı kullanılır.

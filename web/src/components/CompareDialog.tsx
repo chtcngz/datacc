@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { executeQuery, generateQueryId } from '../api';
 import { compareRows, dataScript, MAX_ROWS, PAGE, pageSql, planData, type DataComparison, type DataPlan, type RowDifference, type TextRow } from '../compareData';
-import { compareSchemas, compareTables, type StructureComparison } from '../compareStructure';
+import { compareSchemas, compareTables, lockedTables, type StructureComparison } from '../compareStructure';
 import type { SchemaInfo, TableInfo } from '../types';
 import { useReturnFocus } from '../useReturnFocus';
 import { CloseIcon, DockSwapIcon } from './Icons';
@@ -70,6 +70,13 @@ export function CompareDialog({
   const ready = !sameObject && (whole ? l.schema && r.schema : l.table && r.table);
   const label = (s: CompareSide) => [s.database, s.schema, s.table].filter(Boolean).join('.');
 
+  const locked =
+    ready && l.schema && r.schema
+      ? lockedTables(
+          { schema: left.schema, tables: whole ? l.schema.tables : l.table ? [l.table] : [] },
+          { schema: right.schema, tables: whole ? r.schema.tables : r.table ? [r.table] : [] },
+        )
+      : [];
   const structure = useMemo((): StructureComparison | null => {
     if (!ready || !l.schema || !r.schema) return null;
     if (whole) return compareSchemas(l.schema, r.schema);
@@ -115,6 +122,10 @@ export function CompareDialog({
         {!ready ? (
           <div className="compare-empty">
             {sameObject ? 'Both sides are the same.' : `Pick a ${whole ? 'schema' : 'table'} on each side.`}
+          </div>
+        ) : mode === 'structure' && locked.length > 0 ? (
+          <div className="compare-empty">
+            {`Locked by another connection, so the structure cannot be read: ${locked.slice(0, 5).join(', ')}${locked.length > 5 ? ` and ${locked.length - 5} more` : ''}. Refresh the tree when the lock is gone.`}
           </div>
         ) : mode === 'structure' && structure ? (
           <StructurePart

@@ -114,6 +114,11 @@ export function StructureDialog({
           </button>
         </div>
         <div className="structure-body">
+          {change.kind === 'table' && change.table?.locked && (
+            <div className="structure-note">
+              Another connection has locked this table, so its column defaults are not shown. Refresh the tree when the lock is gone.
+            </div>
+          )}
           {change.kind !== 'drop' && (
             <label className="structure-name">
               <span>Name</span>

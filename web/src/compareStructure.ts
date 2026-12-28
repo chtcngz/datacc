@@ -170,6 +170,12 @@ export function compareTables(left: TableSide, right: TableSide): StructureCompa
   return { differences, script: joined(steps) };
 }
 
+/** Tables whose definitions could not be read because they are locked: a script from them would be wrong. */
+export function lockedTables(...sides: { schema: string; tables: TableInfo[] }[]): string[] {
+  const names = sides.flatMap((s) => s.tables.filter((t) => t.kind === 'table' && t.locked).map((t) => `${s.schema}.${t.name}`));
+  return [...new Set(names)];
+}
+
 const columnCount = (t: TableInfo): string => `${t.columns.length} ${t.columns.length === 1 ? 'column' : 'columns'}`;
 
 /** Compares the tables of two schemas by name. */

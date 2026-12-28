@@ -350,6 +350,8 @@ export interface TableInfo {
   keys?: KeyInfo[];
   indexes: IndexInfo[];
   triggers?: TriggerInfo[];
+  /** Somebody holds or waits for an exclusive lock: column defaults and index definitions could not be read. */
+  locked?: boolean;
 }
 
 export interface ColumnInfo {
