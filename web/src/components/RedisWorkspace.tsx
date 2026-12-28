@@ -44,6 +44,8 @@ interface RedisWorkspaceProps {
   onToggleDockSide: () => void;
   onSessionChange: (next: RedisSessionResponse) => void;
   onAuthError: () => void;
+  /** Another engine is in view; this screen waits behind it as it is. */
+  hidden?: boolean;
   /** A key the search found; opened once, and then onOpened is called. */
   open?: string | null;
   onOpened?: () => void;
@@ -76,6 +78,7 @@ export function RedisWorkspace({
   onToggleDockSide,
   onSessionChange,
   onAuthError,
+  hidden = false,
   open = null,
   onOpened,
 }: RedisWorkspaceProps) {
@@ -250,6 +253,16 @@ export function RedisWorkspace({
   /** Reads the list again, as far as it was read. */
   const refreshKeys = () =>
     handleScan(listedPattern.current, { atLeast: Math.max(KEYS_AT_ONCE, keysRef.current.length), quiet: true });
+
+  // Back in view: the list as it was, brought up to date behind it, unless it is long to read.
+  const wasHidden = useRef(hidden);
+  const refreshRef = useRef(refreshKeys);
+  refreshRef.current = refreshKeys;
+  useEffect(() => {
+    if (wasHidden.current && !hidden && !keysLoading && keysRef.current.length <= 2000) void refreshRef.current();
+    wasHidden.current = hidden;
+    // Only when it comes into view or goes.
+  }, [hidden]);
 
   /** Brings a change made here into the list, which stays as far as it was read. */
   const noteKeyChange = (was: string, now: RedisKeySummary | null, added: number) => {

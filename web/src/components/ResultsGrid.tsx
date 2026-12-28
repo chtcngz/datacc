@@ -641,7 +641,7 @@ export function ResultsGrid({
   refreshRef.current = running ? undefined : onRefresh;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'F5' || !(e.ctrlKey || e.metaKey)) return;
+      if (e.key !== 'F5' || !(e.ctrlKey || e.metaKey) || rootRef.current?.closest('.engine-pane[hidden]')) return;
       e.preventDefault();
       if (!document.querySelector('.modal-backdrop')) refreshRef.current?.();
     };
