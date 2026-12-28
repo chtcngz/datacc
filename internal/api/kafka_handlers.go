@@ -44,6 +44,9 @@ func (s *Server) handleKafkaConnect(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, ErrorDetail{Code: "BAD_REQUEST", Message: "invalid request body"})
 		return
 	}
+	if !openTunnel(w, r, &params.Config) {
+		return
+	}
 	info, err := s.kafka.Connect(r.Context(), params)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, ErrorDetail{Code: "BAD_REQUEST", Message: err.Error()})

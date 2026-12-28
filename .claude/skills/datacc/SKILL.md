@@ -14,6 +14,7 @@ One Go program (`cmd/server`) with a React page inside it; Rıhtım shows it in 
 | PostgreSQL server (activity, sizes) | `internal/db/{activity,sizes}.go` | `components/Pg*.tsx`, `serverActivity.ts` | 5.5.1 |
 | Redis | `internal/redis` (client of our own) | `components/Redis*.tsx`, `redis*.ts` | 5.8 |
 | Kafka, NATS | `internal/kafka`, `internal/natsstudio` | `components/{Kafka,Nats}*.tsx`, `web/public/panels/{kafka,nats}` | 5.9, 5.10 |
+| SSH tunnel of all four | `internal/sshtunnel` (`sshtest`: a server for tests) | `ssh.ts`, `components/{SshForm,HostKeyDialog}.tsx` | 5.2.1 |
 | API client | `internal/httpclient` | `components/Http*.tsx`, `http*.ts` | 5.11 |
 | In Rıhtım's frame | `internal/api/origin.go` | `palette.ts`, `panelAddress.ts` | 4, 5.12 |
 | Colors, sizes | | `theme.css`, `palettes.css` | |
@@ -37,6 +38,7 @@ At the end: skill `pull-request`.
 ## Rules that break easily
 
 - Nothing in the browser's storage and no cookies; passwords only in memory (`cmd/app` alone keeps them, through `internal/keep`).
+- A new connection to a server is dialed through `params.Dial`, not `net.Dialer`: otherwise it goes past the SSH tunnel.
 - Paths are relative (`./api/…`): behind Rıhtım's proxy datacc is not at `/`.
 - The Docker image stays under 20 MB: measure a new Go dependency first.
 - `npm run build` overwrites `internal/api/dist/index.html`, a committed placeholder: `git checkout` it before you commit. The scripts do.

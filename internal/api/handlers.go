@@ -17,6 +17,7 @@ import (
 	"datacc/internal/db"
 	"datacc/internal/kafka"
 	"datacc/internal/natsstudio"
+	"datacc/internal/sshtunnel"
 	"datacc/internal/xlsx"
 )
 
@@ -50,6 +51,7 @@ type sessionResponse struct {
 	SSLMode       string    `json:"sslMode"`
 	ServerVersion string    `json:"serverVersion"`
 	Limits        db.Limits `json:"limits"`
+	sshtunnel.Info
 }
 
 type cancelResponse struct {
@@ -105,6 +107,9 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !openTunnel(w, r, &req.Config) {
+		return
+	}
 	info, err := s.db.Connect(r.Context(), req)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, ErrorDetail{
@@ -129,6 +134,9 @@ func (s *Server) handleTestConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !openTunnel(w, r, &req.Config) {
+		return
+	}
 	res, err := s.db.TestConnection(r.Context(), req)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, ErrorDetail{
@@ -393,6 +401,7 @@ func (s *Server) toSessionResponse(info db.SessionInfo) sessionResponse {
 		SSLMode:       info.SSLMode,
 		ServerVersion: info.ServerVersion,
 		Limits:        info.Limits,
+		Info:          info.Info,
 	}
 }
 

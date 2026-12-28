@@ -5497,7 +5497,8 @@ button.col-sort-icon:hover {
   font-size: 11px;
 }
 #redis-tlsKey:not(:placeholder-shown),
-#kafka-key:not(:placeholder-shown) {
+#kafka-key:not(:placeholder-shown),
+#sshKey:not(:placeholder-shown) {
   -webkit-text-security: disc;
 }
 .redis-tls-field input.input {
@@ -5515,6 +5516,34 @@ button.col-sort-icon:hover {
   height: 22px;
   padding: 0 8px;
   font-size: 12px;
+}
+
+/* An SSH server to connect through */
+.ssh-form,
+.ssh-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.ssh-fields {
+  padding-left: 12px;
+  border-left: 2px solid var(--border);
+}
+.ssh-note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.ds-options-pane .ssh-form {
+  max-width: 480px;
+}
+.ssh-key-label {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.ssh-key-footer {
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 /* Redis memory analysis */

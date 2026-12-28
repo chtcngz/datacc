@@ -70,6 +70,9 @@ func (s *Server) serveNATS(w http.ResponseWriter, r *http.Request, name string) 
 	}
 	switch name {
 	case "session/connect":
+		if !openTunnel(w, r, &params.Config) {
+			return
+		}
 		info, err := s.nats.Connect(params)
 		natsAnswer(w, info, err)
 	case "session/open":

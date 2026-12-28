@@ -22,6 +22,7 @@ import type {
 } from '../types';
 import { forgetKept, forgetMissing, keptNow, useKeepSources } from '../kept';
 import { redisSource, sourceOfSession } from '../keptSources';
+import { sshCopy, sshOf } from '../ssh';
 import type { RefusedChange } from '../redisEdit';
 import { useExplorerSize } from '../explorerSize';
 import { afterKeyChange, sortKeys, withKeys } from '../redisKeys';
@@ -164,6 +165,7 @@ export function RedisWorkspace({
         useCurrentTls: Boolean(session.tlsCustomCa || session.tlsClientCert),
         serverVersion: session.serverVersion,
         isAuto: session.autoConnected,
+        ...sshOf(session),
         ...(kept.on ? { transient: true } : {}),
       };
       setActiveDsId(id);
@@ -598,6 +600,7 @@ export function RedisWorkspace({
             useCurrentPassword: false,
             db: 0,
             tls: base?.tls || false,
+            ...sshCopy(base),
           },
         ]);
         setPropsModal({ open: true, selectedId: id });

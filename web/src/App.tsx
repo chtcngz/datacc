@@ -65,6 +65,7 @@ import { SchemaExplorer } from './components/SchemaExplorer';
 import { SearchEverywhere, type SearchItem } from './components/SearchEverywhere';
 import { addEndpoint } from './natsEndpoints';
 import { forgetKept, forgetMissing, keepConnected, keptNow, loadKept, touchKept, useKept, useKeepSources } from './kept';
+import { noSsh, sshCopy, sshOf } from './ssh';
 import { keptPayload, lastUsedFirst, pgConnectPayload, pgSource, redisSource, sourceOfSession, type KeptConnection } from './keptSources';
 import { applyPalette, onLook } from './palette';
 import { inOwnWindow, onWindowClosing, tellTheme } from './ownWindow';
@@ -470,6 +471,7 @@ export default function App() {
         serverVersion: sess.serverVersion,
         limits: sess.limits,
         isAuto: sess.autoConnected,
+        ...sshOf(sess),
         ...(keptNow().on ? { transient: true } : {}),
       };
       setActiveDataSourceId(id);
@@ -660,7 +662,7 @@ export default function App() {
       const known = sourceOfSession(dataSourcesRef.current, payload);
       const same = known?.database === payload.database ? known : undefined;
       const base = same ?? { id: generateQueryId(), name: `${payload.database}@${payload.host}`, color: 'none' as const, connectionType: 'default' as const };
-      await connectSource({ ...base, ...payload, useCurrentPassword: false, transient: !save });
+      await connectSource({ ...base, ...noSsh(), ...payload, useCurrentPassword: false, transient: !save });
       return;
     }
     try {
@@ -683,6 +685,7 @@ export default function App() {
           connectionType: 'default',
           serverVersion: sess.serverVersion,
           limits: sess.limits,
+          ...sshOf(sess),
         },
       ]);
       setActiveDataSourceId(id);
@@ -747,7 +750,7 @@ export default function App() {
   const openNats = async (payload: NatsConnectPayload) => {
     const sess = await connectNats(payload);
     setNatsSession(sess);
-    addEndpoint(sess);
+    if (!sess.sshHost) addEndpoint(sess); // the list has addresses that are reached without a tunnel
     setNatsScreen((n) => n + 1);
     setActiveEngine('nats');
     setConnectEngine(null);
@@ -1931,6 +1934,7 @@ export default function App() {
       database: 'postgres',
       sslMode: base?.sslMode || session?.sslMode || 'prefer',
       connectionType: 'default',
+      ...sshCopy(base),
     };
     setDataSources((prev) => [...prev, fresh]);
     setPropertiesModal({ open: true, initialSelectedId: id });

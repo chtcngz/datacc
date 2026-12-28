@@ -124,7 +124,7 @@ func NewManager(ctx context.Context, autoCfg ConnectParams) *Manager {
 
 // serverKey names the server and the user that a password is for.
 func serverKey(p ConnectParams) string {
-	return net.JoinHostPort(strings.ToLower(p.Host), strconv.Itoa(p.Port)) + "\n" + p.User
+	return net.JoinHostPort(strings.ToLower(p.Host), strconv.Itoa(p.Port)) + "\n" + p.User + "\n" + p.SSHPlace()
 }
 
 // resolveParams normalizes params and fills in the password that an earlier connection to the same server,
@@ -270,6 +270,7 @@ func (m *Manager) SessionInfo() SessionInfo {
 		SSLMode:       m.params.SSLMode,
 		ServerVersion: m.serverVersion,
 		Limits:        m.guard.limits,
+		Info:          m.params.SSHInfo(),
 	}
 }
 
@@ -334,6 +335,11 @@ func (m *Manager) newPool(ctx context.Context, p ConnectParams, idleTime time.Du
 	cfg.MinConns = 0
 	cfg.MaxConnIdleTime = idleTime
 	cfg.ConnConfig.ConnectTimeout = 10 * time.Second
+	if p.Tunneled() {
+		cfg.ConnConfig.DialFunc = p.Dial
+		// The SSH server knows the name, this computer perhaps not.
+		cfg.ConnConfig.LookupFunc = func(_ context.Context, host string) ([]string, error) { return []string{host}, nil }
+	}
 	cfg.ConnConfig.OnNotice = func(c *pgconn.PgConn, n *pgconn.Notice) {
 		if c == nil || n == nil {
 			return

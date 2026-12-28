@@ -25,24 +25,26 @@ type conn struct {
 
 func dialRedis(ctx context.Context, p ConnectParams) (*conn, error) {
 	addr := net.JoinHostPort(p.Host, strconv.Itoa(p.Port))
-	dialer := &net.Dialer{Timeout: defaultDialTimeout}
-
-	var nc net.Conn
-	var err error
+	var cfg *tls.Config
 	if p.TLS {
-		cfg, cfgErr := tlsConfig(p)
-		if cfgErr != nil {
-			return nil, cfgErr
+		var err error
+		if cfg, err = tlsConfig(p); err != nil {
+			return nil, err
 		}
-		tlsDialer := &tls.Dialer{NetDialer: dialer, Config: cfg}
-		if nc, err = tlsDialer.DialContext(ctx, "tcp", addr); err != nil {
-			err = explainTLS(err)
-		}
-	} else {
-		nc, err = dialer.DialContext(ctx, "tcp", addr)
 	}
+	dialCtx, cancel := context.WithTimeout(ctx, defaultDialTimeout)
+	defer cancel()
+	nc, err := p.Dial(dialCtx, "tcp", addr)
 	if err != nil {
 		return nil, err
+	}
+	if p.TLS {
+		secure := tls.Client(nc, cfg)
+		if err := secure.HandshakeContext(dialCtx); err != nil {
+			_ = nc.Close()
+			return nil, explainTLS(err)
+		}
+		nc = secure
 	}
 
 	c := &conn{

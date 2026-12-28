@@ -19,6 +19,8 @@ import (
 
 	"github.com/nats-io/nats.go"
 	js "github.com/nats-io/nats.go/jetstream"
+
+	"datacc/internal/sshtunnel"
 )
 
 // Profile is how to connect. It stays in memory: never put it into an answer or a log.
@@ -41,6 +43,8 @@ type Profile struct {
 	// Pinned is the certificate the server's own container holds: that very one is trusted, whoever
 	// signed it and whatever names it has.
 	Pinned *x509.Certificate `json:"-"`
+
+	sshtunnel.Config // to reach Host through; prepared by the caller
 }
 
 type Connection struct {
@@ -124,6 +128,17 @@ var closed = errors.New("closed")
 var certificate = errors.New("certificate") // not usable, before anything was sent
 var disabled = errors.New("disabled")
 
+const dialTimeout = 3 * time.Second
+
+type tunnel struct{ sshtunnel.Config }
+
+// Dial has no context in nats.go.
+func (t tunnel) Dial(network, addr string) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), dialTimeout)
+	defer cancel()
+	return t.Config.Dial(ctx, network, addr)
+}
+
 func options(p Profile) (string, []nats.Option, error) {
 	ip := net.ParseIP(p.Host)
 	if p.Port < 1 || p.Port > 65535 || (ip == nil && (!hostName.MatchString(p.Host) || len(p.Host) > 253)) ||
@@ -131,7 +146,11 @@ func options(p Profile) (string, []nats.Option, error) {
 		(!p.TLS && (p.First || p.CA != "" || p.Cert != "" || p.Key != "")) || (p.Cert == "") != (p.Key == "") {
 		return "", nil, invalid
 	}
-	opts := []nats.Option{nats.Name("datacc"), nats.NoReconnect(), nats.IgnoreDiscoveredServers(), nats.Timeout(3 * time.Second)}
+	opts := []nats.Option{nats.Name("datacc"), nats.NoReconnect(), nats.IgnoreDiscoveredServers(), nats.Timeout(dialTimeout)}
+	if p.Tunneled() {
+		// The SSH server knows the name, this computer perhaps not.
+		opts = append(opts, nats.SetCustomDialer(tunnel{p.Config}), nats.SkipHostLookup())
+	}
 	if p.TLS {
 		conf := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: p.Host}
 		if p.Pinned != nil {

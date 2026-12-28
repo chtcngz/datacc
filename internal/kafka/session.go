@@ -22,6 +22,8 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/sasl/plain"
 	"github.com/twmb/franz-go/pkg/sasl/scram"
+
+	"datacc/internal/sshtunnel"
 )
 
 // Params is how to connect. They stay in memory.
@@ -50,6 +52,8 @@ type Params struct {
 	NoClientCert bool `json:"noClientCert,omitempty"`
 	// Own is "port=host:port", see brokerDialer. Only the environment sets it.
 	Own string `json:"-"`
+
+	sshtunnel.Config // to reach the brokers and the registry through; prepared by the caller
 }
 
 // Info is what the screen may know of the connection: no password, no key.
@@ -65,6 +69,7 @@ type Info struct {
 	Registry      string `json:"registry"`
 	RegistryUser  string `json:"registryUser"`
 	Manage        bool   `json:"manage"`
+	sshtunnel.Info
 }
 
 func (p Params) options() ([]kgo.Opt, error) {
@@ -92,7 +97,7 @@ func (p Params) options() ([]kgo.Opt, error) {
 	} else if p.Cert != "" || p.Key != "" {
 		return nil, errors.New("a client certificate needs TLS")
 	}
-	opts = append(opts, kgo.Dialer(brokerDialer(p.Own, seeds, conf, (&net.Dialer{}).DialContext)))
+	opts = append(opts, kgo.Dialer(brokerDialer(p.Own, seeds, conf, p.Dial)))
 	a := scram.Auth{User: p.Username, Pass: p.Password}
 	switch p.Mechanism {
 	case "":
@@ -144,7 +149,7 @@ func (p Params) checkRegistry() error {
 	if p.RegistryCA != "" && u.Scheme != "https" {
 		return errors.New("a CA certificate needs an https Schema Registry URL")
 	}
-	_, err = registryClient(p.RegistryCA)
+	_, err = registryClient(p.RegistryCA, p.Config)
 	return err
 }
 
@@ -153,6 +158,9 @@ func (p Params) keepSecrets(old Params) Params {
 		if *v == "" {
 			*v = before
 		}
+	}
+	if p.SSHPlace() != old.SSHPlace() {
+		return p // the same addresses are other servers there
 	}
 	if p.Brokers == old.Brokers {
 		if p.Mechanism != "" && p.Username == old.Username {
@@ -200,7 +208,7 @@ func newSession(p Params) (*session, error) {
 }
 
 func (s *session) registry() registry {
-	return registry{s.params.Registry, s.params.RegistryUser, s.params.RegistryPassword, s.params.RegistryCA}
+	return registry{s.params.Registry, s.params.RegistryUser, s.params.RegistryPassword, s.params.RegistryCA, s.params.Config}
 }
 
 // withSeeds adds the brokers the cluster names now, so that a new connection
@@ -251,7 +259,7 @@ func (m *Manager) Info() Info {
 	p := s.params
 	return Info{
 		Connected: true, AutoConnected: s.auto, Brokers: p.Brokers, TLS: p.TLS || p.CA != "", CustomCA: p.CA != "", ClientCert: p.Cert != "",
-		Mechanism: p.Mechanism, Username: p.Username, Registry: p.Registry, RegistryUser: p.RegistryUser, Manage: p.Manage,
+		Mechanism: p.Mechanism, Username: p.Username, Registry: p.Registry, RegistryUser: p.RegistryUser, Manage: p.Manage, Info: p.SSHInfo(),
 	}
 }
 

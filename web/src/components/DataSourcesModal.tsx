@@ -19,7 +19,9 @@ import {
 } from './Icons';
 import { useKept } from '../kept';
 import { pgConnectPayload } from '../keptSources';
+import { sshCopy, sshProblem } from '../ssh';
 import { LimitFields } from './LimitFields';
+import { SshForm } from './SshForm';
 
 interface DataSourcesModalProps {
   dataSources: DataSourceConfig[];
@@ -32,7 +34,7 @@ interface DataSourcesModalProps {
   onClose: () => void;
 }
 
-type ModalTab = 'general' | 'options' | 'ssl' | 'schemas';
+type ModalTab = 'general' | 'options' | 'ssl' | 'ssh' | 'schemas';
 
 const SSL_MODES = ['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'];
 
@@ -138,6 +140,7 @@ export function DataSourcesModal({
       database: 'postgres',
       sslMode: selected.sslMode || 'prefer',
       connectionType: 'default',
+      ...sshCopy(selected),
     };
     setDrafts((prev) => [...prev, fresh]);
     setSelectedId(id);
@@ -183,6 +186,11 @@ export function DataSourcesModal({
   };
 
   const handleTest = async () => {
+    const problem = sshProblem(selected);
+    if (problem) {
+      setTestResult({ ok: false, message: problem });
+      return;
+    }
     setTesting(true);
     setTestResult(null);
     try {
@@ -207,6 +215,11 @@ export function DataSourcesModal({
   };
 
   const handleSave = async (closeModal: boolean) => {
+    const problem = sshProblem(selected);
+    if (problem) {
+      setSaveError(problem);
+      return;
+    }
     setSaving(true);
     setSaveError(null);
     try {
@@ -366,7 +379,7 @@ export function DataSourcesModal({
               </div>
 
               <div className="ds-tabs" role="tablist">
-                {(['general', 'options', 'ssl', 'schemas'] as ModalTab[]).map((tab) => (
+                {(['general', 'options', 'ssl', 'ssh', 'schemas'] as ModalTab[]).map((tab) => (
                   <button
                     key={tab}
                     type="button"
@@ -381,7 +394,9 @@ export function DataSourcesModal({
                         ? 'Options'
                         : tab === 'ssl'
                           ? 'SSL'
-                          : 'Schemas'}
+                          : tab === 'ssh'
+                            ? 'SSH'
+                            : 'Schemas'}
                   </button>
                 ))}
               </div>
@@ -530,6 +545,12 @@ export function DataSourcesModal({
                     Use <code>disable</code> for local Docker networks, <code>require</code> or{' '}
                     <code>verify-full</code> for TLS-enabled production PostgreSQL servers.
                   </p>
+                </div>
+              )}
+
+              {activeTab === 'ssh' && (
+                <div className="ds-options-pane">
+                  <SshForm key={selected.id} value={selected} onChange={(patch) => patchSelected(patch, false)} />
                 </div>
               )}
 
