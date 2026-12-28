@@ -5682,7 +5682,7 @@ button.col-sort-icon:hover {
 
 /* Redis Pub/Sub */
 .redis-pubsub-form {
-  flex: 1;
+  flex: 1 1 300px; /* below that it takes a line of its own */
   display: flex;
   align-items: center;
   gap: 6px;

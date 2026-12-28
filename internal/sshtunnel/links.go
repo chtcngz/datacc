@@ -215,7 +215,8 @@ func (ls *links) handshake(c Config, accepted string) (*ssh.Client, error) {
 		switch {
 		case stranger != nil:
 			return nil, stranger
-		case strings.Contains(err.Error(), "unable to authenticate"):
+		case strings.Contains(err.Error(), "unable to authenticate"), strings.Contains(err.Error(), "unexpected message type 51 (expected 60)"):
+			// The second is how the library tells that a login by question was refused without one, as sshd does.
 			what := "password"
 			if c.SSHAuth == authKey {
 				what = "private key"

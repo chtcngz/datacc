@@ -21,7 +21,9 @@ type Server struct {
 	// Password signs in, asked for as a question if Asks is set. Key does as well.
 	Password string
 	Asks     bool
-	Key      ssh.PublicKey
+	// OffersQuestions names logins by question too, and refuses them without asking, as sshd without PAM does.
+	OffersQuestions bool
+	Key             ssh.PublicKey
 	// Names are what the server knows of the network behind it: address -> where it really is.
 	Names map[string]string
 	// NoForwarding refuses to connect anywhere.
@@ -129,6 +131,11 @@ func (s *Server) config() *ssh.ServerConfig {
 				return nil, refused
 			}
 			return nil, nil
+		}
+		if s.OffersQuestions {
+			conf.KeyboardInteractiveCallback = func(ssh.ConnMetadata, ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+				return nil, refused
+			}
 		}
 	}
 	s.mu.Lock()
