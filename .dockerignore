@@ -14,6 +14,7 @@ release-please-config.json
 assets/
 docker-compose.yml
 .github/
+.claude/
 
 # Frontend build artifacts & deps
 web/node_modules
