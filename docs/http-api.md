@@ -9,6 +9,9 @@
 | `GET` | `/api/table/ddl` | Token | Generate `CREATE TABLE` / `CREATE VIEW` / constraint & index DDL |
 | `POST` | `/api/query` | Token | Execute SQL with lossless type conversion & editability metadata; `limit` and `offset` choose the page of rows |
 | `POST` | `/api/query/{queryId}/cancel` | Token | Cancel an active PostgreSQL query |
+| `GET` | `/api/activity` | Token | What the connections of the PostgreSQL server do, and who waits for whom |
+| `POST` | `/api/activity/stop` | Token | Stop the query of a connection (`cancel`) or end the connection (`terminate`), if it is still the one that was shown |
+| `GET` | `/api/sizes` | Token | Sizes and use of the tables and indexes of a database (`?database=`) |
 | `POST` | `/api/data/mutate` | Token | Atomic PK-based bulk `DELETE` → `UPDATE` → `INSERT` transaction |
 | `POST` | `/api/export` | Token | Streaming CSV / JSON / Excel export (up to `100,000` rows) |
 | `POST` | `/api/xlsx` | Token | Makes an Excel file of the rows in the body |

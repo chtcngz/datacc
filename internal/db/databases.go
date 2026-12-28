@@ -13,6 +13,7 @@ import (
 // Session runs operations against one database of the connected server.
 type Session interface {
 	GetSchema(ctx context.Context, includeSystem bool) (SchemaResponse, error)
+	Sizes(ctx context.Context) (Sizes, error)
 	GetTableDDL(ctx context.Context, schemaName, tableName string) (TableDDLResponse, error)
 	ExecuteQuery(ctx context.Context, req QueryRequest) (QueryResponse, error)
 	MutateData(ctx context.Context, req MutateRequest) (MutateResponse, error)

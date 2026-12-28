@@ -35,12 +35,14 @@ import { ConnectScreen } from './components/ConnectScreen';
 import { DataSourcesModal, makeCopyName } from './components/DataSourcesModal';
 import { EngineIcon } from './components/EngineIcon';
 import {
+  ActivityIcon,
   ClockIcon,
   ConsoleIcon,
   DataccLogoIcon,
   DatabaseIcon,
   HttpIcon,
   FunctionIcon,
+  IndexIcon,
   MoonIcon,
   PlusIcon,
   RefreshIcon,
@@ -50,6 +52,7 @@ import {
   TableIcon,
   TypeTextIcon,
   ViewIcon, PowerIcon } from './components/Icons';
+import { PgServerDialog, type PgServerView } from './components/PgServerDialog';
 import { CompareDialog, type CompareSide } from './components/CompareDialog';
 import { DiagramView, type DiagramTarget } from './components/DiagramView';
 import { ImportDialog, type ImportTarget } from './components/ImportDialog';
@@ -2097,6 +2100,9 @@ export default function App() {
   const [importTarget, setImportTarget] = useState<(ImportTarget & { database: string }) | null>(null);
   const closeImport = useCallback(() => setImportTarget(null), []);
 
+  const [pgServer, setPgServer] = useState<PgServerView | null>(null);
+  const closePgServer = useCallback(() => setPgServer(null), []);
+
   const [comparing, setComparing] = useState<CompareSide | null>(null);
   const closeCompare = useCallback(() => setComparing(null), []);
   const schemasOf = useCallback(
@@ -2253,6 +2259,13 @@ export default function App() {
         : []),
       action('New Console', '', <PlusIcon size={13} />, () => handleAddTab()),
       action('Query History', keyHint(' · Ctrl+Alt+E'), <ClockIcon size={13} />, () => setShowHistory(true)),
+      ...(readyRef.current.postgres && activeEngine === 'postgres'
+        ? [
+            action('Running Queries and Locks', ' · PostgreSQL server', <ActivityIcon size={13} />, () => setPgServer('activity')),
+            action('Table Sizes', ' · PostgreSQL server', <TableIcon size={13} />, () => setPgServer('tables')),
+            action('Unused Indexes', ' · PostgreSQL server', <IndexIcon size={13} />, () => setPgServer('indexes')),
+          ]
+        : []),
       action('Refresh Schema', '', <RefreshIcon size={13} />, () => reloadSchemas(includeSystem)),
       action('Toggle Theme', '', <SunIcon size={13} />, handleToggleTheme),
       action('Toggle Explorer', '', <DatabaseIcon size={13} />, () => setShowExplorer((v) => !v)),
@@ -2393,6 +2406,7 @@ export default function App() {
       onOpenRoutine={(routine, database) => void handleOpenRoutine(routine, database)}
       onImport={handleImport}
       onShowDiagram={handleShowDiagram}
+      onServer={setPgServer}
       onCompare={(schemaName, table, database) =>
         setComparing({ database: database || (schema?.database ?? ''), schema: schemaName, table: table ?? '' })
       }
@@ -2588,6 +2602,17 @@ export default function App() {
               title={`Change the ${ENGINE_LABEL[activeEngine]} connection`}
             >
               Connection settings
+            </button>
+          )}
+          {activeEngine === 'postgres' && ready.postgres && (
+            <button
+              type="button"
+              className="btn btn-ghost dg-text-btn"
+              onClick={() => setPgServer('activity')}
+              title="Running queries and locks, table sizes, unused indexes"
+            >
+              <ActivityIcon size={14} strokeWidth={1.25} />
+              <span>Server</span>
             </button>
           )}
           {activeEngine === 'postgres' && (
@@ -2937,6 +2962,27 @@ export default function App() {
           live={Boolean(session?.limits?.live)}
           onRun={handleRunStructure}
           onClose={closeStructure}
+        />
+      )}
+
+      {pgServer && (
+        <PgServerDialog
+          view={pgServer}
+          database={dbPart}
+          databases={(schema?.databases ?? []).filter((d) => d.connectable).map((d) => d.name)}
+          onOpenSql={(title, sql, database) => {
+            closePgServer();
+            handleOpenCustomSQL(title, sql, false, database === connectedDb ? '' : database);
+          }}
+          onOpenTable={(schemaName, table, database) => {
+            closePgServer();
+            handleOpenTable(schemaName, table, database);
+          }}
+          onAuthError={() => {
+            setAuthError('Authentication token rejected.');
+            setStage('auth');
+          }}
+          onClose={closePgServer}
         />
       )}
 

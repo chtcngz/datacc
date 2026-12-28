@@ -793,3 +793,81 @@ export interface RedisInfoResponse {
   sections: Record<string, Record<string, string>>;
   raw: string;
 }
+
+/** A connection to PostgreSQL, or a cleaning process of the server. */
+export interface PgBackend {
+  pid: number;
+  /** With these two the server tells a later connection or query from the one shown. */
+  started: number | null;
+  queryStarted: number | null;
+  user: string;
+  database: string;
+  app: string;
+  client: string;
+  kind: 'client' | 'autovacuum';
+  state: string;
+  waitType?: string;
+  wait?: string;
+  query: string;
+  queryCut?: boolean;
+  hidden?: boolean;
+  queryMs: number | null;
+  txMs: number | null;
+  stateMs: number | null;
+  /** 0 is a prepared transaction. */
+  blockedBy?: number[];
+  lockMode?: string;
+  lockOn?: string;
+  lockRow?: boolean;
+  mayStop: boolean;
+}
+
+export interface PgActivity {
+  user: string;
+  hidden: number;
+  connections: number;
+  maxConnections: number;
+  prepared: number;
+  backends: PgBackend[];
+}
+
+export interface PgTableSize {
+  schema: string;
+  name: string;
+  kind: 'table' | 'matview';
+  partitionOf?: string;
+  /** An estimate; -1 if the server has none. */
+  rows: number;
+  deadRows: number;
+  totalBytes: number;
+  tableBytes: number;
+  toastBytes: number;
+  indexBytes: number;
+  seqScans: number;
+  indexScans: number;
+  vacuumed: string | null;
+  estimated?: boolean;
+}
+
+export interface PgIndexSize {
+  schema: string;
+  table: string;
+  name: string;
+  /** Empty while the table is locked. */
+  definition: string;
+  bytes: number;
+  scans: number;
+  /** Why it is needed even if no query reads it. */
+  needed?: 'primary' | 'unique' | 'constraint' | 'replica' | 'partition';
+  invalid?: boolean;
+  estimated?: boolean;
+}
+
+export interface PgSizes {
+  database: string;
+  bytes: number;
+  countedSince: string | null;
+  replica: boolean;
+  tables: PgTableSize[];
+  indexes: PgIndexSize[];
+}

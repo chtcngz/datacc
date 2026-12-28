@@ -35,6 +35,9 @@ type DB interface {
 	Cancel(ctx context.Context, queryID string) (bool, error)
 	QueryStatus(queryID string) db.QueryStatus
 	CloseConsole(id string)
+	// Activity and StopBackend are about the whole server, not one database.
+	Activity(ctx context.Context) (db.Activity, error)
+	StopBackend(ctx context.Context, req db.StopRequest) (bool, error)
 }
 
 // RedisDB defines the Redis operations used by the HTTP API handlers.
@@ -322,6 +325,24 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, apiPath string
 			return
 		}
 		s.handleTableDDL(w, r)
+	case "/api/activity":
+		if r.Method != http.MethodGet {
+			writeMethodNotAllowed(w)
+			return
+		}
+		s.handleActivity(w, r)
+	case "/api/activity/stop":
+		if r.Method != http.MethodPost {
+			writeMethodNotAllowed(w)
+			return
+		}
+		s.handleStopBackend(w, r)
+	case "/api/sizes":
+		if r.Method != http.MethodGet {
+			writeMethodNotAllowed(w)
+			return
+		}
+		s.handleSizes(w, r)
 	case "/api/query":
 		if r.Method != http.MethodPost {
 			writeMethodNotAllowed(w)

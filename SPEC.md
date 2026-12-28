@@ -441,6 +441,14 @@ datacc, bağlandığı sunucuya yük olmamalıdır:
 
 ---
 
+### 5.5.1 `GET /api/activity`, `POST /api/activity/stop` ve `GET /api/sizes` (PostgreSQL sunucusu)
+- `GET /api/activity` — Bütün sunucunun bağlantıları (soran bağlantı hariç): `user`, `hidden`, `connections`, `maxConnections`, `prepared` ve `backends` (`pid`, `started`, `queryStarted`, `user`, `database`, `app`, `client`, `kind`, `state`, `waitType`, `wait`, `query`, `queryCut`, `hidden`, `queryMs`, `txMs`, `stateMs`, `blockedBy`, `lockMode`, `lockOn`, `lockRow`, `mayStop`). `started` ve `queryStarted` mikrosaniyedir. `blockedBy` içinde `0`, iki aşamalı (prepared) bir transaction'dır. Sıradan bir kullanıcı başkalarının yalnızca varlığını görür (`hidden: true`); kimin kimi beklettiğini `pg_locks`'tan yine görür. `lockOn` yalnızca bağlı olunan veritabanındaki tablolar için doludur. En az PostgreSQL 10.
+- `POST /api/activity/stop` — `{ "pid": 217, "started": 1798490316289622, "queryStarted": 1798490316291847, "how": "cancel" }`. `cancel` sorguyu durdurur, `terminate` bağlantıyı kapatır. `started` (`cancel` için `queryStarted` da) gösterilenle aynı değilse hiçbir şey durdurulmaz ve `{"stopped": false}` döner: aynı `pid`'i alan yeni bir bağlantı ya da sıradaki sorgu etkilenmez. Yetki yoksa `400 SQL_ERROR` (`42501`).
+- `GET /api/sizes?database=shop` — Bir veritabanının `tables` ve `indexes` boyutları ile kullanım sayıları; `countedSince` sayımın ne zaman sıfırlandığıdır (`null`: hiç), `replica` sunucunun kopya olduğudur. Index'te `needed` (`primary`, `unique`, `constraint`, `replica`, `partition`), hiçbir sorgu okumasa da neden gerektiğini söyler. **Kilit koruması:** boyut fonksiyonları tabloda kilit bekler. Birinin `ACCESS EXCLUSIVE` kilitlediği ya da kilitlemek için beklediği tabloya dokunulmaz; boyutu son sayılan sayfalardan hesaplanır (`estimated: true`).
+- Arayüz etkinliği yalnızca ekran açık ve görünürken okur: 2 saniyede bir, sunucu yavaş cevap veriyorsa okuma süresinin 10 katı arayla. Durdurma düğmeleri ikinci bir tıklama ister. `Drop…` yalnızca `DROP INDEX CONCURRENTLY` betiğini konsola yazar.
+
+---
+
 ### 5.6 `POST /api/data/mutate` (Faz 2 — Atomik Transaction ile Toplu CRUD)
 - **Kimlik doğrulama:** `AUTH_TOKEN` tanımlıysa zorunludur (`X-Auth-Token` veya `?token=`). Subpath (`/explorer/<id>/api/data/mutate`) desteklidir.
 - **İstek gövdesi:**
