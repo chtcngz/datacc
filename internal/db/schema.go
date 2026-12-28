@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -25,14 +26,28 @@ func lockedRelations(ctx context.Context, pool *pgxpool.Pool) ([]uint32, error) 
 // GetSchema fetches the database -> schema -> table/view -> column/primaryKey/index tree
 // using bulk pg_catalog queries (no N+1).
 func (m *Manager) GetSchema(ctx context.Context, includeSystem bool) (SchemaResponse, error) {
-	out, err := m.loadSchema(ctx, includeSystem)
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "55P03" {
-		// A table was locked after the locks were read; the second time it is among them.
-		return m.loadSchema(ctx, includeSystem)
+	for try := 1; ; try++ {
+		out, err := m.loadSchema(ctx, includeSystem)
+		// A table was locked after the locks were read; the next time it is among them.
+		if !lockTimedOut(err) || try == 3 {
+			return out, err
+		}
 	}
-	return out, err
 }
+
+func lockTimedOut(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "55P03"
+}
+
+// impatient begins a transaction for reads that can meet a lock taken after the look at pg_locks. They give up
+// at once, for GetSchema to look again: with the connection's own limit the tree would stand still for seconds.
+func impatient(ctx context.Context, pool *pgxpool.Pool) (pgx.Tx, error) {
+	return pool.BeginTx(ctx, pgx.TxOptions{BeginQuery: "BEGIN READ ONLY; SET LOCAL lock_timeout = '300ms'"})
+}
+
+// Replaced in tests.
+var readLocked = lockedRelations
 
 func (m *Manager) loadSchema(ctx context.Context, includeSystem bool) (SchemaResponse, error) {
 	pool, err := m.getPool()
@@ -48,7 +63,7 @@ func (m *Manager) loadSchema(ctx context.Context, includeSystem bool) (SchemaRes
 	if err != nil {
 		return SchemaResponse{}, err
 	}
-	locked, err := lockedRelations(ctx, pool)
+	locked, err := readLocked(ctx, pool)
 	if err != nil {
 		return SchemaResponse{}, err
 	}
@@ -180,7 +195,12 @@ func (m *Manager) loadSchema(ctx context.Context, includeSystem bool) (SchemaRes
 	}
 
 	// 3. Columns (including isPrimaryKey).
-	colRows, err := pool.Query(ctx, `
+	quick, err := impatient(ctx, pool)
+	if err != nil {
+		return SchemaResponse{}, err
+	}
+	defer func() { _ = quick.Rollback(ctx) }()
+	colRows, err := quick.Query(ctx, `
 		SELECT n.nspname,
 		       c.relname,
 		       a.attname,
@@ -235,7 +255,7 @@ func (m *Manager) loadSchema(ctx context.Context, includeSystem bool) (SchemaRes
 	colRows.Close()
 
 	// 4. Indexes (also populates table.PrimaryKey in exact key order).
-	idxRows, err := pool.Query(ctx, `
+	idxRows, err := quick.Query(ctx, `
 		SELECT n.nspname,
 		       t.relname AS table_name,
 		       ic.relname AS index_name,
@@ -302,6 +322,9 @@ func (m *Manager) loadSchema(ctx context.Context, includeSystem bool) (SchemaRes
 		return SchemaResponse{}, err
 	}
 	idxRows.Close()
+	if err := quick.Rollback(ctx); err != nil {
+		return SchemaResponse{}, err
+	}
 
 	// 5. Keys (primary, unique, foreign constraints).
 	keyRows, err := pool.Query(ctx, `
@@ -428,11 +451,14 @@ func (m *Manager) loadSchema(ctx context.Context, includeSystem bool) (SchemaRes
 			sc.Types = append(sc.Types, t)
 		}
 	})
-	_ = loadTriggers(ctx, pool, includeSystem, locked, func(schema, table string, tr TriggerInfo) {
+	err = loadTriggers(ctx, pool, includeSystem, locked, func(schema, table string, tr TriggerInfo) {
 		if t := tableMap[tableKey{schema: schema, table: table}]; t != nil {
 			t.Triggers = append(t.Triggers, tr)
 		}
 	})
+	if lockTimedOut(err) {
+		return SchemaResponse{}, err
+	}
 
 	return SchemaResponse{
 		Database:       dbName,
