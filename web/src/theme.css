@@ -6464,6 +6464,11 @@ body,
   border-bottom: 1px solid var(--border-subtle);
 }
 
+/* All of it stands on one line in a window 1000px wide. */
+.dg-console-toolbar :is(.editor-toolbar-left, .editor-toolbar-right) {
+  gap: 3px;
+}
+
 .dg-run-quiet {
   display: inline-flex;
   align-items: center;
@@ -6638,13 +6643,9 @@ body,
     display: none;
   }
 }
-@container (max-width: 230px) {
-  .dg-explorer-toolbar .toolbar-sep {
-    margin: 0;
-  }
-  .dg-explorer-toolbar .dg-text-btn {
-    padding: 0 4px;
-  }
+/* All of its buttons on one line in the narrowest explorer (212px). */
+.dg-explorer-toolbar .dg-text-btn {
+  padding: 0 4px !important;
 }
 /* A number stands on the right, and so does the name over it. */
 .grid-th.numeric .col-hdr-row,
