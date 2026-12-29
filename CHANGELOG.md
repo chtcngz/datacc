@@ -3,6 +3,13 @@
 All notable changes to **datacc** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.24.0](https://github.com/chtcngz/datacc/compare/v0.23.0...v0.24.0) (2026-12-29)
+
+
+### Features
+
+* **web:** DataGrip's text sizes, the fonts inside, a size for the code editors ([#98](https://github.com/chtcngz/datacc/issues/98)) ([0ce43eb](https://github.com/chtcngz/datacc/commit/0ce43eb8d0e553ca6a03b2358f3de8d760814608))
+
 ## [0.23.0](https://github.com/chtcngz/datacc/compare/v0.22.0...v0.23.0) (2026-12-28)
 
 
