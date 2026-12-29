@@ -2,6 +2,10 @@
   --font-ui: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
+  /* The code editors' text (SQL, DDL, JSON): Rıhtım gives another size (palette.ts). 13px stands on a 21px line. */
+  --code-size: 13px;
+  --code-line: calc(var(--code-size) * 21 / 13);
+
   --toolbar-h: 36px;
   --rail-w: 34px;
   --ide-statusbar-h: 24px;
@@ -491,7 +495,7 @@ textarea {
   border-radius: 5px;
   background: var(--bg-button);
   color: var(--text-primary);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
@@ -694,7 +698,7 @@ textarea {
 .search-box .input {
   height: 25px;
   padding-left: 26px;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .system-toggle {
@@ -1001,7 +1005,7 @@ textarea {
   border-radius: 4px;
   background: transparent;
   color: var(--text-primary);
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
 }
 .context-menu-item:hover {
@@ -1047,7 +1051,7 @@ textarea {
   color: var(--text-secondary);
   cursor: pointer;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 13px;
   user-select: none;
   flex-shrink: 0;
   position: relative;
@@ -1197,7 +1201,7 @@ textarea {
 .editor-host .cm-editor {
   height: 100%;
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: var(--code-size);
 }
 
 /* Column selection mode of an editor is on. */
@@ -2048,7 +2052,7 @@ textarea {
 .inline-banner.warning .btn:not(.btn-icon) {
   height: 22px;
   padding: 0 8px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .grid-failed {
   display: flex;
@@ -2191,7 +2195,7 @@ textarea {
   background: transparent;
   border-radius: 4px;
   color: var(--text-primary);
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
 }
 .export-menu-item:hover:not(:disabled) {
@@ -2366,7 +2370,7 @@ textarea {
   border-radius: 4px;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   transition: background 0.12s, color 0.12s;
@@ -2969,7 +2973,7 @@ textarea {
 .dg-text-btn {
   height: 24px !important;
   padding: 0 7px !important;
-  font-size: 12px !important;
+  font-size: 13px !important;
   font-weight: 500;
   gap: 4px;
 }
@@ -2978,7 +2982,7 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-secondary);
   padding: 0 6px;
   height: 24px;
@@ -2994,7 +2998,7 @@ textarea {
   background: transparent;
   border: none;
   color: var(--text-primary);
-  font-size: 12px;
+  font-size: 13px;
   font-family: var(--font-ui);
   cursor: pointer;
   outline: none;
@@ -3409,7 +3413,7 @@ textarea {
   align-items: center;
   gap: 8px;
   padding: 4px 10px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-primary);
   cursor: pointer;
 }
@@ -3676,7 +3680,7 @@ textarea {
   border: none;
   background: transparent;
   color: var(--dg-match-blue);
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
   padding: 0;
 }
@@ -4645,7 +4649,7 @@ textarea {
   color: var(--text-primary);
   border: 1px solid var(--border);
   border-radius: 5px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .editor-host .cm-search .cm-button {
   height: 24px;
@@ -4655,7 +4659,7 @@ textarea {
   color: var(--text-primary);
   border: 1px solid var(--border);
   border-radius: 5px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .editor-host .cm-search [name='close'] {
   color: var(--text-secondary);
@@ -4781,7 +4785,7 @@ button.col-sort-icon:hover {
   border-radius: 5px;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
 }
 .se-tab:hover {
@@ -5515,12 +5519,12 @@ button.col-sort-icon:hover {
 }
 .redis-server-tools .input {
   height: 24px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .redis-server-btn {
   height: 24px;
   padding: 0 9px;
-  font-size: 12px;
+  font-size: 13px;
   white-space: nowrap;
 }
 .redis-server-foot {
@@ -5603,7 +5607,7 @@ button.col-sort-icon:hover {
 .redis-tls-kept .btn {
   height: 22px;
   padding: 0 8px;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 /* An SSH server to connect through */
@@ -5691,7 +5695,7 @@ button.col-sort-icon:hover {
 .redis-pubsub-form .input,
 .redis-cli-input-row .input {
   height: 24px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .redis-pubsub-form .status-dot {
   display: inline-block;
@@ -5754,7 +5758,7 @@ button.col-sort-icon:hover {
 .redis-pubsub-channels .btn {
   height: 22px;
   padding: 0 8px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .redis-bottom {
   height: 100%;
@@ -6428,7 +6432,7 @@ body,
   border-radius: 0;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   box-shadow: none;
   transition: color 0.12s, background 0.12s;
@@ -6470,7 +6474,7 @@ body,
   border-radius: 5px;
   background: transparent;
   color: var(--execute);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   transition: background 0.12s, color 0.12s;
@@ -6492,7 +6496,7 @@ body,
   background: transparent;
   color: var(--text-secondary);
   font-family: var(--font-ui);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   outline: none;
@@ -6583,7 +6587,7 @@ body,
   border-radius: 5px;
   background: transparent;
   color: var(--text-secondary);
-  font: 500 12px var(--font-ui);
+  font: 500 13px var(--font-ui);
   cursor: pointer;
 }
 .view-switch button:hover:not(:disabled) {
@@ -6947,7 +6951,7 @@ body,
   padding: 0 7px 0 9px;
   gap: 6px;
   border-radius: 6px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
 }
 .run-kbd {

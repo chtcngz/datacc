@@ -120,11 +120,11 @@ function buildDdlTheme(mode: ThemeMode) {
         backgroundColor: 'var(--bg-editor)',
         color: 'var(--text-primary)',
         height: '100%',
-        fontSize: '13px',
+        fontSize: 'var(--code-size)',
       },
       '.cm-scroller': {
         fontFamily: 'var(--font-mono)',
-        lineHeight: '21px',
+        lineHeight: 'var(--code-line)',
       },
       '.cm-content': {
         padding: '8px 0',
@@ -139,7 +139,7 @@ function buildDdlTheme(mode: ThemeMode) {
       '.cm-lineNumbers .cm-gutterElement': {
         padding: '0 12px 0 8px',
         textAlign: 'right',
-        fontSize: '12px',
+        fontSize: 'calc(var(--code-size) - 1px)',
       },
       '.cm-activeLine': {
         backgroundColor: mode === 'dark' ? 'rgba(255,255,255,0.025)' : 'rgba(26,138,74,0.04)',

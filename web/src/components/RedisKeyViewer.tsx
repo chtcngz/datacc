@@ -342,7 +342,7 @@ export function RedisKeyViewer({
             <button
               type="button"
               className={`btn${detail.ttl > 0 && detail.ttl <= 60 ? ' ttl-expiring' : ''}`}
-              style={{ height: 24, fontSize: 12 }}
+              style={{ height: 24 }}
               onClick={() => setShowTTLPopover((v) => !v)}
               title={detail.ttl < 0 ? 'Edit TTL or pick preset' : `Edit TTL or pick preset (${detail.ttl} seconds left)`}
             >
@@ -357,7 +357,7 @@ export function RedisKeyViewer({
                       key={p.label}
                       type="button"
                       className="btn"
-                      style={{ height: 24, fontSize: 12 }}
+                      style={{ height: 24 }}
                       disabled={saving}
                       onClick={() => void handleApplyTTL(p.ttl)}
                     >
@@ -551,7 +551,7 @@ export function RedisKeyViewer({
                     <button
                       type="button"
                       className="btn"
-                      style={{ height: 24, fontSize: 12 }}
+                      style={{ height: 24 }}
                       onClick={() => {
                         setStrDraft(JsonView.pretty(strDraft) ?? strDraft);
                         setStrViewMode('raw');
