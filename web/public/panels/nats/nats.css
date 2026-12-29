@@ -188,7 +188,7 @@ textarea { border-radius: 11px; }
 .ns-links .btn { max-width: 100%; height: auto; min-height: 24px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .ns-items { max-height: 220px; overflow: auto; }
 .nats-result { min-width: 0; overflow-x: auto; }
-.nats-result .ns-find { width: min(280px, calc(100% - 300px)); margin-bottom: 10px; }
+.nats-result .ns-find { width: min(280px, calc(100% - 330px)); margin-bottom: 10px; }
 .ns-count { align-items: center; min-height: 28px; color: var(--muted); }
 .nats-panel table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .nats-panel :is(th, td) { padding: 7px 4px; text-align: right; border-bottom: 1px solid var(--border); white-space: nowrap; }
