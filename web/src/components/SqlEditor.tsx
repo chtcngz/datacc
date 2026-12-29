@@ -250,11 +250,11 @@ function buildEditorTheme(mode: ThemeMode) {
         backgroundColor: 'var(--bg-editor)',
         color: 'var(--text-primary)',
         height: '100%',
-        fontSize: '13px',
+        fontSize: 'var(--code-size)',
       },
       '.cm-scroller': {
         fontFamily: 'var(--font-mono)',
-        lineHeight: '21px',
+        lineHeight: 'var(--code-line)',
       },
       '.cm-content': {
         caretColor: 'var(--text-primary)',
@@ -274,7 +274,7 @@ function buildEditorTheme(mode: ThemeMode) {
       '.cm-lineNumbers .cm-gutterElement': {
         padding: '0 10px 0 8px',
         textAlign: 'right',
-        fontSize: '12px',
+        fontSize: 'calc(var(--code-size) - 1px)',
       },
       '.cm-foldGutter .cm-gutterElement': {
         color: 'var(--text-muted)',

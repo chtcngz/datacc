@@ -93,3 +93,20 @@ test('no text is smaller than 11 pixels or of a broken size', () => {
     }
   }
 });
+
+test("tabs, buttons and menus have DataGrip's size", () => {
+  for (const name of ['.btn', '.tab-item', '.context-menu-item', '.engine-tab', '.dg-text-btn', '.view-switch button']) {
+    const sizes = [...css.matchAll(new RegExp(`(?:^|,)\\s*${name.replace('.', '\\.')} \\{([^}]*)\\}`, 'gm'))].flatMap(([, body]) => [...body.matchAll(/font(?:-size)?:[^;]*?(\d+)px/g)].map((m) => m[1]));
+    assert.ok(sizes.length > 0 && sizes.every((s) => s === '13'), `${name}: ${sizes}`);
+  }
+});
+
+test('the fonts are inside datacc, and every page has them', () => {
+  const dir = new URL('../public/panels/fonts/', import.meta.url);
+  const faces = [...readFileSync(new URL('fonts.css', dir), 'utf8').matchAll(/font-family: "([^"]+)"[^}]*url\("\.\/([^"]+)"\)/g)];
+  assert.deepEqual([...new Set(faces.map((f) => f[1]))], ['Inter', 'JetBrains Mono']);
+  for (const [, , file] of faces) assert.equal(readFileSync(new URL(file, dir)).subarray(0, 4).toString(), 'wOF2', file);
+  for (const page of ['../index.html', '../public/panels/kafka/index.html', '../public/panels/nats/index.html']) {
+    assert.match(readFileSync(new URL(page, import.meta.url), 'utf8'), /fonts\/fonts\.css/, page);
+  }
+});

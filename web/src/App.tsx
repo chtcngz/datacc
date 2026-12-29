@@ -67,7 +67,7 @@ import { addEndpoint } from './natsEndpoints';
 import { forgetKept, forgetMissing, keepConnected, keptNow, loadKept, touchKept, useKept, useKeepSources } from './kept';
 import { noSsh, sshCopy, sshOf } from './ssh';
 import { keptPayload, lastUsedFirst, pgConnectPayload, pgSource, redisSource, sourceOfSession, type KeptConnection } from './keptSources';
-import { applyPalette, onLook } from './palette';
+import { applyLook, onLook } from './palette';
 import { inOwnWindow, onWindowClosing, tellTheme } from './ownWindow';
 import { HttpWorkspace } from './components/HttpWorkspace';
 import { askHost, onStay, serverName } from './engineHost';
@@ -150,7 +150,7 @@ function bootstrapFromURL(): BootstrapParams {
   if (urlTheme) {
     document.documentElement.dataset.theme = urlTheme;
   }
-  applyPalette(window.location.hash);
+  applyLook(window.location.hash);
   return { urlTheme };
 }
 

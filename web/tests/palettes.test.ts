@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { PALETTES, paletteOf, withLook } from '../src/palette.ts';
+import { codeSizeOf, PALETTES, paletteOf, withLook } from '../src/palette.ts';
 
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
 
@@ -65,4 +65,12 @@ test("the palette comes from the address, an unknown one is datacc's own", () =>
 test('a new look takes the place of the old one and leaves the rest', () => {
   const now = new URLSearchParams(withLook('#lang=tr&engines=host&palette=yosun&bg=%23000', 'theme=dark&bg=%23111&lang=en').slice(1));
   assert.deepEqual(Object.fromEntries(now), { lang: 'tr', engines: 'host', theme: 'dark', bg: '#111' });
+});
+
+test("the code editors' size comes from the address and changes with the look", () => {
+  assert.equal(codeSizeOf('#theme=dark&code=14.5'), 14.5);
+  for (const hash of ['', '#code=', '#code=big', '#code=2', '#code=400']) assert.equal(codeSizeOf(hash), 0, hash);
+  assert.equal(codeSizeOf(withLook('#lang=tr&code=14', 'theme=dark&code=18')), 18);
+  assert.equal(codeSizeOf(withLook('#lang=tr&code=14', 'theme=dark')), 0);
+  for (const file of ['SqlEditor', 'DdlViewer', 'JsonEditor']) assert.match(read(`../src/components/${file}.tsx`), /fontSize: 'var\(--code-size\)'/, file);
 });
