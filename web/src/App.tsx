@@ -70,7 +70,7 @@ import { keptPayload, lastUsedFirst, pgConnectPayload, pgSource, redisSource, so
 import { applyLook, onLook } from './palette';
 import { inOwnWindow, onWindowClosing, tellTheme } from './ownWindow';
 import { HttpWorkspace } from './components/HttpWorkspace';
-import { askHost, onStay, serverName } from './engineHost';
+import { askHost, onHostSql, onStay, serverName, type HostSql } from './engineHost';
 import { ENGINE_LABEL, ENGINES, RAIL_NAME } from './engines';
 import { useExplorerSize } from './explorerSize';
 import { truncatedExportNotice } from './exportOutcome';
@@ -2353,6 +2353,15 @@ export default function App() {
   const showEngineRef = useRef(showEngine);
   showEngineRef.current = showEngine;
   useEffect(() => onStay((engine) => showEngineRef.current(engine)), []);
+
+  const openHostSqlRef = useRef<(asked: HostSql) => boolean>(() => false);
+  openHostSqlRef.current = ({ sql, database, run }) => {
+    if (stage !== 'ide' || !readyRef.current.postgres) return false;
+    if (activeEngine !== 'postgres') showEngine('postgres');
+    handleOpenCustomSQL(nextConsoleTitle(tabsRef.current), sql, run, database);
+    return true;
+  };
+  useEffect(() => onHostSql((asked) => openHostSqlRef.current(asked)), []);
 
   useEffect(() => {
     if (stage !== 'ide') return;
