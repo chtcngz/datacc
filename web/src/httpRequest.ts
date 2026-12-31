@@ -14,10 +14,17 @@ export interface HttpRow {
   file?: HttpFile;
   /** Of an environment: shown as dots, and never leaves datacc with an export. */
   secret?: boolean;
+  /** What the row is for. Never sent. */
+  note?: string;
+  /** Of a param written in the address: its text there, which is sent as it is. Gone once the row is changed. */
+  raw?: string;
 }
 
 export const AUTH_TYPES = ['none', 'bearer', 'basic', 'key'] as const;
-export const BODY_TYPES = ['none', 'json', 'text', 'form', 'multipart', 'file'] as const;
+export const BODY_TYPES = ['none', 'json', 'text', 'form', 'multipart', 'file', 'graphql'] as const;
+/** What a text body is, with the type it is sent as. */
+export const TEXT_KINDS = { text: 'text/plain; charset=utf-8', xml: 'application/xml', html: 'text/html; charset=utf-8', javascript: 'application/javascript' } as const;
+export type TextKind = keyof typeof TEXT_KINDS;
 export const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'] as const;
 
 export interface HttpAuth {
@@ -33,13 +40,20 @@ export interface HttpAuth {
 export interface HttpDraft {
   id: string;
   name: string;
+  /** The folders it is in, in its collection: "Orders / Old". */
+  folder?: string;
   method: string;
+  /** Without what is after its "?": that is in the params. See addressOf. */
   url: string;
   params: HttpRow[];
   headers: HttpRow[];
   auth: HttpAuth;
   bodyType: (typeof BODY_TYPES)[number];
   text: string;
+  /** Of a text body; none: plain text. */
+  textKind?: TextKind;
+  /** Of a GraphQL body, whose query is the text: JSON. */
+  variables?: string;
   form: HttpRow[];
   file?: HttpFile;
   timeoutSec: number;
@@ -98,7 +112,7 @@ export function newDraft(patch: Partial<HttpDraft> = {}): HttpDraft {
   };
 }
 
-export const draftTitle = (d: HttpDraft): string => d.name || d.url.replace(/^https?:\/\//i, '') || 'New request';
+export const draftTitle = (d: HttpDraft): string => d.name || addressOf(d).replace(/^https?:\/\//i, '') || 'New request';
 
 export type Variables = Record<string, string>;
 
@@ -110,6 +124,84 @@ export function fillIn(text: string, vars: Variables, missing?: Set<string>): st
     if (Object.hasOwn(vars, name)) return vars[name];
     missing?.add(name);
     return all;
+  });
+}
+
+/** A value as it stands in an address, with {{names}} left readable. */
+const inAddress = (text: string): string =>
+  text.split(/(\{\{[^{}]*\}\})/).map((part, i) => (i % 2 ? part : part.replace(/[%&#+=?\s]/g, (c) => encodeURIComponent(c)))).join('');
+const segment = (r: HttpRow): string => r.raw ?? `${inAddress(r.key)}=${inAddress(r.value)}`;
+const inQuery = (r: HttpRow): boolean => r.on && (r.raw !== undefined || r.key.trim() !== '');
+
+const cutHash = (url: string): [string, string] => {
+  const at = url.indexOf('#');
+  return at < 0 ? [url, ''] : [url.slice(0, at), url.slice(at)];
+};
+
+/** The whole address, with the params that are on. */
+export function addressOf(d: Pick<HttpDraft, 'url' | 'params'>): string {
+  const query = d.params.filter(inQuery).map(segment).join('&');
+  if (!query) return d.url;
+  const [url, hash] = cutHash(d.url);
+  return url + (url.includes('?') ? (/[?&]$/.test(url) ? '' : '&') : '?') + query + hash;
+}
+
+const decoded = (text: string): string => {
+  try {
+    return decodeURIComponent(text.replace(/\+/g, ' '));
+  } catch {
+    return text;
+  }
+};
+
+/** An address that was typed, as the address and its params. Rows that are off, and descriptions, stay. */
+export function readAddress(address: string, had: HttpRow[]): Pick<HttpDraft, 'url' | 'params'> {
+  const [whole, hash] = cutHash(address);
+  const at = whole.indexOf('?');
+  const query = at < 0 ? '' : whole.slice(at + 1);
+  // A "?" with nothing after it stays where it was typed.
+  const url = (query ? whole.slice(0, at) : whole) + hash;
+  const written = query ? query.split('&') : [];
+  const shown = had.filter(inQuery);
+  const left = [...shown];
+  const rows = written.map((raw, i): HttpRow => {
+    const same = left.findIndex((r) => segment(r) === raw);
+    if (same >= 0) return left.splice(same, 1)[0];
+    const eq = raw.indexOf('=');
+    const key = decoded(eq < 0 ? raw : raw.slice(0, eq));
+    const note = (written.length === shown.length ? shown[i] : shown.find((r) => r.key === key))?.note;
+    return { on: true, key, value: eq < 0 ? '' : decoded(raw.slice(eq + 1)), raw, ...(note ? { note } : {}) };
+  });
+  const params: HttpRow[] = [];
+  for (const r of had) {
+    if (!inQuery(r)) params.push(r);
+    else if (rows.length) params.push(rows.shift()!);
+  }
+  return { url, params: [...params, ...rows] };
+}
+
+/** A request whose address may still have its params in it, in the form of this program. */
+export function tidyDraft(d: HttpDraft): HttpDraft {
+  const { url, params } = readAddress(d.url, []);
+  return params.length ? { ...d, url, params: [...params, ...d.params] } : d;
+}
+
+/** Rows as text to edit in one go: "name: value", with // before a row that is off. */
+export const rowsToText = (rows: HttpRow[]): string => rows.map((r) => `${r.on ? '' : '// '}${r.key}: ${r.value.replace(/\r?\n/g, ' ')}`).join('\n');
+
+/** The rows of such a text. What it cannot say (descriptions, files, secrets) stays with the row of that name. */
+export function textToRows(text: string, had: HttpRow[]): HttpRow[] {
+  const left = [...had];
+  return text.split(/\r?\n/).flatMap((line) => {
+    const m = /^\s*(\/\/)?\s*([^:]*?)\s*(?::[ \t]?(.*))?$/.exec(line);
+    if (!m || (!m[2] && !m[3])) return [];
+    const at = left.findIndex((r) => r.key === m[2]);
+    const old = at < 0 ? undefined : left.splice(at, 1)[0];
+    const value = m[3] ?? '';
+    const same = old?.value.replace(/\r?\n/g, ' ') === value;
+    if (old && same) return [{ ...old, on: !m[1] }];
+    const { raw: _, file: __, ...rest } = old ?? { on: true, key: m[2], value };
+    return [{ ...rest, on: !m[1], value }];
   });
 }
 
@@ -127,6 +219,11 @@ export function buildRequest(d: HttpDraft, vars: Variables): { payload: HttpPayl
 
   let address = fill(d.url.trim());
   if (!address) return 'Enter an address.';
+  // What was typed in the address is sent as it is, a row of the table with its signs escaped.
+  const query = d.params.filter(inQuery).map((r) => (r.raw !== undefined ? fill(r.raw) : `${encodeURIComponent(fill(r.key.trim()))}=${encodeURIComponent(fill(r.value))}`));
+  if (d.auth.type === 'key' && d.auth.keyIn === 'query' && d.auth.keyName.trim()) {
+    query.push(`${encodeURIComponent(fill(d.auth.keyName.trim()))}=${encodeURIComponent(fill(d.auth.keyValue))}`);
+  }
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(address)) address = `http://${address}`;
   let url: URL;
   try {
@@ -135,14 +232,7 @@ export function buildRequest(d: HttpDraft, vars: Variables): { payload: HttpPayl
     return `This is not a valid address: ${address}`;
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return 'Only http and https addresses can be asked.';
-  const query = rows(d.params);
-  if (d.auth.type === 'key' && d.auth.keyIn === 'query' && d.auth.keyName.trim()) {
-    query.push({ on: true, key: fill(d.auth.keyName.trim()), value: fill(d.auth.keyValue) });
-  }
-  if (query.length) {
-    const added = query.map((q) => `${encodeURIComponent(q.key)}=${encodeURIComponent(q.value)}`).join('&');
-    url.search += (url.search ? '&' : '?') + added; // what is in the address stays as it was written
-  }
+  if (query.length) url.search += (url.search ? '&' : '?') + query.join('&');
   url.hash = '';
 
   const headers = rows(d.headers).map((h) => ({ name: h.key, value: h.value }));
@@ -171,8 +261,20 @@ export function buildRequest(d: HttpDraft, vars: Variables): { payload: HttpPayl
     case 'json':
     case 'text':
       payload.text = fill(d.text);
-      typed(d.bodyType === 'json' ? 'application/json' : 'text/plain; charset=utf-8');
+      typed(d.bodyType === 'json' ? 'application/json' : TEXT_KINDS[d.textKind ?? 'text']);
       break;
+    case 'graphql': {
+      if (!d.text.trim()) return 'Write a GraphQL query under Body.';
+      let variables: string | null = '';
+      if (d.variables?.trim()) {
+        variables = prettyJson(fill(d.variables));
+        if (!variables?.startsWith('{')) return 'The GraphQL variables are not a JSON object.';
+      }
+      // Put together as text: JSON.parse would round large numbers.
+      payload.text = `{"query":${JSON.stringify(fill(d.text))}${variables ? `,"variables":${variables}` : ''}}`;
+      typed('application/json');
+      break;
+    }
     case 'form':
       payload.text = new URLSearchParams(rows(d.form).map((r) => [r.key, r.value])).toString();
       typed('application/x-www-form-urlencoded');

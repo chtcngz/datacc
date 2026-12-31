@@ -1,40 +1,50 @@
 import { useState } from 'react';
 import { JsonEditor } from './JsonEditor';
-import { METHODS, prettyJson, type HttpAuth, type HttpDraft } from '../httpRequest';
+import { prettyJson, type HttpAuth, type HttpDraft } from '../httpRequest';
 import { HttpRows, MAX_FILE, readHttpFile } from './HttpRows';
-import { PlayIcon } from './Icons';
-import { keyHint } from '../keyHint';
 
-type Part = 'params' | 'headers' | 'auth' | 'body' | 'options';
+export type HttpPart = 'params' | 'headers' | 'auth' | 'body' | 'options';
 
 interface HttpRequestEditorProps {
   draft: HttpDraft;
-  sending: boolean;
+  part: HttpPart;
+  onPart: (part: HttpPart) => void;
   onChange: (patch: Partial<HttpDraft>) => void;
-  onSend: () => void;
-  onCancel: () => void;
-  onSave: () => void;
-  onCopyCurl: () => void;
-  /** A curl command was pasted into the address. Tells whether it has a body. */
-  onCurl: (text: string) => boolean;
 }
 
-const AUTH_LABEL: Record<HttpAuth['type'], string> = { none: 'None', bearer: 'Bearer token', basic: 'User and password (Basic)', key: 'API key' };
-const BODY_LABEL: Record<HttpDraft['bodyType'], string> = {
-  none: 'None', json: 'JSON', text: 'Text', form: 'Form (urlencoded)', multipart: 'Form with files (multipart)', file: 'A file',
-};
+const AUTH_LABEL: Record<HttpAuth['type'], string> = { none: 'No auth', bearer: 'Bearer token', basic: 'Basic (user and password)', key: 'API key' };
 
-export function HttpRequestEditor({ draft, sending, onChange, onSend, onCancel, onSave, onCopyCurl, onCurl }: HttpRequestEditorProps) {
-  const [part, setPart] = useState<Part>(draft.bodyType === 'none' ? 'params' : 'body');
+// Named as in Postman, whose users look for these words. JSON is one kind of raw there.
+const BODIES = [
+  ['none', 'none', 'No body'],
+  ['multipart', 'form-data', 'Fields and files (multipart)'],
+  ['form', 'x-www-form-urlencoded', 'Fields, as a form on a page sends them'],
+  ['raw', 'raw', 'JSON or other text'],
+  ['file', 'binary', 'A file'],
+  ['graphql', 'GraphQL', 'A GraphQL query with its variables'],
+] as const;
+const RAW_LABEL = { json: 'JSON', text: 'Text', xml: 'XML', html: 'HTML', javascript: 'JavaScript' };
+
+export function HttpRequestEditor({ draft, part, onPart, onChange }: HttpRequestEditorProps) {
   const [problem, setProblem] = useState('');
   const count = (rows: { on: boolean; key: string }[]) => rows.filter((r) => r.on && r.key).length;
-  const parts: [Part, string, number | boolean][] = [
+  const parts: [HttpPart, string, number | boolean][] = [
     ['params', 'Params', count(draft.params)],
+    ['auth', 'Authorization', draft.auth.type !== 'none'],
     ['headers', 'Headers', count(draft.headers)],
-    ['auth', 'Login', draft.auth.type !== 'none'],
     ['body', 'Body', draft.bodyType !== 'none'],
-    ['options', 'Options', draft.noRedirects || draft.skipVerify || draft.timeoutSec !== 30],
+    ['options', 'Settings', draft.noRedirects || draft.skipVerify || draft.timeoutSec !== 30],
   ];
+  const kind = draft.bodyType === 'json' || draft.bodyType === 'text' ? 'raw' : draft.bodyType;
+  const setRaw = (raw: keyof typeof RAW_LABEL) => {
+    setProblem('');
+    onChange(raw === 'json' ? { bodyType: 'json', textKind: undefined } : { bodyType: 'text', textKind: raw });
+  };
+  const setKind = (next: typeof kind) => {
+    setProblem('');
+    // JSON first: it is what most requests with a text send.
+    onChange({ bodyType: next === 'raw' ? (draft.textKind ? 'text' : 'json') : next });
+  };
   const auth = (patch: Partial<HttpAuth>) => onChange({ auth: { ...draft.auth, ...patch } });
   const field = (key: 'token' | 'user' | 'password' | 'keyName' | 'keyValue', label: string, secret = false) => (
     <div className="form-field">
@@ -44,79 +54,10 @@ export function HttpRequestEditor({ draft, sending, onChange, onSend, onCancel, 
   );
 
   return (
-    <form
-      className="http-request"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!sending) onSend();
-      }}
-      onKeyDown={(e) => {
-        const ctrl = e.ctrlKey || e.metaKey;
-        if (ctrl && e.key === 'Enter' && !sending) {
-          e.preventDefault();
-          onSend();
-        }
-        if (ctrl && e.key.toLowerCase() === 's') {
-          e.preventDefault();
-          onSave();
-        }
-      }}
-    >
-      <div className="http-line http-request-bar">
-        <div className="http-url-capsule">
-          <input
-            className={`input http-method m-${draft.method.toLowerCase()}`}
-            list="http-methods"
-            aria-label="Method"
-            value={draft.method}
-            spellCheck={false}
-            onChange={(e) => onChange({ method: e.target.value.toUpperCase() })}
-          />
-          <datalist id="http-methods">
-            {METHODS.map((m) => (
-              <option key={m} value={m} />
-            ))}
-          </datalist>
-          <span className="http-capsule-sep" aria-hidden="true" />
-          <input
-            className="input http-url"
-            aria-label="Address"
-            placeholder="https://api.example.org/orders, {{base}}/orders, or paste a curl command"
-            value={draft.url}
-            spellCheck={false}
-            autoComplete="off"
-            autoFocus
-            onChange={(e) => onChange({ url: e.target.value })}
-            onPaste={(e) => {
-              const text = e.clipboardData.getData('text');
-              if (!/^\s*curl\s/i.test(text)) return;
-              e.preventDefault();
-              if (onCurl(text)) setPart('body');
-            }}
-          />
-        </div>
-        {/* Keys: were it one element, the click on Cancel would end as one on Send, and send again. */}
-        {sending ? (
-          <button key="cancel" type="button" className="btn btn-danger http-send-btn" onClick={onCancel}>
-            Cancel
-          </button>
-        ) : (
-          <button key="send" type="submit" className="btn btn-execute http-send-btn" title={keyHint('Send request (Ctrl+Enter)')}>
-            <PlayIcon size={11} />
-            <span>Send</span>
-          </button>
-        )}
-        <button type="button" className="btn" onClick={onSave} title={keyHint('Save into a collection (Ctrl+S)')}>
-          Save
-        </button>
-        <button type="button" className="btn" onClick={onCopyCurl} title="Copy as a curl command, with its login">
-          Copy curl
-        </button>
-      </div>
-
+    <div className="http-request">
       <div className="http-parts" role="tablist">
         {parts.map(([id, label, mark]) => (
-          <button key={id} type="button" role="tab" aria-selected={part === id} className={`tab-item${part === id ? ' active' : ''}`} onClick={() => setPart(id)}>
+          <button key={id} type="button" role="tab" aria-selected={part === id} className={`tab-item${part === id ? ' active' : ''}`} onClick={() => onPart(id)}>
             {label}
             {mark ? <span className="http-mark">{mark === true ? '•' : mark}</span> : null}
           </button>
@@ -124,11 +65,11 @@ export function HttpRequestEditor({ draft, sending, onChange, onSend, onCancel, 
       </div>
 
       <div className="http-part">
-        {part === 'params' && <HttpRows label="Params" rows={draft.params} onChange={(params) => onChange({ params })} />}
-        {part === 'headers' && <HttpRows label="Headers" rows={draft.headers} onChange={(headers) => onChange({ headers })} />}
+        {part === 'params' && <HttpRows label="Params" rows={draft.params} notes bulk onChange={(params) => onChange({ params })} />}
+        {part === 'headers' && <HttpRows label="Headers" rows={draft.headers} notes bulk onChange={(headers) => onChange({ headers })} />}
         {part === 'auth' && (
           <div className="form-grid http-narrow">
-            <select className="input" aria-label="Login" value={draft.auth.type} onChange={(e) => auth({ type: e.target.value as HttpAuth['type'] })}>
+            <select className="input" aria-label="Kind of authorization" value={draft.auth.type} onChange={(e) => auth({ type: e.target.value as HttpAuth['type'] })}>
               {Object.entries(AUTH_LABEL).map(([v, l]) => (
                 <option key={v} value={v}>
                   {l}
@@ -158,25 +99,48 @@ export function HttpRequestEditor({ draft, sending, onChange, onSend, onCancel, 
         )}
         {part === 'body' && (
           <>
-            <div className="http-line">
-              <select className="input http-body-type" aria-label="Kind of body" value={draft.bodyType} onChange={(e) => onChange({ bodyType: e.target.value as HttpDraft['bodyType'] })}>
-                {Object.entries(BODY_LABEL).map(([v, l]) => (
-                  <option key={v} value={v}>
-                    {l}
+            <div className="http-line http-kinds">
+              <div className="http-kind-radios" role="radiogroup" aria-label="Kind of body">
+                {BODIES.map(([id, label, title]) => (
+                  <label key={id} title={title}>
+                    <input type="radio" name="http-body" checked={kind === id} onChange={() => setKind(id)} />
+                    {label}
+                  </label>
+                ))}
+              </div>
+              <select className="input http-kind-select" aria-label="Kind of body" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+                {BODIES.map(([id, label]) => (
+                  <option key={id} value={id}>
+                    {label}
                   </option>
                 ))}
               </select>
+              {kind === 'raw' && (
+                <select
+                  className="input http-raw-kind"
+                  aria-label="Kind of text"
+                  value={draft.bodyType === 'json' ? 'json' : (draft.textKind ?? 'text')}
+                  onChange={(e) => setRaw(e.target.value as keyof typeof RAW_LABEL)}
+                >
+                  {Object.entries(RAW_LABEL).map(([v, l]) => (
+                    <option key={v} value={v}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <span className="http-gap" />
               {draft.bodyType === 'json' && (
                 <button
                   type="button"
-                  className="btn"
+                  className="btn btn-ghost"
                   onClick={() => {
                     const pretty = prettyJson(draft.text);
                     setProblem(pretty === null ? 'This is not valid JSON.' : '');
                     if (pretty !== null) onChange({ text: pretty });
                   }}
                 >
-                  Format
+                  Beautify
                 </button>
               )}
             </div>
@@ -184,8 +148,20 @@ export function HttpRequestEditor({ draft, sending, onChange, onSend, onCancel, 
             {draft.bodyType === 'text' && (
               <textarea className="input http-text" aria-label="Body" spellCheck={false} value={draft.text} onChange={(e) => onChange({ text: e.target.value })} />
             )}
+            {draft.bodyType === 'graphql' && (
+              <div className="http-graphql">
+                <label>
+                  Query
+                  <textarea className="input http-text" aria-label="GraphQL query" spellCheck={false} placeholder={'query Orders($first: Int) {\n  orders(first: $first) { id status }\n}'} value={draft.text} onChange={(e) => onChange({ text: e.target.value })} />
+                </label>
+                <div>
+                  Variables
+                  <JsonEditor label="GraphQL variables" value={draft.variables ?? ''} onChange={(variables) => onChange({ variables })} />
+                </div>
+              </div>
+            )}
             {(draft.bodyType === 'form' || draft.bodyType === 'multipart') && (
-              <HttpRows label="Form" rows={draft.form} files={draft.bodyType === 'multipart'} onProblem={setProblem} onChange={(form) => onChange({ form })} />
+              <HttpRows label="Form" rows={draft.form} notes bulk={draft.bodyType === 'form'} files={draft.bodyType === 'multipart'} onProblem={setProblem} onChange={(form) => onChange({ form })} />
             )}
             {draft.bodyType === 'file' && (
               <div className="http-line">
@@ -228,6 +204,6 @@ export function HttpRequestEditor({ draft, sending, onChange, onSend, onCancel, 
           </div>
         )}
       </div>
-    </form>
+    </div>
   );
 }

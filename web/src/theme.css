@@ -5854,20 +5854,13 @@ button.col-sort-icon:hover {
   min-height: 0;
   overflow-y: auto;
 }
-.http-items summary,
 .http-item {
   display: flex;
   align-items: center;
   gap: 4px;
   border-radius: 5px;
 }
-.http-items summary {
-  padding: 3px 4px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.http-item:hover,
-.http-items summary:hover {
+.http-item:hover {
   background: var(--bg-row-hover);
 }
 .http-item.active {
@@ -5958,15 +5951,6 @@ button.col-sort-icon:hover {
   min-height: 0;
   padding: 10px 12px;
 }
-.http-request .http-line .btn {
-  height: 28px;
-}
-.input.http-method {
-  width: 104px;
-  flex-shrink: 0;
-  font-family: var(--font-mono);
-  font-weight: 600;
-}
 .input.http-url {
   flex: 1;
   min-width: 80px;
@@ -5998,9 +5982,6 @@ button.col-sort-icon:hover {
 .http-narrow {
   max-width: 460px;
 }
-.http-body-type {
-  width: 230px;
-}
 .input.http-text {
   flex: 1;
   min-height: 60px;
@@ -6008,31 +5989,6 @@ button.col-sort-icon:hover {
   resize: none;
   font: 12px/1.55 var(--font-mono);
   tab-size: 2;
-}
-.http-rows {
-  display: grid;
-  gap: 5px;
-}
-.http-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.http-row .input {
-  font-family: var(--font-mono);
-}
-.http-row .input:nth-child(2) {
-  flex: 0 0 34%;
-  width: 34%;
-}
-.http-row.off .input {
-  opacity: 0.5;
-}
-.http-row .btn {
-  flex-shrink: 0;
-}
-.http-row .redis-tls-file {
-  height: 28px;
 }
 .http-secret {
   display: inline-flex;
@@ -6070,10 +6026,6 @@ button.col-sort-icon:hover {
 .http-item .http-status.s0 {
   background: var(--danger-soft);
   color: var(--danger);
-}
-.http-fact {
-  color: var(--text-secondary);
-  white-space: nowrap;
 }
 .http-body {
   flex: 1;
@@ -6148,6 +6100,507 @@ button.col-sort-icon:hover {
 .http-dialog .structure-body {
   display: grid;
   gap: 10px;
+}
+/* The request screen: its bar, the kinds of a body, rows as a table, the answer's tools and the code. */
+.http-body-row {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.http-column {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.http-request-head {
+  flex-shrink: 0;
+  display: grid;
+  gap: 8px;
+  padding: 9px 12px 2px;
+}
+.http-crumbs {
+  min-height: 26px;
+}
+.http-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+.http-path b {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.http-workspace .btn-ghost.on {
+  color: var(--accent);
+}
+.http-send-btn {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 9px;
+  font-weight: 600;
+}
+.http-method-button {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 102px;
+  height: 100%;
+  padding: 0 9px 0 12px;
+  border: 0;
+  background: none;
+  font: 700 13px var(--font-mono);
+  cursor: pointer;
+}
+.http-method-button:not([class*='m-get'], [class*='m-post'], [class*='m-put'], [class*='m-patch'], [class*='m-delete']) {
+  color: var(--text-primary);
+}
+.http-method-button > svg {
+  color: var(--text-secondary);
+}
+.http-method-button:hover,
+.http-method-button:focus-visible,
+.http-method-button[aria-expanded='true'] {
+  background: var(--bg-button);
+  outline: none;
+}
+.http-url-capsule .input.http-method {
+  flex-shrink: 0;
+  width: 116px;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font: 700 13px var(--font-mono);
+  text-transform: uppercase;
+}
+.http-method-list {
+  position: fixed;
+  z-index: 120;
+  width: 220px;
+  padding: 5px;
+  border: 1px solid var(--dg-popup-border);
+  border-radius: 10px;
+  background: var(--dg-popup-bg);
+  box-shadow: var(--shadow-menu);
+}
+.http-method-list button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 29px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font: 700 13px var(--font-mono);
+  cursor: pointer;
+}
+.http-method-list button:not(.m-get, .m-post, .m-put, .m-patch, .m-delete) {
+  color: var(--text-primary);
+}
+.http-method-list button:hover,
+.http-method-list button:focus {
+  background: var(--dg-popup-hover);
+  outline: none;
+}
+.http-method-list button.other {
+  margin-top: 5px;
+  color: var(--text-secondary);
+  font: inherit;
+}
+.http-address {
+  position: relative;
+  flex: 1;
+  min-width: 80px;
+  height: 100%;
+}
+.http-address-layer,
+.http-url-capsule .http-address .input.http-url {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  padding: 0 11px;
+  font: 13px/30px var(--font-mono);
+  letter-spacing: normal;
+}
+.http-address-layer {
+  overflow: hidden;
+  color: var(--text-primary);
+  white-space: pre;
+  pointer-events: none;
+}
+.http-address-layer .query {
+  color: var(--text-secondary);
+}
+.http-address-layer .var {
+  border-radius: 4px;
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.http-address-layer .var.unknown {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.http-url-capsule .http-address .input.http-url {
+  color: transparent;
+  caret-color: var(--text-primary);
+}
+.http-url-capsule .http-address .input.http-url::selection {
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
+  color: transparent;
+}
+.http-request,
+.http-answer {
+  container-type: inline-size;
+}
+.http-kinds {
+  flex-shrink: 0;
+  min-height: 28px;
+}
+.http-kind-radios {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  margin-right: 8px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.http-kind-radios label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.http-kind-radios label:has(:checked) {
+  color: var(--text-primary);
+}
+.http-kind-radios input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.input.http-kind-select {
+  display: none;
+  width: 190px;
+}
+@container (max-width: 740px) {
+  .http-kind-radios {
+    display: none;
+  }
+  .input.http-kind-select {
+    display: block;
+  }
+}
+@container (max-width: 560px) {
+  .http-facts .proto {
+    display: none;
+  }
+  .http-answer-head,
+  .http-answer-tools {
+    flex-wrap: wrap;
+  }
+  .http-workspace .http-parts {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .http-kinds {
+    flex-wrap: wrap;
+  }
+  .input.http-kind-select {
+    width: 150px;
+  }
+  .http-answer-tools {
+    gap: 2px;
+  }
+  .http-answer-tools .input.http-raw-kind {
+    width: 88px;
+  }
+  .http-depth .jv-label {
+    display: none;
+  }
+  .http-answer-tools .btn:not(.btn-icon) {
+    padding: 0 6px;
+  }
+}
+.input.http-raw-kind {
+  width: 112px;
+  flex-shrink: 0;
+}
+.http-graphql {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: 10px;
+  min-height: 90px;
+}
+.http-graphql > * {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  min-height: 0;
+  color: var(--text-secondary);
+}
+.http-rows {
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+.http-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) minmax(0, 1.6fr) auto;
+  align-items: stretch;
+  min-height: 30px;
+  border-top: 1px solid var(--border-subtle);
+}
+.http-rows.with-notes .http-row {
+  grid-template-columns: 32px minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.3fr) auto;
+}
+.http-row > * + * {
+  border-left: 1px solid var(--border-subtle);
+}
+.http-row > input[type='checkbox'] {
+  place-self: center;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.http-row .input {
+  height: 30px;
+  border-width: 0;
+  border-radius: 0;
+  background: transparent;
+  font-family: var(--font-mono);
+}
+.http-row > .input + .http-row-value,
+.http-row > input[type='checkbox'] + .input,
+.http-row > .http-row-value + .input {
+  border-left: 1px solid var(--border-subtle);
+}
+.http-row .input:focus {
+  background: var(--bg-input);
+  box-shadow: inset 0 0 0 1px var(--border-focus);
+}
+.http-row .input.http-row-note {
+  color: var(--text-secondary);
+  font-family: inherit;
+}
+.http-row.off .input {
+  color: var(--text-muted);
+}
+.http-row-value {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.http-row-value .http-file-name {
+  padding-left: 9px;
+}
+.http-row-value .redis-tls-file {
+  flex-shrink: 0;
+  margin-right: 4px;
+}
+.http-row-end {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 0 4px;
+}
+.http-rows:has(.http-bulk) .http-row-end {
+  width: 88px;
+}
+.http-rows:has(.http-secret) .http-row-end {
+  width: 96px;
+}
+.http-rows .http-row-head {
+  min-height: 27px;
+  border-top: 0;
+  background: var(--bg-header);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.http-row-head > span:not(.http-row-end) {
+  padding: 0 9px;
+  align-content: center;
+}
+.http-bulk {
+  height: 22px;
+  padding: 0 6px;
+  font-size: 12px;
+}
+.http-bulk-edit {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 90px;
+}
+.http-list .http-new {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+}
+.http-list .http-line:has(.http-new) {
+  flex-wrap: nowrap;
+}
+.http-list .http-line .input {
+  flex-shrink: 1;
+}
+.http-group .http-item-open {
+  gap: 6px;
+  color: var(--text-secondary);
+}
+.http-group.top .http-item-open {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.http-group svg {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+.http-group .http-item-open > svg:first-child.open {
+  transform: rotate(90deg);
+}
+.http-count {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.http-none {
+  margin: 0;
+  padding: 4px 24px 8px;
+  color: var(--text-muted);
+}
+.http-folders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+.http-split.beside .http-answer {
+  border-left: 1px solid var(--border-subtle);
+}
+.http-split:not(.beside) .http-answer {
+  border-top: 1px solid var(--border-subtle);
+}
+.http-answer-head,
+.http-answer-tools,
+.http-find {
+  flex-shrink: 0;
+}
+.http-answer-tools {
+  min-height: 28px;
+}
+.http-facts {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font: 12px var(--font-mono);
+  white-space: nowrap;
+}
+.http-facts .http-status {
+  font: 600 13px var(--font-ui);
+}
+.http-copied {
+  color: var(--success);
+}
+.jv.http-depth {
+  display: block;
+}
+.http-depth .jv-bar {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+}
+.http-depth .jv-copy-all {
+  display: none !important;
+}
+.http-depth .jv-note {
+  order: -1;
+}
+.http-find .input {
+  flex: 1;
+  font-family: var(--font-mono);
+}
+.http-find > span {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.http-find > .bad {
+  color: var(--danger);
+}
+.http-body mark {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--warning) 34%, transparent);
+  color: inherit;
+}
+.http-body mark.at {
+  background: var(--warning);
+  color: #1a1400;
+}
+.http-page {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: #fff;
+}
+.http-table {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-editor);
+  outline: none;
+}
+.http-table table {
+  border-collapse: collapse;
+  font: 12px var(--font-mono);
+  color: var(--text-data);
+}
+.http-table th,
+.http-table td {
+  max-width: 340px;
+  height: 27px;
+  padding: 0 10px;
+  overflow: hidden;
+  border-right: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.http-table th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-header);
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+.http-code {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  width: min(380px, 44%);
+  padding: 10px 12px;
+  border-left: 1px solid var(--border-subtle);
+}
+.http-code .btn:not(.btn-icon) {
+  height: 28px;
 }
 .form-hint-plain {
   margin: 0;
@@ -7232,15 +7685,6 @@ body,
   border-color: var(--border-focus);
   box-shadow: var(--ring-focus);
 }
-.http-url-capsule .input.http-method {
-  width: 92px;
-  height: 100%;
-  border: none;
-  border-radius: 0;
-  background: var(--bg-panel-alt);
-  text-align: center;
-  padding: 0 6px;
-}
 .http-capsule-sep {
   width: 1px;
   height: 18px;
@@ -7253,30 +7697,6 @@ body,
   border-radius: 0;
   background: transparent;
   padding: 0 11px;
-}
-.http-request .http-line .http-send-btn {
-  height: 32px;
-  padding: 0 14px;
-  border-radius: 9px;
-  font-weight: 600;
-}
-.http-meta-pills {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.http-fact-pill {
-  display: inline-flex;
-  align-items: center;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 99px;
-  background: var(--bg-panel-alt);
-  border: 1px solid var(--border);
-  color: var(--text-secondary);
-  font-size: 11px;
-  white-space: nowrap;
 }
 .http-empty {
   flex: 1;
@@ -7715,6 +8135,10 @@ body,
   inset: 0;
   visibility: hidden;
   pointer-events: none;
+}
+/* Its splitters still take the clicks at their place, whatever is shown there: out of the window with them. */
+.engine-pane[hidden] [data-resize-handle] {
+  transform: translateY(-300vh);
 }
 /* What is read in a moment does not flash that it is loading. */
 .results-empty .spinner {

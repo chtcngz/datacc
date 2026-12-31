@@ -1,30 +1,40 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import { fetchHttpStore, saveHttpStore, sendHttp } from '../api';
-import { writeClipboard } from '../clipboard';
-import { buildRequest, draftTitle, fromCurl, newDraft, newId, toCurl, type HttpDraft } from '../httpRequest';
+import { addressOf, buildRequest, draftTitle, fromCurl, newDraft, newId, tidyDraft, type HttpDraft } from '../httpRequest';
 import {
   addImport,
   addPast,
   closeDraft,
+  deleteFolder,
+  duplicateRequest,
   emptyStore,
+  folderPath,
+  folderTree,
   fromHost,
   environmentToPostman,
   isDirty,
+  moveRequest,
   openDraft,
   readImport,
   readStore,
+  renameFolder,
   savedCopy,
   saveDraft,
   toPostman,
   variablesOf,
   withoutFiles,
   withoutSecrets,
+  type HttpCollection,
+  type HttpFolder,
   type HttpStore,
 } from '../httpStore';
 import { triggerBlobDownload } from '../sqlPreview';
 import { HttpAnswerView, type HttpOutcome } from './HttpAnswerView';
-import { HttpRequestEditor } from './HttpRequestEditor';
+import { HttpCode } from './HttpCode';
+import { HttpCollections, HttpVerb } from './HttpCollections';
+import { HttpRequestBar } from './HttpRequestBar';
+import { HttpRequestEditor, type HttpPart } from './HttpRequestEditor';
 import { HttpRows } from './HttpRows';
 import { CloseIcon, PlusIcon } from './Icons';
 
@@ -33,7 +43,12 @@ const download = (name: string, content: object) =>
 
 const host = window.parent === window ? null : window.parent;
 
-type Dialog = { kind: 'environments' } | { kind: 'save'; draft: HttpDraft; name: string; collection: string; fresh: string } | { kind: 'close' | 'remove'; what: string; run: () => void };
+type Dialog =
+  | { kind: 'environments' }
+  /** `move`: the request is saved already, and gets another name or place. */
+  | { kind: 'save'; draft: HttpDraft; move: boolean; name: string; folder: string; collection: string; fresh: string }
+  | { kind: 'name'; what: string; name: string; run: (name: string) => void }
+  | { kind: 'close' | 'remove'; what: string; run: () => void };
 
 /** The API client: requests sent by datacc itself, with collections, environments and a history. */
 export function HttpWorkspace({ hidden, showExplorer }: { hidden: boolean; showExplorer: boolean }) {
@@ -45,6 +60,8 @@ export function HttpWorkspace({ hidden, showExplorer }: { hidden: boolean; showE
   const [sending, setSending] = useState<Record<string, AbortController>>({});
   const [notice, setNotice] = useState('');
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [code, setCode] = useState(false);
+  const [parts, setParts] = useState<Record<string, HttpPart>>({});
   const draft = store.open.find((d) => d.id === store.active) ?? store.open[0];
   const storeRef = useRef(store);
   storeRef.current = store;
@@ -141,26 +158,17 @@ export function HttpWorkspace({ hidden, showExplorer }: { hidden: boolean; showE
   const save = () => {
     const home = store.collections.find((c) => c.requests.some((r) => r.id === draft.id));
     if (home) setStore((s) => saveDraft(s, draft, home.id));
-    else setDialog({ kind: 'save', draft, name: draft.name || draftTitle(draft), collection: store.collections[0]?.id ?? '', fresh: store.collections.length ? '' : 'My requests' });
+    else setDialog({ kind: 'save', draft, move: false, folder: draft.folder ?? '', name: draft.name || draftTitle(draft), collection: store.collections[0]?.id ?? '', fresh: store.collections.length ? '' : 'My requests' });
   };
   const paste = (text: string) => {
     const read = fromCurl(text);
-    if (typeof read === 'string') {
-      setNotice(read);
-      return false;
-    }
+    if (typeof read === 'string') return setNotice(read);
     setNotice(read.notes.join(' '));
-    change({ ...read.draft, id: draft.id, name: draft.name });
-    return read.draft.bodyType !== 'none';
+    change({ textKind: undefined, variables: undefined, ...tidyDraft(read.draft), id: draft.id, name: draft.name });
+    if (read.draft.bodyType !== 'none') setPart('body');
   };
-  const copyCurl = () => {
-    const built = buildRequest(draft, variablesOf(store));
-    if (typeof built === 'string') return setNotice(built);
-    void writeClipboard(toCurl(built.payload)).then(
-      () => setNotice('Copied, with the login and the values of the environment in it.'),
-      () => setNotice('The browser did not allow copying.'),
-    );
-  };
+  const part = parts[draft.id] ?? (draft.bodyType === 'none' ? 'params' : 'body');
+  const setPart = (next: HttpPart) => setParts((p) => ({ ...p, [draft.id]: next }));
   const importFiles = async (files: FileList) => {
     const notes: string[] = [];
     for (const file of files) {
@@ -186,12 +194,73 @@ export function HttpWorkspace({ hidden, showExplorer }: { hidden: boolean; showE
   };
 
   const wanted = search.trim().toLowerCase();
-  const hit = (d: HttpDraft) => !wanted || `${d.name} ${d.method} ${d.url}`.toLowerCase().includes(wanted);
+  const hit = (d: HttpDraft) => !wanted || `${d.folder ?? ''} ${d.name} ${d.method} ${addressOf(d)}`.toLowerCase().includes(wanted);
   const collections = useMemo(
     () => store.collections.map((c) => ({ ...c, requests: c.name.toLowerCase().includes(wanted) ? c.requests : c.requests.filter(hit) })).filter((c) => !wanted || c.requests.length),
     [store.collections, wanted],
   );
   const environment = store.environments.find((e) => e.id === store.environment);
+  const vars = useMemo(() => variablesOf(store), [store.environments, store.environment]);
+  const home = store.collections.find((c) => c.requests.some((r) => r.id === draft.id));
+
+  const count = (n: number) => `${n} ${n === 1 ? 'request' : 'requests'}`;
+  const inCollection = (id: string, folder = '') => {
+    const d = newDraft({ name: 'New request', ...(folder ? { folder } : {}) });
+    setStore((s) => openDraft(saveDraft(s, d, id), d));
+  };
+  const actions = {
+    open: show,
+    collection: (c: HttpCollection) => {
+      const all = store.collections.find((x) => x.id === c.id) ?? c;
+      return [
+        { label: 'New request', run: () => inCollection(c.id) },
+        {
+          label: 'Rename…',
+          run: () => setDialog({ kind: 'name', what: 'Rename the collection', name: c.name, run: (name) => setStore((s) => ({ ...s, collections: s.collections.map((x) => (x.id === c.id ? { ...x, name } : x)) })) }),
+        },
+        { label: 'Export for Postman', run: () => download(c.name, toPostman(all)) },
+        null,
+        {
+          label: 'Delete…',
+          danger: true,
+          run: () => setDialog({ kind: 'remove', what: `Delete the collection “${c.name}” with ${count(all.requests.length)}?`, run: () => setStore((s) => ({ ...s, collections: s.collections.filter((x) => x.id !== c.id) })) }),
+        },
+      ];
+    },
+    folder: (c: HttpCollection, f: HttpFolder) => {
+      const size = store.collections.find((x) => x.id === c.id)?.requests.filter((d) => d.folder === f.path || d.folder?.startsWith(`${f.path} / `)).length ?? 0;
+      return [
+        { label: 'New request', run: () => inCollection(c.id, f.path) },
+        {
+          label: 'Rename…',
+          run: () =>
+            setDialog({
+              kind: 'name',
+              what: 'Rename the folder',
+              name: f.name,
+              run: (name) => setStore((s) => renameFolder(s, c.id, f.path, [f.path.split(' / ').slice(0, -1).join(' / '), folderPath(name)].filter(Boolean).join(' / '))),
+            }),
+        },
+        null,
+        { label: 'Delete…', danger: true, run: () => setDialog({ kind: 'remove', what: `Delete the folder “${f.name}” with ${count(size)}?`, run: () => setStore((s) => deleteFolder(s, c.id, f.path)) }) },
+      ];
+    },
+    request: (c: HttpCollection, r: HttpDraft) => [
+      { label: 'Rename or move…', run: () => setDialog({ kind: 'save', draft: r, move: true, name: r.name || draftTitle(r), folder: r.folder ?? '', collection: c.id, fresh: '' }) },
+      { label: 'Duplicate', run: () => setStore((s) => duplicateRequest(s, r.id)) },
+      null,
+      {
+        label: 'Delete…',
+        danger: true,
+        run: () =>
+          setDialog({
+            kind: 'remove',
+            what: `Delete “${draftTitle(r)}” from ${c.name}?`,
+            run: () => setStore((s) => ({ ...s, collections: s.collections.map((x) => ({ ...x, requests: x.requests.filter((q) => q.id !== r.id) })) })),
+          }),
+      },
+    ],
+  };
 
   return (
     <div className="http-workspace" hidden={hidden}>
@@ -222,67 +291,22 @@ export function HttpWorkspace({ hidden, showExplorer }: { hidden: boolean; showE
                     />
                   </label>
                 </div>
-                <input className="input" type="search" placeholder="Search requests" aria-label="Search requests" value={search} onChange={(e) => setSearch(e.target.value)} />
+                <div className="http-line">
+                  <button
+                    type="button"
+                    className="btn btn-icon http-new"
+                    title="New collection"
+                    aria-label="New collection"
+                    onClick={() => setDialog({ kind: 'name', what: 'New collection', name: '', run: (name) => setStore((s) => ({ ...s, collections: [...s.collections, { id: newId(), name, requests: [] }] })) })}
+                  >
+                    <PlusIcon size={12} />
+                  </button>
+                  <input className="input" type="search" placeholder="Search requests" aria-label="Search requests" value={search} onChange={(e) => setSearch(e.target.value)} />
+                </div>
                 <div className="http-items">
                   {list === 'collections' ? (
                     collections.length ? (
-                      collections.map((c) => (
-                        <details key={c.id} open>
-                          <summary>
-                            <span className="http-item-name">{c.name}</span>
-                            <button
-                              type="button"
-                              className="btn btn-ghost"
-                              title="Save as a Postman file, without passwords and tokens"
-                              onClick={(e) => {
-                                e.preventDefault();
-                                const all = store.collections.find((x) => x.id === c.id);
-                                if (all) download(c.name, toPostman(all));
-                              }}
-                            >
-                              Export
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-icon btn-ghost btn-remove"
-                              aria-label={`Delete ${c.name}`}
-                              onClick={(e) => {
-                                e.preventDefault();
-                                const count = store.collections.find((x) => x.id === c.id)?.requests.length ?? 0;
-                                setDialog({
-                                  kind: 'remove',
-                                  what: `Delete the collection “${c.name}” with ${count} ${count === 1 ? 'request' : 'requests'}?`,
-                                  run: () => setStore((s) => ({ ...s, collections: s.collections.filter((x) => x.id !== c.id) })),
-                                });
-                              }}
-                            >
-                              <CloseIcon size={9} />
-                            </button>
-                          </summary>
-                          {c.requests.map((r) => (
-                            <div key={r.id} className={`http-item${r.id === draft.id ? ' active' : ''}`}>
-                              <button type="button" className="http-item-open" title={r.url} onClick={() => show(r)}>
-                                <span className={`http-verb m-${r.method.toLowerCase()}`}>{r.method}</span>
-                                <span className="http-item-name">{draftTitle(r)}</span>
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-icon btn-ghost btn-remove"
-                                aria-label={`Delete ${draftTitle(r)}`}
-                                onClick={() =>
-                                  setDialog({
-                                    kind: 'remove',
-                                    what: `Delete “${draftTitle(r)}” from ${c.name}?`,
-                                    run: () => setStore((s) => ({ ...s, collections: s.collections.map((x) => ({ ...x, requests: x.requests.filter((q) => q.id !== r.id) })) })),
-                                  })
-                                }
-                              >
-                                <CloseIcon size={9} />
-                              </button>
-                            </div>
-                          ))}
-                        </details>
-                      ))
+                      <HttpCollections collections={collections} active={draft.id} searching={Boolean(wanted)} actions={actions} />
                     ) : (
                       <p className="http-empty">{wanted ? 'Nothing found.' : 'Save a request, or import a Postman collection.'}</p>
                     )
@@ -295,10 +319,10 @@ export function HttpWorkspace({ hidden, showExplorer }: { hidden: boolean; showE
                             <button
                               type="button"
                               className="http-item-open"
-                              title={`${h.draft.url}\n${new Date(h.at).toLocaleString()}${h.status ? `, ${h.ms} ms` : ''}`}
+                              title={`${addressOf(h.draft)}\n${new Date(h.at).toLocaleString()}${h.status ? `, ${h.ms} ms` : ''}`}
                               onClick={() => show({ ...h.draft, id: newId() })}
                             >
-                              <span className={`http-verb m-${h.draft.method.toLowerCase()}`}>{h.draft.method}</span>
+                              <HttpVerb method={h.draft.method} />
                               <span className="http-item-name">{draftTitle(h.draft)}</span>
                               <span className={`http-status s${Math.floor(h.status / 100)}`}>{h.status || 'failed'}</span>
                             </button>
@@ -332,7 +356,7 @@ export function HttpWorkspace({ hidden, showExplorer }: { hidden: boolean; showE
                     onKeyDown={(e) => e.key === 'Enter' && setStore((s) => ({ ...s, active: d.id }))}
                     onAuxClick={(e) => e.button === 1 && close(d)}
                   >
-                    <span className={`http-verb m-${d.method.toLowerCase()}`}>{d.method}</span>
+                    <HttpVerb method={d.method} />
                     <span className="http-tab-name">{draftTitle(d)}</span>
                     {isDirty(store, d) && <span className="tab-dirty-dot" title="Not saved" />}
                     <button
@@ -373,25 +397,49 @@ export function HttpWorkspace({ hidden, showExplorer }: { hidden: boolean; showE
                 </button>
               </div>
             )}
-            <PanelGroup direction="vertical" className="http-split">
-              <Panel defaultSize={45} minSize={20}>
-                <HttpRequestEditor
+            <div
+              className="http-body-row"
+              onKeyDown={(e) => {
+                if (!(e.ctrlKey || e.metaKey)) return;
+                if (e.key === 'Enter' && !sending[draft.id]) {
+                  e.preventDefault();
+                  void send();
+                }
+                if (e.key.toLowerCase() === 's') {
+                  e.preventDefault();
+                  save();
+                }
+              }}
+            >
+              <div className="http-column">
+                <HttpRequestBar
                   key={draft.id}
                   draft={draft}
+                  collection={home?.name}
+                  vars={vars}
                   sending={Boolean(sending[draft.id])}
+                  code={code}
+                  beside={Boolean(store.beside)}
                   onChange={change}
                   onSend={() => void send()}
                   onCancel={() => sending[draft.id]?.abort()}
                   onSave={save}
-                  onCopyCurl={copyCurl}
+                  onCode={() => setCode((c) => !c)}
+                  onBeside={() => setStore(({ beside, ...s }) => (beside ? s : { ...s, beside: true }))}
                   onCurl={paste}
                 />
-              </Panel>
-              <PanelResizeHandle className="resize-handle-v" />
-              <Panel defaultSize={55} minSize={15}>
-                <HttpAnswerView key={draft.id} outcome={outcomes[draft.id]} sending={Boolean(sending[draft.id])} />
-              </Panel>
-            </PanelGroup>
+                <PanelGroup key={store.beside ? 'beside' : 'under'} direction={store.beside ? 'horizontal' : 'vertical'} className={`http-split${store.beside ? ' beside' : ''}`}>
+                  <Panel defaultSize={store.beside ? 50 : 42} minSize={15}>
+                    <HttpRequestEditor key={draft.id} draft={draft} part={part} onPart={setPart} onChange={change} />
+                  </Panel>
+                  <PanelResizeHandle className={store.beside ? 'resize-handle-h' : 'resize-handle-v'} />
+                  <Panel defaultSize={store.beside ? 50 : 58} minSize={15}>
+                    <HttpAnswerView key={draft.id} outcome={outcomes[draft.id]} sending={Boolean(sending[draft.id])} />
+                  </Panel>
+                </PanelGroup>
+              </div>
+              {code && <HttpCode draft={draft} vars={environment?.vars ?? []} language={store.code ?? ''} onLanguage={(id) => setStore((s) => ({ ...s, code: id }))} onClose={() => setCode(false)} />}
+            </div>
           </div>
         </Panel>
       </PanelGroup>
@@ -487,7 +535,49 @@ function HttpDialog({ dialog, store, setStore, onChange }: HttpDialogProps) {
       </div>
     );
   }
+  if (dialog.kind === 'name') {
+    const name = dialog.name.trim();
+    return (
+      <div className="modal-backdrop">
+        <form
+          className="modal-card http-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-label={dialog.what}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!name) return;
+            dialog.run(name);
+            close();
+          }}
+        >
+          <div className="modal-header">
+            <span>{dialog.what}</span>
+          </div>
+          <div className="structure-body">
+            <input className="input" autoFocus aria-label="Name" placeholder="Name" value={dialog.name} onChange={(e) => onChange({ ...dialog, name: e.target.value })} />
+          </div>
+          <div className="modal-footer">
+            <button type="button" className="btn" onClick={close}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={!name}>
+              OK
+            </button>
+          </div>
+        </form>
+      </div>
+    );
+  }
   if (dialog.kind === 'save') {
+    const title = dialog.move ? 'Rename or move' : 'Save request';
+    const folders = new Set<string>();
+    const walk = (f: HttpFolder) =>
+      f.folders.forEach((x) => {
+        folders.add(x.path);
+        walk(x);
+      });
+    walk(folderTree(store.collections.find((c) => c.id === dialog.collection)?.requests ?? []));
     const ok = dialog.name.trim() && (dialog.collection || dialog.fresh.trim());
     return (
       <div className="modal-backdrop">
@@ -495,21 +585,23 @@ function HttpDialog({ dialog, store, setStore, onChange }: HttpDialogProps) {
           className="modal-card http-dialog"
           role="dialog"
           aria-modal="true"
-          aria-label="Save request"
+          aria-label={title}
           onSubmit={(e) => {
             e.preventDefault();
             if (!ok) return;
             const id = dialog.collection || newId();
-            const d = { ...dialog.draft, name: dialog.name.trim() };
+            const { folder: _, ...bare } = dialog.draft;
+            const folder = folderPath(dialog.folder);
+            const d: HttpDraft = { ...bare, name: dialog.name.trim(), ...(folder ? { folder } : {}) };
             setStore((s) => {
               const with_ = dialog.collection ? s : { ...s, collections: [...s.collections, { id, name: dialog.fresh.trim(), requests: [] }] };
-              return saveDraft(with_, d, id);
+              return dialog.move ? moveRequest(with_, d.id, { name: d.name, folder, collection: id }) : saveDraft(with_, d, id);
             });
             close();
           }}
         >
           <div className="modal-header">
-            <span>Save request</span>
+            <span>{title}</span>
           </div>
           <div className="structure-body form-grid">
             <div className="form-field">
@@ -530,6 +622,19 @@ function HttpDialog({ dialog, store, setStore, onChange }: HttpDialogProps) {
             {!dialog.collection && (
               <input className="input" aria-label="Name of the collection" placeholder="Name of the collection" value={dialog.fresh} onChange={(e) => onChange({ ...dialog, fresh: e.target.value })} />
             )}
+            <div className="form-field">
+              <label htmlFor="http-save-folder">Folder (none: at the top of the collection)</label>
+              <input id="http-save-folder" className="input" autoComplete="off" placeholder="Orders, or Orders / Old" value={dialog.folder} onChange={(e) => onChange({ ...dialog, folder: e.target.value })} />
+              {folders.size > 0 && (
+                <div className="http-folders">
+                  {[...folders].slice(0, 12).map((f) => (
+                    <button key={f} type="button" className="btn" onClick={() => onChange({ ...dialog, folder: f })}>
+                      {f}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
           <div className="modal-footer">
             <button type="button" className="btn" onClick={close}>

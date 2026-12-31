@@ -1,4 +1,4 @@
-import { AUTH_TYPES, BODY_TYPES, newDraft, newId, NO_AUTH, type HttpAuth, type HttpDraft, type HttpFile, type HttpRow, type Variables } from './httpRequest.ts';
+import { addressOf, AUTH_TYPES, BODY_TYPES, newDraft, newId, NO_AUTH, TEXT_KINDS, tidyDraft, type HttpAuth, type HttpDraft, type HttpFile, type HttpRow, type TextKind, type Variables } from './httpRequest.ts';
 
 export interface HttpCollection {
   id: string;
@@ -27,6 +27,10 @@ export interface HttpStore {
   history: HttpPast[];
   open: HttpDraft[];
   active: string;
+  /** The answer beside the request, not under it. */
+  beside?: boolean;
+  /** The language the code of a request was last shown in. */
+  code?: string;
 }
 
 export const MAX_HISTORY = 100;
@@ -46,13 +50,22 @@ const readFile = (v: unknown): HttpFile | undefined => (isObject(v) && text(v.na
 const readRows = (v: unknown): HttpRow[] =>
   list(v).map((r) => {
     const file = readFile(r.file);
-    return { on: r.on !== false, key: text(r.key), value: text(r.value), ...(file ? { file } : {}), ...(r.secret === true ? { secret: true } : {}) };
+    return { on: r.on !== false, key: text(r.key), value: text(r.value), ...(file ? { file } : {}), ...(r.secret === true ? { secret: true } : {}), ...(text(r.note) ? { note: text(r.note) } : {}), ...(typeof r.raw === 'string' ? { raw: r.raw } : {}) };
   });
+
+const isTextKind = (v: unknown): v is TextKind => typeof v === 'string' && Object.hasOwn(TEXT_KINDS, v);
+
+/** Older versions kept the folders of a request in its name: "Orders / Create". */
+export function withFolder(d: HttpDraft): HttpDraft {
+  const parts = d.name.split(' / ').map((p) => p.trim()).filter(Boolean);
+  if (parts.length < 2) return d;
+  return { ...d, name: parts.at(-1)!, folder: [...(d.folder ? [d.folder] : []), ...parts.slice(0, -1)].join(' / ') };
+}
 
 function readDraft(v: Loose): HttpDraft {
   const auth: Loose = isObject(v.auth) ? v.auth : {};
   const file = readFile(v.file);
-  return newDraft({
+  return withFolder(tidyDraft(newDraft({
     id: text(v.id) || newId(),
     name: text(v.name),
     method: text(v.method) || 'GET',
@@ -70,12 +83,14 @@ function readDraft(v: Loose): HttpDraft {
     },
     bodyType: one(v.bodyType, BODY_TYPES, 'none'),
     text: text(v.text),
+    ...(isTextKind(v.textKind) ? { textKind: v.textKind } : {}),
+    ...(text(v.variables) ? { variables: text(v.variables) } : {}),
     form: readRows(v.form),
     ...(file ? { file } : {}),
     timeoutSec: typeof v.timeoutSec === 'number' ? v.timeoutSec : 30,
     noRedirects: v.noRedirects === true,
     skipVerify: v.skipVerify === true,
-  });
+  })));
 }
 
 /** A saved store with everything in its place, whatever was saved; null if it is none. */
@@ -94,6 +109,8 @@ export function readStore(value: unknown): HttpStore | null {
       .map((h) => ({ id: text(h.id) || newId(), at: Number(h.at) || 0, status: Number(h.status) || 0, ms: Number(h.ms) || 0, draft: readDraft(h.draft as Loose) })),
     open,
     active: open.some((d) => d.id === active) ? active : open[0].id,
+    ...(value.beside === true ? { beside: true } : {}),
+    ...(text(value.code) ? { code: text(value.code) } : {}),
   };
 }
 
@@ -118,7 +135,12 @@ const SECRET_NAME = /authorization|cookie|token|secret|password|api-?key/i;
 // A variable's name is no secret, and what makes the request work again elsewhere.
 const onlyVariable = (value: string) => /^\s*(?:(?:bearer|basic)\s+)?\{\{[^{}]+\}\}\s*$/i.test(value);
 const hide = (value: string) => (onlyVariable(value) ? value : '');
-const hideRows = (rows: HttpRow[]) => rows.map((r) => (r.secret || SECRET_NAME.test(r.key) ? { ...r, value: hide(r.value) } : r));
+const hideRows = (rows: HttpRow[]) => rows.map((r) => {
+  if (!r.secret && !SECRET_NAME.test(r.key)) return r;
+  const value = hide(r.value);
+  const { raw: _, ...rest } = r;
+  return value === r.value ? r : { ...rest, value };
+});
 
 export function draftWithoutSecrets(d: HttpDraft): HttpDraft {
   return {
@@ -144,7 +166,7 @@ export function fromHost(store: HttpStore, kept: HttpStore): HttpStore {
     now.map((r) => {
       const same = own.find((o) => o.key === r.key);
       if (!same) return r;
-      return { ...r, ...(!r.value && (r.secret || SECRET_NAME.test(r.key)) ? { value: same.value } : {}), ...(r.file ? { file: file(r.file, same.file) } : {}) };
+      return { ...r, ...(!r.value && (r.secret || SECRET_NAME.test(r.key)) ? { value: same.value, ...(same.raw !== undefined ? { raw: same.raw } : {}) } : {}), ...(r.file ? { file: file(r.file, same.file) } : {}) };
     });
   const draft = (d: HttpDraft, own?: HttpDraft): HttpDraft => {
     if (!own) return d;
@@ -196,6 +218,71 @@ export function saveDraft(store: HttpStore, d: HttpDraft, collection: string): H
   };
 }
 
+export interface HttpFolder {
+  name: string;
+  /** With the folders around it. */
+  path: string;
+  folders: HttpFolder[];
+  requests: HttpDraft[];
+}
+
+/** The requests of a collection in their folders, in the order in which they come. */
+export function folderTree(requests: HttpDraft[]): HttpFolder {
+  const root: HttpFolder = { name: '', path: '', folders: [], requests: [] };
+  for (const r of requests) {
+    let at = root;
+    for (const name of (r.folder ?? '').split(' / ').filter(Boolean)) {
+      let next = at.folders.find((f) => f.name === name);
+      if (!next) at.folders.push((next = { name, path: at.path ? `${at.path} / ${name}` : name, folders: [], requests: [] }));
+      at = next;
+    }
+    at.requests.push(r);
+  }
+  return root;
+}
+export const folderSize = (f: HttpFolder): number => f.requests.length + f.folders.reduce((n, x) => n + folderSize(x), 0);
+
+const inFolder = (d: HttpDraft, path: string) => d.folder === path || Boolean(d.folder?.startsWith(`${path} / `));
+/** A name of folders as it is typed: "Orders/Old" and "Orders / Old" are the same. */
+export const folderPath = (typed: string): string => typed.split('/').map((p) => p.trim()).filter(Boolean).join(' / ');
+const placed = (d: HttpDraft, folder: string): HttpDraft => {
+  const { folder: _, ...rest } = d;
+  return folder ? { ...rest, folder } : rest;
+};
+
+/** Changes requests of the collections and the same ones where they are open. */
+const mapSaved = (store: HttpStore, ids: Set<string>, change: (d: HttpDraft) => HttpDraft): HttpStore => ({
+  ...store,
+  open: store.open.map((d) => (ids.has(d.id) ? change(d) : d)),
+  collections: store.collections.map((c) => ({ ...c, requests: c.requests.map((d) => (ids.has(d.id) ? change(d) : d)) })),
+});
+
+export function renameFolder(store: HttpStore, collection: string, path: string, to: string): HttpStore {
+  const inside = store.collections.find((c) => c.id === collection)?.requests.filter((d) => inFolder(d, path)) ?? [];
+  return mapSaved(store, new Set(inside.map((d) => d.id)), (d) => (inFolder(d, path) ? placed(d, [to, d.folder!.slice(path.length + 3)].filter(Boolean).join(' / ')) : d));
+}
+
+export const deleteFolder = (store: HttpStore, collection: string, path: string): HttpStore => ({
+  ...store,
+  collections: store.collections.map((c) => (c.id === collection ? { ...c, requests: c.requests.filter((d) => !inFolder(d, path)) } : c)),
+});
+
+/** Another name or place for a saved request. Changes in its tab that are not saved stay there. */
+export function moveRequest(store: HttpStore, id: string, to: { name: string; folder: string; collection: string }): HttpStore {
+  const named = mapSaved(store, new Set([id]), (d) => placed({ ...d, name: to.name }, to.folder));
+  const saved = savedCopy(named, id);
+  if (!saved || store.collections.find((c) => c.id === to.collection)?.requests.some((r) => r.id === id)) return named;
+  return { ...saveDraft(named, saved, to.collection), open: named.open };
+}
+
+/** A copy of a saved request, right after it. */
+export function duplicateRequest(store: HttpStore, id: string): HttpStore {
+  return {
+    ...store,
+    collections: store.collections.map((c) => ({ ...c, requests: c.requests.flatMap((d) => (d.id === id ? [d, { ...d, id: newId(), name: `${d.name || d.url || 'Request'} copy` }] : [d])) })),
+  };
+}
+
 export function openDraft(store: HttpStore, d: HttpDraft): HttpStore {
   if (store.open.some((o) => o.id === d.id)) return { ...store, active: d.id };
   // An untouched empty tab gives its place.
@@ -229,10 +316,14 @@ function postmanAuth(v: unknown, inherited: HttpAuth): HttpAuth {
   }
 }
 
-const postmanRows = (v: unknown): HttpRow[] => list(v).map((r) => ({ on: r.disabled !== true, key: text(r.key), value: text(r.value) }));
+const described = (r: Loose) => {
+  const note = text(isObject(r.description) ? r.description.content : r.description);
+  return note ? { note } : {};
+};
+const postmanRows = (v: unknown): HttpRow[] => list(v).map((r) => ({ on: r.disabled !== true, key: text(r.key), value: text(r.value), ...described(r) }));
 
 function postmanRequest(name: string, v: unknown, inherited: HttpAuth): HttpDraft {
-  if (typeof v === 'string') return newDraft({ name, url: v, auth: inherited });
+  if (typeof v === 'string') return tidyDraft(newDraft({ name, url: v, auth: inherited }));
   const r = isObject(v) ? v : {};
   const url = isObject(r.url) ? r.url : { raw: r.url };
   const raw = text(url.raw);
@@ -252,6 +343,7 @@ function postmanRequest(name: string, v: unknown, inherited: HttpAuth): HttpDraf
       const typed = d.headers.find((h) => /^content-type$/i.test(h.key))?.value ?? '';
       d.text = text(body.raw);
       if (d.text) d.bodyType = options === 'json' || /json/i.test(typed) ? 'json' : 'text';
+      if (d.bodyType === 'text' && options !== 'text' && isTextKind(options)) d.textKind = options;
       break;
     }
     case 'urlencoded':
@@ -263,6 +355,7 @@ function postmanRequest(name: string, v: unknown, inherited: HttpAuth): HttpDraf
         on: f.disabled !== true,
         key: text(f.key),
         value: text(f.value),
+        ...described(f),
         ...(f.type === 'file' ? { file: { name: text(Array.isArray(f.src) ? f.src[0] : f.src).split(/[\\/]/).pop() || 'file', type: text(f.contentType), data: '' } } : {}),
       }));
       break;
@@ -273,16 +366,10 @@ function postmanRequest(name: string, v: unknown, inherited: HttpAuth): HttpDraf
     }
     case 'graphql': {
       const g = isObject(body.graphql) ? body.graphql : {};
-      let variables: unknown = {};
-      try {
-        variables = JSON.parse(text(g.variables) || '{}');
-      } catch {
-        // Left out: the query is what matters.
-      }
-      Object.assign(d, { bodyType: 'json', text: JSON.stringify({ query: text(g.query), variables }, null, 2) });
+      Object.assign(d, { bodyType: 'graphql', text: text(g.query) }, text(g.variables) ? { variables: text(g.variables) } : {});
     }
   }
-  return d;
+  return tidyDraft(d);
 }
 
 /** What a file holds, to be added to the store; or why it cannot be read. */
@@ -305,12 +392,12 @@ export function readImport(content: string): { collections: HttpCollection[]; en
   if (!Array.isArray(v.item)) return 'This file is neither a collection nor an environment.';
   const requests: HttpDraft[] = [];
   let scripts = 0;
-  const walk = (items: Loose[], path: string, auth: HttpAuth) => {
+  const walk = (items: Loose[], folder: string, auth: HttpAuth) => {
     for (const item of items) {
-      const name = path + (text(item.name) || 'Request');
+      const name = text(item.name) || 'Request';
       scripts += list(item.event).length;
-      if (Array.isArray(item.item)) walk(list(item.item), `${name} / `, postmanAuth(item.auth, auth));
-      else if (item.request) requests.push(postmanRequest(name, item.request, auth));
+      if (Array.isArray(item.item)) walk(list(item.item), folder ? `${folder} / ${name}` : name, postmanAuth(item.auth, auth));
+      else if (item.request) requests.push(withFolder({ ...postmanRequest(name, item.request, auth), ...(folder ? { folder } : {}) }));
     }
   };
   walk(list(v.item), '', postmanAuth(v.auth, NO_AUTH));
@@ -333,49 +420,50 @@ export function addImport(store: HttpStore, found: { collections: HttpCollection
   };
 }
 
-const outRows = (rows: HttpRow[]) => rows.map((r) => ({ key: r.key, value: r.value, ...(r.on ? {} : { disabled: true }) }));
+const outRows = (rows: HttpRow[]) => rows.map((r) => ({ key: r.key, value: r.value, ...(r.on ? {} : { disabled: true }), ...(r.note ? { description: r.note } : {}) }));
 
 /** A collection as Postman's file, format 2.1, without secrets. */
 export function toPostman(c: HttpCollection): object {
-  const pairs = (o: Record<string, string>) => Object.entries(o).map(([key, value]) => ({ key, value, type: 'string' }));
   return {
     info: { name: c.name, schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json' },
-    item: c.requests.map(draftWithoutSecrets).map((d) => {
-      const a = d.auth;
-      const auth =
-        a.type === 'bearer'
-          ? { type: 'bearer', bearer: pairs({ token: a.token }) }
-          : a.type === 'basic'
-            ? { type: 'basic', basic: pairs({ username: a.user, password: a.password }) }
-            : a.type === 'key'
-              ? { type: 'apikey', apikey: pairs({ key: a.keyName, value: a.keyValue, in: a.keyIn }) }
+    item: folderItems(folderTree(c.requests.map(draftWithoutSecrets))),
+  };
+}
+
+const folderItems = (f: HttpFolder): object[] => [...f.folders.map((x) => ({ name: x.name, item: folderItems(x) })), ...f.requests.map(postmanItem)];
+
+function postmanItem(d: HttpDraft): object {
+  const pairs = (o: Record<string, string>) => Object.entries(o).map(([key, value]) => ({ key, value, type: 'string' }));
+  const a = d.auth;
+  const auth =
+    a.type === 'bearer'
+      ? { type: 'bearer', bearer: pairs({ token: a.token }) }
+      : a.type === 'basic'
+        ? { type: 'basic', basic: pairs({ username: a.user, password: a.password }) }
+        : a.type === 'key'
+          ? { type: 'apikey', apikey: pairs({ key: a.keyName, value: a.keyValue, in: a.keyIn }) }
+          : undefined;
+  const body =
+    d.bodyType === 'json' || d.bodyType === 'text'
+      ? { mode: 'raw', raw: d.text, options: { raw: { language: d.bodyType === 'json' ? 'json' : (d.textKind ?? 'text') } } }
+      : d.bodyType === 'form'
+        ? { mode: 'urlencoded', urlencoded: outRows(d.form) }
+        : d.bodyType === 'multipart'
+          ? {
+              mode: 'formdata',
+              formdata: d.form.map((r) =>
+                r.file ? { key: r.key, type: 'file', src: r.file.name, ...(r.on ? {} : { disabled: true }), ...(r.note ? { description: r.note } : {}) } : { ...outRows([r])[0], type: 'text' },
+              ),
+            }
+          : d.bodyType === 'file'
+            ? { mode: 'file', file: { src: d.file?.name ?? '' } }
+            : d.bodyType === 'graphql'
+              ? { mode: 'graphql', graphql: { query: d.text, variables: d.variables ?? '' } }
               : undefined;
-      const body =
-        d.bodyType === 'json' || d.bodyType === 'text'
-          ? { mode: 'raw', raw: d.text, options: { raw: { language: d.bodyType } } }
-          : d.bodyType === 'form'
-            ? { mode: 'urlencoded', urlencoded: outRows(d.form) }
-            : d.bodyType === 'multipart'
-              ? {
-                  mode: 'formdata',
-                  formdata: d.form.map((r) =>
-                    r.file ? { key: r.key, type: 'file', src: r.file.name, ...(r.on ? {} : { disabled: true }) } : { ...outRows([r])[0], type: 'text' },
-                  ),
-                }
-              : d.bodyType === 'file'
-                ? { mode: 'file', file: { src: d.file?.name ?? '' } }
-                : undefined;
-      const query = d.params.filter((p) => p.on).map((p) => `${p.key}=${p.value}`).join('&');
-      const inUrl = d.url.includes('?');
-      const raw = d.url + (query ? (inUrl ? '&' : '?') + query : '');
-      const ownQuery = inUrl
-        ? d.url.slice(d.url.indexOf('?') + 1).split('&').map((p) => ({ key: p.split('=')[0], value: p.split('=').slice(1).join('=') }))
-        : [];
-      return {
-        name: draftName(d),
-        request: { method: d.method, header: outRows(d.headers), url: d.params.length ? { raw, query: [...ownQuery, ...outRows(d.params)] } : { raw }, ...(auth ? { auth } : {}), ...(body ? { body } : {}) },
-      };
-    }),
+  const params = d.params.filter((p) => p.key);
+  return {
+    name: draftName(d),
+    request: { method: d.method, header: outRows(d.headers), url: { raw: addressOf(d), ...(params.length ? { query: outRows(params) } : {}) }, ...(auth ? { auth } : {}), ...(body ? { body } : {}) },
   };
 }
 

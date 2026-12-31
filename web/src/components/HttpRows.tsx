@@ -1,4 +1,5 @@
-import type { HttpFile, HttpRow } from '../httpRequest';
+import { useState } from 'react';
+import { rowsToText, textToRows, type HttpFile, type HttpRow } from '../httpRequest';
 import { CloseIcon } from './Icons';
 
 export function readHttpFile(file: File): Promise<HttpFile> {
@@ -20,16 +21,66 @@ interface HttpRowsProps {
   files?: boolean;
   /** Values may be marked as secret. */
   secrets?: boolean;
+  /** Each row has a description. */
+  notes?: boolean;
+  /** The rows can be edited as one text. */
+  bulk?: boolean;
   onProblem?: (text: string) => void;
 }
 
 /** Names and values, with an empty row at the end to write the next one. */
-export function HttpRows({ rows, onChange, label, files, secrets, onProblem }: HttpRowsProps) {
-  const set = (i: number, patch: Partial<HttpRow>) =>
-    onChange(i === rows.length ? [...rows, { on: true, key: '', value: '', ...patch }] : rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+export function HttpRows({ rows, onChange, label, files, secrets, notes, bulk, onProblem }: HttpRowsProps) {
+  // The text while it is edited: rows made from it would change it under the cursor.
+  const [text, setText] = useState<string | null>(null);
+  const set = (i: number, patch: Partial<HttpRow>) => {
+    if (i === rows.length) return onChange([...rows, { on: true, key: '', value: '', ...patch }]);
+    onChange(
+      rows.map((r, j) => {
+        if (j !== i) return r;
+        const { raw, note, ...rest } = { ...r, ...patch };
+        // What was typed in the address no longer holds once the name or the value is another one.
+        const same = !('key' in patch) && !('value' in patch);
+        return { ...rest, ...(note ? { note } : {}), ...(same && raw !== undefined ? { raw } : {}) };
+      }),
+    );
+  };
+  const bulkButton = bulk && (
+    <button type="button" className="btn btn-ghost http-bulk" onClick={() => setText(text === null ? rowsToText(rows) : null)}>
+      {text === null ? 'Bulk edit' : 'Edit as a table'}
+    </button>
+  );
+  if (text !== null) {
+    return (
+      <div className="http-bulk-edit">
+        <div className="http-line">
+          <span className="form-hint-plain">One on each line, name: value. A line that starts with // is not sent.</span>
+          <span className="http-gap" />
+          {bulkButton}
+        </div>
+        <textarea
+          className="input http-text"
+          aria-label={`${label} as text`}
+          spellCheck={false}
+          autoFocus
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            onChange(textToRows(e.target.value, rows));
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
-    <div className="http-rows" role="group" aria-label={label}>
+    <div className={`http-rows${notes ? ' with-notes' : ''}`} role="group" aria-label={label}>
+      <div className="http-row http-row-head">
+        <span />
+        <span>Key</span>
+        <span>Value</span>
+        {notes && <span>Description</span>}
+        <span className="http-row-end">{bulkButton}</span>
+      </div>
       {[...rows, null].map((r, i) => (
         <div key={i} className={`http-row${r && !r.on ? ' off' : ''}`}>
           <input
@@ -39,7 +90,8 @@ export function HttpRows({ rows, onChange, label, files, secrets, onProblem }: H
             disabled={!r}
             onChange={(e) => set(i, { on: e.target.checked })}
           />
-          <input className="input" placeholder="Name" aria-label={`${label}: name ${i + 1}`} spellCheck={false} autoComplete="off" value={r?.key ?? ''} onChange={(e) => set(i, { key: e.target.value })} />
+          <input className="input" placeholder="Key" aria-label={`${label}: name ${i + 1}`} spellCheck={false} autoComplete="off" value={r?.key ?? ''} onChange={(e) => set(i, { key: e.target.value })} />
+          <div className="http-row-value">
           {r?.file ? (
             <span className="http-file-name" title={r.file.name}>
               {r.file.name}
@@ -76,6 +128,11 @@ export function HttpRows({ rows, onChange, label, files, secrets, onProblem }: H
               />
             </label>
           )}
+          </div>
+          {notes && (
+            <input className="input http-row-note" placeholder="Description" aria-label={`${label}: description ${i + 1}`} autoComplete="off" value={r?.note ?? ''} onChange={(e) => set(i, { note: e.target.value })} />
+          )}
+          <div className="http-row-end">
           {secrets && (
             <label className="http-secret" title="Shown as dots, and left out of exported files">
               <input type="checkbox" checked={Boolean(r?.secret)} disabled={!r} onChange={(e) => set(i, { secret: e.target.checked })} /> Secret
@@ -90,6 +147,7 @@ export function HttpRows({ rows, onChange, label, files, secrets, onProblem }: H
           >
             <CloseIcon size={10} />
           </button>
+          </div>
         </div>
       ))}
     </div>
