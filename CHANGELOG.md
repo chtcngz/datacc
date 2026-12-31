@@ -3,6 +3,13 @@
 All notable changes to **datacc** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.26.0](https://github.com/chtcngz/datacc/compare/v0.25.0...v0.26.0) (2026-12-31)
+
+
+### Features
+
+* **web:** lay the API client out as in Postman ([#102](https://github.com/chtcngz/datacc/issues/102)) ([424ff3e](https://github.com/chtcngz/datacc/commit/424ff3ebf8bfe15b03b2965ea973036b00b5f6ad))
+
 ## [0.25.0](https://github.com/chtcngz/datacc/compare/v0.24.0...v0.25.0) (2026-12-30)
 
 
