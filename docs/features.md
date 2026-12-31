@@ -60,9 +60,14 @@ The full list, screen by screen. A short tour with pictures is in the [README](.
 
 ## API client
 - The last button of the rail, and a link on the connection dialog: it needs no connection.
-- Any method, params, headers, login (Bearer, Basic, API key), JSON, text, form, multipart with files and a file as the body.
-- The answer with its status, time, size and headers; JSON is formatted without rounding its numbers, images are shown, everything can be saved.
-- Paste a `curl` command into the address, or copy a request as one. Import Postman collections and environments, and export them (without passwords and tokens; addresses and bodies are exported as they are). Scripts of a collection are not run.
+- Laid out as in Postman: a list of methods (another one can be written), the address, and under it Params, Authorization (Bearer, Basic, API key), Headers, Body and Settings. The answer is under the request or beside it.
+- The address and the params are the same thing: a change of one shows in the other. Params, headers and form fields have descriptions, can be switched off, and can be edited as one text.
+- The body is form-data with files, x-www-form-urlencoded, raw (JSON, text, XML, HTML, JavaScript), a file, or a GraphQL query with its variables.
+- Requests are saved in collections with folders.
+- The answer with its status, time, size and headers; JSON is formatted without rounding its numbers, or shown as a table; pages (without their scripts and what they fetch) and images are shown, other bytes as hex. The cookies it sets have a list of their own.
+- Search in an answer, or filter JSON with a path: `$.items[*].id`, `$..id`, `$.items[?(@.price > 50)]`.
+- Any request as code: cURL, PowerShell, JavaScript, Python and Go. Logins are hidden on the screen and are in what is copied.
+- Paste a `curl` command into the address. Import Postman collections and environments, and export them (without passwords and tokens; addresses and bodies are exported as they are). Scripts of a collection are not run.
 - `{{name}}` takes its value from the chosen environment.
 - Requests go out from datacc, not from the browser: no CORS, and services of the same Docker network are reached by their names. `HTTP_CLIENT=false` turns it off where people who open datacc should not reach that network.
 - Collections and history are in memory, as everything else: export what you want to keep. Up to 10 MB of an answer, 20 MB of a file.

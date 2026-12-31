@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import type { JsonNode } from '../httpAnswer';
 
 declare global {
   /** public/panels/json-view.js, which the Kafka and NATS panels and Rıhtım use too. */
@@ -7,6 +8,9 @@ declare global {
     is(text: string): boolean;
     /** The text formatted, its values as they were written; null if it is no JSON object or list. */
     pretty(text: string): string | null;
+    /** The text as a tree of its values as they were written; null if it is no JSON object or list, or too long. */
+    parse(text: string): JsonNode | null;
+    format(node: JsonNode): string;
     parts(text: string): Array<['' | 'key' | 'str' | 'num' | 'word', string]>;
     create(text: string, options?: { bar?: boolean }): HTMLElement | null;
   };
@@ -16,13 +20,18 @@ declare global {
 export const isJsonText = (text: string): boolean => JsonView.is(text);
 
 /** JSON that opens and closes by depth. Text that is too much for a tree is shown as it is. */
-export const JsonTree = memo(function JsonTree({ text, bar = true, className = '' }: { text: string; bar?: boolean; className?: string }) {
+export const JsonTree = memo(function JsonTree({ text, bar = true, barIn, className = '' }: { text: string; bar?: boolean; barIn?: HTMLElement | null; className?: string }) {
   const box = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const view = JsonView.create(text, { bar });
     if (view) box.current?.replaceChildren(view);
     else if (box.current) box.current.textContent = text;
-  }, [text, bar]);
+    const head = barIn && view?.querySelector('.jv-bar');
+    if (!head) return;
+    // The line with the depths goes into another one of the page; its buttons still belong to the tree.
+    barIn.replaceChildren(head);
+    return () => head.remove();
+  }, [text, bar, barIn]);
   return <div ref={box} className={`json-tree ${className}`} />;
 });
 

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { newDraft, NO_AUTH } from '../src/httpRequest.ts';
+import { newDraft, NO_AUTH, readAddress } from '../src/httpRequest.ts';
 import {
-  addImport, addPast, closeDraft, emptyStore, environmentToPostman, fromHost, isDirty, MAX_HISTORY, openDraft, readImport, readStore, saveDraft, toPostman, variablesOf, withoutFiles, withoutSecrets,
+  addImport, addPast, closeDraft, deleteFolder, duplicateRequest, emptyStore, environmentToPostman, folderPath, folderSize, folderTree, fromHost, isDirty, MAX_HISTORY, moveRequest, openDraft, readImport, readStore, renameFolder, saveDraft, toPostman, variablesOf, withoutFiles, withoutSecrets,
 } from '../src/httpStore.ts';
 
 const read = (value: unknown) => {
@@ -104,7 +104,7 @@ test('a Postman collection: folders, inherited login, bodies, variables, scripts
             event: [{ listen: 'test' }],
             request: {
               method: 'POST',
-              url: { raw: '{{base}}/orders?x=1&y=2', query: [{ key: 'x', value: '1' }, { key: 'y', value: '2', disabled: true }] },
+              url: { raw: '{{base}}/orders?x=1&y=2', query: [{ key: 'x', value: '1', description: 'What x is' }, { key: 'y', value: '2', disabled: true }] },
               header: [{ key: 'A', value: 'b' }],
               body: { mode: 'raw', raw: '{"a":1}', options: { raw: { language: 'json' } } },
             },
@@ -116,9 +116,10 @@ test('a Postman collection: folders, inherited login, bodies, variables, scripts
     ],
   });
   const [create, open, upload] = found.collections[0].requests;
-  assert.equal(create.name, 'Orders / Create');
+  assert.deepEqual([create.folder, create.name, upload.folder], ['Orders', 'Create', undefined]);
   assert.equal(create.url, '{{base}}/orders');
   assert.deepEqual(create.params.map((p) => p.on), [true, false]);
+  assert.equal(create.params[0].note, 'What x is');
   assert.deepEqual([create.auth.type, create.auth.token, create.bodyType], ['bearer', '{{t}}', 'json']);
   assert.equal(open.auth.type, 'none');
   assert.equal(upload.form[0].file?.name, 'a.png');
@@ -140,4 +141,51 @@ test('an export can be read again', () => {
 test('other files are refused', () => {
   assert.match(String(readImport('{')), /not JSON/);
   assert.match(String(readImport('{"a":1}')), /neither/);
+});
+
+test('folders: older names, the tree, renaming, moving, copying and deleting', () => {
+  // Until 0.25 the folders of a request stood in its name, and its query in its address.
+  const old = readStore({ collections: [{ id: 'c', name: 'C', requests: [{ id: '1', name: 'Orders / Old / One', url: 'a.test?x=1', params: [{ key: 'y', value: '2' }] }, { id: '2', name: 'Two' }, { id: '3', name: 'Orders / Three' }] }, { id: 'd', name: 'D' }], open: [{ id: '1', name: 'Orders / Old / One', url: 'b.test' }] });
+  assert.ok(old);
+  const [one] = old.collections[0].requests;
+  assert.deepEqual([one.folder, one.name, one.url, one.params.map((p) => p.key)], ['Orders / Old', 'One', 'a.test', ['x', 'y']]);
+  const tree = folderTree(old.collections[0].requests);
+  assert.deepEqual([tree.requests.map((r) => r.name), tree.folders[0].path, tree.folders[0].folders[0].path, folderSize(tree.folders[0])], [['Two'], 'Orders', 'Orders / Old', 2]);
+  assert.equal(folderPath(' a/ b //'), 'a / b');
+
+  const renamed = renameFolder(old, 'c', 'Orders', 'Sales');
+  assert.deepEqual(renamed.collections[0].requests.map((r) => r.folder), ['Sales / Old', undefined, 'Sales']);
+  assert.deepEqual([renamed.open[0].folder, renamed.open[0].url], ['Sales / Old', 'b.test'], 'what is not saved stays in the tab');
+
+  const moved = moveRequest(old, '1', { name: 'First', folder: '', collection: 'd' });
+  assert.deepEqual(moved.collections.map((c) => c.requests.map((r) => r.name)), [['Two', 'Three'], ['First']]);
+  assert.deepEqual([moved.collections[1].requests[0].url, moved.open[0].url, moved.open[0].name, moved.open[0].folder], ['a.test', 'b.test', 'First', undefined]);
+
+  assert.deepEqual(duplicateRequest(old, '2').collections[0].requests.map((r) => r.name), ['One', 'Two', 'Two copy', 'Three']);
+  assert.deepEqual(deleteFolder(old, 'c', 'Orders').collections[0].requests.map((r) => r.name), ['Two']);
+});
+
+test('folders, descriptions, GraphQL and XML survive an export', () => {
+  const requests = [
+    newDraft({ name: 'A', folder: 'X / Y', method: 'POST', url: 'a.test', bodyType: 'graphql', text: '{a}', variables: '{"b":1}', params: [{ on: true, key: 'q', value: '1', note: 'why' }] }),
+    newDraft({ name: 'B', method: 'POST', url: 'a.test', bodyType: 'text', text: '<a/>', textKind: 'xml' }),
+  ];
+  const file = toPostman({ id: 'c', name: 'C', requests }) as { item: { name: string; item: { name: string }[] }[] };
+  assert.deepEqual([file.item[0].name, file.item[0].item[0].name], ['X', 'Y']);
+  const again = read(file).collections[0].requests;
+  assert.deepEqual(again.map((d) => ({ ...d, id: '' })), requests.map((d) => ({ ...d, id: '' })));
+});
+
+test('a secret typed in the address does not leave datacc, and comes back from the page around it', () => {
+  const d = newDraft({ ...readAddress('http://a.test/x?token=hunter2&page=2', []) });
+  const store = { ...emptyStore(), collections: [{ id: 'c', name: 'C', requests: [d] }] };
+  const out = withoutSecrets(store);
+  assert.doesNotMatch(JSON.stringify([out, toPostman(store.collections[0])]), /hunter2/);
+  assert.match(JSON.stringify(out), /page=2/);
+  assert.deepEqual(fromHost(store, readStore(JSON.parse(JSON.stringify(out)))!), store);
+});
+
+test('the look of the screen is kept', () => {
+  const store = readStore({ ...emptyStore(), beside: true, code: 'go' });
+  assert.deepEqual([store?.beside, store?.code], [true, 'go']);
 });

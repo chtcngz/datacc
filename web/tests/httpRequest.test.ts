@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildRequest, fillIn, fromCurl, jsonParts, newDraft, NO_AUTH, prettyJson, sizeText, toCurl, type HttpDraft, type HttpRow } from '../src/httpRequest.ts';
+import { addressOf, buildRequest, fillIn, fromCurl, jsonParts, newDraft, NO_AUTH, prettyJson, readAddress, rowsToText, sizeText, textToRows, toCurl, type HttpDraft, type HttpRow } from '../src/httpRequest.ts';
 
 const row = (key: string, value: string, more: Partial<HttpRow> = {}): HttpRow => ({ on: true, key, value, ...more });
 const build = (patch: Partial<HttpDraft>, vars: Record<string, string> = {}) => {
@@ -111,3 +111,54 @@ test('JSON is formatted without touching its values', () => {
 });
 
 test('sizes', () => assert.deepEqual([sizeText(12), sizeText(2048), sizeText(3 << 20)], ['12 B', '2.0 KB', '3.0 MB']));
+
+test('the address and the params are two views of the same thing', () => {
+  // What is typed stays under the cursor as it is, whatever it is.
+  const typed = ['', 'x', 'x?', 'x?a', 'x?a=', 'x?a=1&', 'x?a=1&&b', 'x??a', 'x?a=1#h', 'x?#h', 'x#h?a=1', '{{base}}/o?q={{who}}&p=%C5%9F+1%', 'x?a=b=c'];
+  const off = row('off', '1', { on: false, note: 'n' });
+  for (const text of typed) {
+    const read = readAddress(text, [off]);
+    assert.equal(addressOf(read), text);
+    assert.deepEqual(read.params[0], off, text);
+    assert.equal(addressOf(readAddress(text, read.params)), text, 'twice');
+  }
+  const read = readAddress('x?a=1&b=%C5%9F+2', []);
+  assert.equal(read.url, 'x');
+  assert.deepEqual(read.params.map((p) => [p.key, p.value]), [['a', '1'], ['b', 'ş 2']]);
+  assert.equal(addressOf({ url: 'x', params: [row('q', 'a b&{{who}}'), off] }), 'x?q=a%20b%26{{who}}');
+});
+
+test('a description stays with its param while the address is typed', () => {
+  const had = [row('a', '1', { note: 'first' }), row('off', '1', { on: false }), row('b', '2', { note: 'second' })];
+  const next = readAddress('x?a=1&b=23', had).params;
+  assert.deepEqual(next.map((p) => [p.key, p.value, p.note]), [['a', '1', 'first'], ['off', '1', undefined], ['b', '23', 'second']]);
+  assert.deepEqual(readAddress('x?b=2', had).params.map((p) => [p.key, p.note]), [['b', 'second'], ['off', undefined]]);
+});
+
+test('what is typed in the address is sent as it is, a row of the table escaped', () => {
+  const typed = readAddress('http://a.test/s?q=a+b&x=%2F', []);
+  assert.equal(build({ ...typed, params: [...typed.params, row('r', '%2F+')] }).payload.url, 'http://a.test/s?q=a+b&x=%2F&r=%252F%2B');
+});
+
+test('rows as one text and back', () => {
+  const rows = [row('Accept', 'a/b', { note: 'n' }), row('X', 'http://y:1', { on: false }), row('gone', '')];
+  const text = rowsToText(rows);
+  assert.equal(text, 'Accept: a/b\n// X: http://y:1\ngone: ');
+  assert.deepEqual(textToRows(text, rows), rows);
+  assert.deepEqual(textToRows('Accept: c\n\n//New:1\nbare', rows), [row('Accept', 'c', { note: 'n' }), row('New', '1', { on: false }), row('bare', '')]);
+  const typed = readAddress('x?a=1+2', []).params;
+  assert.equal(textToRows('a: 3', typed)[0].raw, undefined, 'no longer what the address says');
+});
+
+test('a GraphQL body: the query, its variables as they are written', () => {
+  const { payload } = build({ url: 'a.test', method: 'POST', bodyType: 'graphql', text: 'query { a(id: "{{id}}") }', variables: '{"n": 12345678901234567890}' }, { id: '7' });
+  assert.equal(payload.text, '{"query":"query { a(id: \\"7\\") }","variables":{\n  "n": 12345678901234567890\n}}');
+  assert.deepEqual(payload.headers, [{ name: 'Content-Type', value: 'application/json' }]);
+  assert.match(String(buildRequest(newDraft({ url: 'a.test', bodyType: 'graphql', text: '{a}', variables: '[1]' }), {})), /not a JSON object/);
+  assert.match(String(buildRequest(newDraft({ url: 'a.test', bodyType: 'graphql' }), {})), /Write a GraphQL query/);
+});
+
+test('XML and other texts are sent with their type', () => {
+  assert.equal(build({ url: 'a.test', bodyType: 'text', text: '<a/>', textKind: 'xml' }).payload.headers[0].value, 'application/xml');
+  assert.equal(build({ url: 'a.test', bodyType: 'text', text: 'a' }).payload.headers[0].value, 'text/plain; charset=utf-8');
+});
