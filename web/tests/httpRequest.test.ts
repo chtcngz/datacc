@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addressOf, buildRequest, fillIn, fromCurl, jsonParts, newDraft, NO_AUTH, prettyJson, readAddress, rowsToText, sizeText, textToRows, toCurl, type HttpDraft, type HttpRow } from '../src/httpRequest.ts';
+import { addressOf, buildRequest, fillIn, fromCurl, jsonParts, newDraft, NO_AUTH, pathRows, prettyJson, readAddress, rowsToText, sizeText, textToRows, toCurl, type HttpDraft, type HttpRow } from '../src/httpRequest.ts';
 
 const row = (key: string, value: string, more: Partial<HttpRow> = {}): HttpRow => ({ on: true, key, value, ...more });
 const build = (patch: Partial<HttpDraft>, vars: Record<string, string> = {}) => {
@@ -161,4 +161,13 @@ test('a GraphQL body: the query, its variables as they are written', () => {
 test('XML and other texts are sent with their type', () => {
   assert.equal(build({ url: 'a.test', bodyType: 'text', text: '<a/>', textKind: 'xml' }).payload.headers[0].value, 'application/xml');
   assert.equal(build({ url: 'a.test', bodyType: 'text', text: 'a' }).payload.headers[0].value, 'text/plain; charset=utf-8');
+});
+
+test('a {name} in the address takes its value from the path rows', () => {
+  const url = '{{base}}/orders/{id}/items/{sku}?x={y}';
+  const path = [row('id', '{{one}}'), row('sku', 'a/b {id}')];
+  assert.equal(build({ url, path }, { base: 'http://a.test', one: '7' }).payload.url, 'http://a.test/orders/7/items/a%2Fb%20%7Bid%7D?x={y}');
+  assert.deepEqual(pathRows({ url, path: [row('sku', 'a')] }), [row('id', ''), row('sku', 'a')]);
+  assert.match(String(buildRequest(newDraft({ url, path: [row('id', '1')] }), {})), /^Give sku a value/);
+  assert.deepEqual(pathRows({ url: 'http://a.test/{{base}}/x' }), []);
 });

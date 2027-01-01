@@ -88,7 +88,7 @@ export function HttpCollections({ collections, active, searching, actions }: { c
   return (
     <>
       {collections.map((c) => (
-        <div key={c.id}>
+        <div key={c.id} id={`http-collection-${c.id}`}>
           {row(c.id, c.name, 0, 'Collection', () => actions.collection(c))}
           {(searching || !closed.has(c.id)) && (c.requests.length ? inside(c, folderTree(c.requests), 1) : <p className="http-none">No requests yet.</p>)}
         </div>

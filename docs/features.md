@@ -68,6 +68,8 @@ The full list, screen by screen. A short tour with pictures is in the [README](.
 - Search in an answer, or filter JSON with a path: `$.items[*].id`, `$..id`, `$.items[?(@.price > 50)]`.
 - Any request as code: cURL, PowerShell, JavaScript, Python and Go. Logins are hidden on the screen and are in what is copied.
 - Paste a `curl` command into the address. Import Postman collections and environments, and export them (without passwords and tokens; addresses and bodies are exported as they are). Scripts of a collection are not run.
+- Import an OpenAPI 3 or Swagger 2 document (JSON): a request for each operation, in folders by its tag, with an example of its body and a description of each parameter. A login it asks for becomes a variable (`{{token}}`).
+- A `{name}` in the path of an address has its value under Params.
 - `{{name}}` takes its value from the chosen environment.
 - Requests go out from datacc, not from the browser: no CORS, and services of the same Docker network are reached by their names. `HTTP_CLIENT=false` turns it off where people who open datacc should not reach that network.
 - Collections and history are in memory, as everything else: export what you want to keep. Up to 10 MB of an answer, 20 MB of a file.

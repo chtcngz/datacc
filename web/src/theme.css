@@ -6364,6 +6364,20 @@ button.col-sort-icon:hover {
 .http-rows.with-notes .http-row {
   grid-template-columns: 32px minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.3fr) auto;
 }
+.http-rows.http-path-rows {
+  margin-bottom: 8px;
+}
+.http-rows.http-path-rows .http-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.3fr);
+}
+.http-path-name {
+  overflow: hidden;
+  padding: 0 9px;
+  align-content: center;
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .http-row > * + * {
   border-left: 1px solid var(--border-subtle);
 }

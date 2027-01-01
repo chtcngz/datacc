@@ -46,6 +46,8 @@ export interface HttpDraft {
   /** Without what is after its "?": that is in the params. See addressOf. */
   url: string;
   params: HttpRow[];
+  /** Values for the {names} in the address. */
+  path?: HttpRow[];
   headers: HttpRow[];
   auth: HttpAuth;
   bodyType: (typeof BODY_TYPES)[number];
@@ -59,6 +61,8 @@ export interface HttpDraft {
   timeoutSec: number;
   noRedirects: boolean;
   skipVerify: boolean;
+  /** Made from a service's document: what it is there, and a sign of how it was then. See httpService.ts. */
+  made?: { key: string; print: string };
 }
 
 /** POST /api/http/send */
@@ -146,6 +150,14 @@ export function addressOf(d: Pick<HttpDraft, 'url' | 'params'>): string {
   return url + (url.includes('?') ? (/[?&]$/.test(url) ? '' : '&') : '?') + query + hash;
 }
 
+const PATH_NAME = /(?<!\{)\{([^{}/?#]+)\}(?!\})/g;
+
+/** The rows for the {names} in an address: those it has, and an empty one for each other. */
+export function pathRows(d: Pick<HttpDraft, 'url' | 'path'>): HttpRow[] {
+  const names = new Set([...cutHash(d.url)[0].split('?')[0].matchAll(PATH_NAME)].map((m) => m[1]));
+  return [...names].map((key) => d.path?.find((r) => r.key === key) ?? { on: true, key, value: '' });
+}
+
 const decoded = (text: string): string => {
   try {
     return decodeURIComponent(text.replace(/\+/g, ' '));
@@ -217,7 +229,13 @@ export function buildRequest(d: HttpDraft, vars: Variables): { payload: HttpPayl
   const fill = (text: string) => fillIn(text, vars, missing);
   const rows = (list: HttpRow[]) => list.filter((r) => r.on && r.key.trim()).map((r) => ({ ...r, key: fill(r.key.trim()), value: fill(r.value) }));
 
-  let address = fill(d.url.trim());
+  const inPath = pathRows(d);
+  const empty = inPath.find((r) => !r.value.trim());
+  if (empty) return `Give ${empty.key} a value under Params: it is part of the address.`;
+  const given = new Map(inPath.map((r) => [r.key, encodeURIComponent(fill(r.value))]));
+  const [before, ...after] = d.url.trim().split(/(?=[?#])/);
+  // In this order: a value that looks like a {name} stays what it is.
+  let address = before.split(/((?<!\{)\{[^{}/?#]+\}(?!\}))/).map((part, i) => (i % 2 ? given.get(part.slice(1, -1)) ?? part : fill(part))).join('') + fill(after.join(''));
   if (!address) return 'Enter an address.';
   // What was typed in the address is sent as it is, a row of the table with its signs escaped.
   const query = d.params.filter(inQuery).map((r) => (r.raw !== undefined ? fill(r.raw) : `${encodeURIComponent(fill(r.key.trim()))}=${encodeURIComponent(fill(r.value))}`));

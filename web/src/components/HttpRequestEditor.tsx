@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { JsonEditor } from './JsonEditor';
-import { prettyJson, type HttpAuth, type HttpDraft } from '../httpRequest';
-import { HttpRows, MAX_FILE, readHttpFile } from './HttpRows';
+import { pathRows, prettyJson, type HttpAuth, type HttpDraft } from '../httpRequest';
+import { HttpPathRows, HttpRows, MAX_FILE, readHttpFile } from './HttpRows';
 
 export type HttpPart = 'params' | 'headers' | 'auth' | 'body' | 'options';
 
@@ -27,9 +27,10 @@ const RAW_LABEL = { json: 'JSON', text: 'Text', xml: 'XML', html: 'HTML', javasc
 
 export function HttpRequestEditor({ draft, part, onPart, onChange }: HttpRequestEditorProps) {
   const [problem, setProblem] = useState('');
+  const inPath = pathRows(draft);
   const count = (rows: { on: boolean; key: string }[]) => rows.filter((r) => r.on && r.key).length;
   const parts: [HttpPart, string, number | boolean][] = [
-    ['params', 'Params', count(draft.params)],
+    ['params', 'Params', count(draft.params) + inPath.length],
     ['auth', 'Authorization', draft.auth.type !== 'none'],
     ['headers', 'Headers', count(draft.headers)],
     ['body', 'Body', draft.bodyType !== 'none'],
@@ -65,7 +66,12 @@ export function HttpRequestEditor({ draft, part, onPart, onChange }: HttpRequest
       </div>
 
       <div className="http-part">
-        {part === 'params' && <HttpRows label="Params" rows={draft.params} notes bulk onChange={(params) => onChange({ params })} />}
+        {part === 'params' && (
+          <>
+            {inPath.length > 0 && <HttpPathRows rows={inPath} onChange={(path) => onChange({ path })} />}
+            <HttpRows label="Params" rows={draft.params} notes bulk onChange={(params) => onChange({ params })} />
+          </>
+        )}
         {part === 'headers' && <HttpRows label="Headers" rows={draft.headers} notes bulk onChange={(headers) => onChange({ headers })} />}
         {part === 'auth' && (
           <div className="form-grid http-narrow">
