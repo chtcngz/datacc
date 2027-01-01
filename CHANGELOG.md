@@ -3,6 +3,13 @@
 All notable changes to **datacc** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.27.0](https://github.com/chtcngz/datacc/compare/v0.26.0...v0.27.0) (2027-01-01)
+
+
+### Features
+
+* **web:** requests from a service's OpenAPI document ([#104](https://github.com/chtcngz/datacc/issues/104)) ([3ccfbb9](https://github.com/chtcngz/datacc/commit/3ccfbb981181db7a10800d9ed3e2a15e068216c8))
+
 ## [0.26.0](https://github.com/chtcngz/datacc/compare/v0.25.0...v0.26.0) (2026-12-31)
 
 
