@@ -153,3 +153,24 @@ export function HttpRows({ rows, onChange, label, files, secrets, notes, bulk, o
     </div>
   );
 }
+
+/** The values for the {names} in the address, which are written there and not here. */
+export function HttpPathRows({ rows, onChange }: { rows: HttpRow[]; onChange: (rows: HttpRow[]) => void }) {
+  const set = (i: number, patch: Partial<HttpRow>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  return (
+    <div className="http-rows http-path-rows with-notes" role="group" aria-label="Path">
+      <div className="http-row http-row-head">
+        <span>In the path</span>
+        <span>Value</span>
+        <span>Description</span>
+      </div>
+      {rows.map((r, i) => (
+        <div key={r.key} className="http-row">
+          <span className="http-path-name" title={r.key}>{`{${r.key}}`}</span>
+          <input className="input" placeholder="Needed" aria-label={`Path: ${r.key}`} spellCheck={false} autoComplete="off" value={r.value} onChange={(e) => set(i, { value: e.target.value })} />
+          <input className="input http-row-note" placeholder="Description" aria-label={`Path: description of ${r.key}`} autoComplete="off" value={r.note ?? ''} onChange={(e) => set(i, { note: e.target.value || undefined })} />
+        </div>
+      ))}
+    </div>
+  );
+}

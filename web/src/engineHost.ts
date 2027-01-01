@@ -1,3 +1,4 @@
+import { hostService, type HostService } from './httpService.ts';
 import { ENGINES } from './engines.ts';
 import { isReadOnlySql } from './sqlStatement.ts';
 import type { EngineMode } from './types';
@@ -74,6 +75,22 @@ export function onHostSql(open: (sql: HostSql) => boolean): () => void {
     if (!sql || (sql.id !== last && !open(sql))) return;
     last = sql.id;
     host.postMessage({ type: 'sql-opened', id: sql.id, ran: sql.run }, '*');
+  };
+  window.addEventListener('message', heard);
+  return () => window.removeEventListener('message', heard);
+}
+
+/** Whether a program around datacc gives it the services of a workspace. */
+export const hasHost = host !== null;
+export const tellHost = (message: { type: string } & Record<string, unknown>): void => host?.postMessage(message, '*');
+
+/** Gives open each service whose requests the program around datacc wants shown, once. Returns what ends it. */
+export function onHostService(open: (service: HostService) => boolean): () => void {
+  if (!host) return () => {};
+  let last = '';
+  const heard = (event: MessageEvent) => {
+    const service = event.source === host ? hostService(event.data) : null;
+    if (service && service.id !== last && open(service)) last = service.id;
   };
   window.addEventListener('message', heard);
   return () => window.removeEventListener('message', heard);

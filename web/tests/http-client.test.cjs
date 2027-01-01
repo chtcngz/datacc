@@ -108,7 +108,7 @@ window.fetch = async (url, init) => {
   .then((x) => { const r = new XMLHttpRequest(); r.open("POST", "/"); r.send(JSON.stringify(x)); });
 `;
 
-async function show(t, contents) {
+async function pageOf(contents) {
   const web = path.join(__dirname, "..");
   const built = await esbuild.build({
     stdin: { contents, resolveDir: web, loader: "tsx" },
@@ -117,8 +117,9 @@ async function show(t, contents) {
   const js = built.outputFiles[0].text.replaceAll("</script", "<\\/script");
   const css = fs.readFileSync(path.join(web, "src/theme.css"), "utf8");
   const view = fs.readFileSync(path.join(web, "public/panels/json-view.js"), "utf8");
-  return JSON.parse(await runPage(t, `<!DOCTYPE html><html data-theme="dark"><meta charset="utf-8"><style>${css}</style><div id="pane" style="height:700px"></div><script>${view}</script><script>${js}</script></html>`));
+  return `<!DOCTYPE html><html data-theme="dark"><meta charset="utf-8"><style>${css}</style><div id="pane" style="height:700px"></div><script>${view}</script><script>${js}</script></html>`;
 }
+const show = async (t, contents) => JSON.parse(await runPage(t, await pageOf(contents)));
 
 test("the API client's screen", { skip: !hasBrowser }, async (t) => {
   const seen = await show(t, entry);
@@ -176,4 +177,73 @@ const Screen = ({ hidden }) => <div className="ide-body" style={{ width: 600, he
 
 test("a splitter of the screen behind takes no clicks", { skip: !hasBrowser }, async (t) => {
   assert.deepEqual(await show(t, behind), [true, false]);
+});
+
+// Rıhtım around datacc: it gives a service, which waits for the requests kept there, and is asked for it again.
+const inside = `
+import React, { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { HttpWorkspace } from "./src/components/HttpWorkspace";
+import { onHostService } from "./src/engineHost";
+window.fetch = async (url, init) => {
+  if (String(url).includes("/http/send")) { parent.postMessage({ type: "test-sent", sent: JSON.parse(init.body) }, "*"); }
+  return new Response(JSON.stringify(String(url).includes("/http/send") ? { status: 200, headers: [], text: "{}", data: "", url: "", proto: "", size: 2, durationMs: 1 } : null), { headers: { "Content-Type": "application/json" } });
+};
+function Page() {
+  const [service, setService] = useState(null);
+  useEffect(() => onHostService((s) => { setService(s); return true; }), []);
+  return <HttpWorkspace hidden={false} showExplorer service={service} />;
+}
+createRoot(document.querySelector("#pane")).render(<Page />);
+`;
+test("a service given by the program around datacc", { skip: !hasBrowser }, async (t) => {
+  const page = await pageOf(inside);
+  const seen = await show(t, `
+const wait = (ms = 80) => new Promise((done) => setTimeout(done, ms));
+(async () => {
+  const frame = document.createElement("iframe"), heard = [];
+  frame.style.cssText = "width:1200px;height:700px";
+  const document_ = { openapi: "3.0.1", paths: { "/orders/{id}": { get: { tags: ["orders"], parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer" } }] } } } };
+  const give = (id, paths = document_.paths) => frame.contentWindow.postMessage({ type: "http-open", id, source: "shop/orders", name: "orders", base: "http://orders:8080", document: { openapi: "3.0.1", paths } }, "*");
+  const keptStore = { collections: [{ id: "k", name: "Kept", requests: [] }], environments: [], history: [] };
+  addEventListener("message", async (e) => {
+    heard.push(e.data);
+    // The service is given before the kept requests are: it must not be lost with them.
+    if (e.data.type === "http-load") { give("1"); await wait(300); frame.contentWindow.postMessage({ type: "http-store", store: keptStore }, "*"); }
+  });
+  frame.src = URL.createObjectURL(new Blob([${JSON.stringify(page).replaceAll("</script", "<\\/script")}], { type: "text/html" })) + "#engines=host";
+  document.querySelector("#pane").append(frame);
+  for (let i = 0; i < 60 && !heard.some((m) => m.type === "http-opened"); i++) await wait();
+  await wait();
+  const $ = (q) => frame.contentDocument.querySelector(q), all = (q) => [...frame.contentDocument.querySelectorAll(q)];
+  const click = async (e) => { e.click(); await wait(); };
+  const button = (text) => all("button").find((b) => b.textContent.trim() === text);
+  const out = { tree: all(".http-items .http-item-name").map((e) => e.textContent), notice: $(".http-note").textContent.trim() };
+  await click($('.http-item-open[title="http://orders:8080/orders/{id}"]'));
+  await click(button("Send"));
+  out.refused = $(".http-answer").textContent;
+  const field = $('[aria-label="Path: id"]');
+  Object.getOwnPropertyDescriptor(frame.contentWindow.HTMLInputElement.prototype, "value").set.call(field, "42");
+  field.dispatchEvent(new frame.contentWindow.Event("input", { bubbles: true })); await wait();
+  await click(button("Send"));
+  out.sent = heard.filter((m) => m.type === "test-sent").map((m) => m.sent.url);
+  await click($('[aria-label="Collection orders: more"]'));
+  await click(button("Update from the service"));
+  out.refresh = heard.find((m) => m.type === "http-refresh");
+  give("2", { ...document_.paths, "/health": { get: {} } });
+  await wait(900);
+  out.opened = heard.filter((m) => m.type === "http-opened");
+  out.saved = heard.filter((m) => m.type === "http-save").at(-1)?.store.collections.map((c) => [c.name, c.source, c.requests.length]);
+  return out;
+})().then((x) => x, (e) => ({ error: String(e && e.stack || e) }))
+  .then((x) => { const r = new XMLHttpRequest(); r.open("POST", "/"); r.send(JSON.stringify(x)); });
+`);
+  assert.equal(seen.error, undefined);
+  assert.deepEqual(seen.tree, ["Kept", "orders", "orders", "/orders/{id}"]);
+  assert.match(seen.notice, /^orders: 1 request from the service\./);
+  assert.match(seen.refused, /Give id a value under Params/);
+  assert.deepEqual(seen.sent, ["http://orders:8080/orders/42"]);
+  assert.deepEqual(seen.refresh, { type: "http-refresh", source: "shop/orders" });
+  assert.deepEqual(seen.opened.map((m) => [m.id, m.requests, m.added, m.fresh]), [["1", 1, 1, true], ["2", 2, 1, false]]);
+  assert.deepEqual(seen.saved, [["Kept", null, 0], ["orders", "shop/orders", 2]]);
 });

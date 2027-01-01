@@ -1,9 +1,12 @@
-import { addressOf, AUTH_TYPES, BODY_TYPES, newDraft, newId, NO_AUTH, TEXT_KINDS, tidyDraft, type HttpAuth, type HttpDraft, type HttpFile, type HttpRow, type TextKind, type Variables } from './httpRequest.ts';
+import { readOpenApi } from './openApi.ts';
+import { addressOf, AUTH_TYPES, BODY_TYPES, newDraft, newId, NO_AUTH, pathRows, TEXT_KINDS, tidyDraft, type HttpAuth, type HttpDraft, type HttpFile, type HttpRow, type TextKind, type Variables } from './httpRequest.ts';
 
 export interface HttpCollection {
   id: string;
   name: string;
   requests: HttpDraft[];
+  /** The service it was made from. See httpService.ts. */
+  source?: string;
 }
 export interface HttpEnvironment {
   id: string;
@@ -68,9 +71,12 @@ function readDraft(v: Loose): HttpDraft {
   return withFolder(tidyDraft(newDraft({
     id: text(v.id) || newId(),
     name: text(v.name),
+    ...(text(v.folder) ? { folder: text(v.folder) } : {}),
     method: text(v.method) || 'GET',
     url: text(v.url),
     params: readRows(v.params),
+    ...(list(v.path).length ? { path: readRows(v.path) } : {}),
+    ...(isObject(v.made) && text(v.made.key) ? { made: { key: text(v.made.key), print: text(v.made.print) } } : {}),
     headers: readRows(v.headers),
     auth: {
       type: one(auth.type, AUTH_TYPES, 'none'),
@@ -100,7 +106,7 @@ export function readStore(value: unknown): HttpStore | null {
   if (!open.length) open.push(newDraft());
   const active = text(value.active);
   return {
-    collections: list(value.collections).map((c) => ({ id: text(c.id) || newId(), name: text(c.name) || 'Collection', requests: list(c.requests).map(readDraft) })),
+    collections: list(value.collections).map((c) => ({ id: text(c.id) || newId(), name: text(c.name) || 'Collection', requests: list(c.requests).map(readDraft), ...(text(c.source) ? { source: text(c.source) } : {}) })),
     environments: list(value.environments).map((e) => ({ id: text(e.id) || newId(), name: text(e.name) || 'Environment', vars: readRows(e.vars) })),
     environment: text(value.environment),
     history: list(value.history)
@@ -148,6 +154,7 @@ export function draftWithoutSecrets(d: HttpDraft): HttpDraft {
     auth: { ...d.auth, token: hide(d.auth.token), password: hide(d.auth.password), keyValue: hide(d.auth.keyValue) },
     headers: hideRows(d.headers),
     params: hideRows(d.params),
+    ...(d.path ? { path: hideRows(d.path) } : {}),
     form: hideRows(d.form),
   };
 }
@@ -176,6 +183,7 @@ export function fromHost(store: HttpStore, kept: HttpStore): HttpStore {
       auth: { ...d.auth, token: d.auth.token || auth.token, password: d.auth.password || auth.password, keyValue: d.auth.keyValue || auth.keyValue },
       headers: rows(d.headers, own.headers),
       params: rows(d.params, own.params),
+      ...(d.path ? { path: rows(d.path, own.path ?? []) } : {}),
       form: rows(d.form, own.form),
       ...(d.file ? { file: file(d.file, own.file) } : {}),
     };
@@ -328,11 +336,14 @@ function postmanRequest(name: string, v: unknown, inherited: HttpAuth): HttpDraf
   const url = isObject(r.url) ? r.url : { raw: r.url };
   const raw = text(url.raw);
   const params = postmanRows(url.query);
+  const path = postmanRows(url.variable);
   const d = newDraft({
     name,
     method: text(r.method) || 'GET',
-    url: params.length ? raw.replace(/\?[^#]*/, '') : raw,
+    // Postman writes /:id where the rest of the world writes /{id}.
+    url: (params.length ? raw.replace(/\?[^#]*/, '') : raw).replace(/\/:([^/?#{}:]+)(?=[/?#]|$)/g, (all, key: string) => (path.some((r) => r.key === key) ? `/{${key}}` : all)),
     params,
+    ...(path.length ? { path } : {}),
     headers: postmanRows(r.header),
     auth: postmanAuth(r.auth, inherited),
   });
@@ -380,7 +391,7 @@ export function readImport(content: string): { collections: HttpCollection[]; en
   } catch {
     return 'This file is not JSON.';
   }
-  if (!isObject(v)) return 'This file is neither a collection nor an environment.';
+  if (!isObject(v)) return 'This file is neither a collection, an environment nor an OpenAPI document.';
   if (Array.isArray(v.collections)) {
     const own = readStore(v);
     if (own) return { collections: own.collections, environments: own.environments, notes: [] };
@@ -389,7 +400,16 @@ export function readImport(content: string): { collections: HttpCollection[]; en
     const vars = list(v.values).map((x) => ({ on: x.enabled !== false, key: text(x.key), value: text(x.value), ...(x.type === 'secret' ? { secret: true } : {}) }));
     return { collections: [], environments: [{ id: newId(), name: text(v.name) || 'Environment', vars }], notes: [] };
   }
-  if (!Array.isArray(v.item)) return 'This file is neither a collection nor an environment.';
+  const api = readOpenApi(v);
+  if (api) {
+    const name = api.title || 'Collection';
+    return {
+      collections: [{ id: newId(), name, requests: api.requests.map((r) => r.draft) }],
+      environments: api.variables.length ? [{ id: newId(), name, vars: api.variables }] : [],
+      notes: api.skipped ? [`${api.skipped} operations could not be read.`] : [],
+    };
+  }
+  if (!Array.isArray(v.item)) return 'This file is neither a collection, an environment nor an OpenAPI document.';
   const requests: HttpDraft[] = [];
   let scripts = 0;
   const walk = (items: Loose[], folder: string, auth: HttpAuth) => {
@@ -461,9 +481,12 @@ function postmanItem(d: HttpDraft): object {
               ? { mode: 'graphql', graphql: { query: d.text, variables: d.variables ?? '' } }
               : undefined;
   const params = d.params.filter((p) => p.key);
+  // As Postman writes them; one that is not a whole part of the path has no form there.
+  const path = pathRows(d).filter((r) => d.url.split(/[?#]/)[0].split('/').includes(`{${r.key}}`));
+  const raw = addressOf({ ...d, url: d.url.replace(/\/\{([^{}/?#]+)\}(?=[/?#]|$)/g, '/:$1') });
   return {
     name: draftName(d),
-    request: { method: d.method, header: outRows(d.headers), url: { raw: addressOf(d), ...(params.length ? { query: outRows(params) } : {}) }, ...(auth ? { auth } : {}), ...(body ? { body } : {}) },
+    request: { method: d.method, header: outRows(d.headers), url: { raw, ...(params.length ? { query: outRows(params) } : {}), ...(path.length ? { variable: outRows(path) } : {}) }, ...(auth ? { auth } : {}), ...(body ? { body } : {}) },
   };
 }
 

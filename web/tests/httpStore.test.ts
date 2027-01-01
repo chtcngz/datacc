@@ -12,7 +12,8 @@ const read = (value: unknown) => {
 };
 
 test('a saved store is read back as it was, and nonsense does no harm', () => {
-  const d = newDraft({ url: 'a.test', headers: [{ on: false, key: 'a', value: 'b' }] });
+  // 0.26.0 lost the folder here: after a reload every request was outside its folder.
+  const d = newDraft({ url: 'a.test', folder: 'Orders / Old', headers: [{ on: false, key: 'a', value: 'b' }] });
   const store = saveDraft({ ...openDraft(emptyStore(), d), collections: [{ id: 'c', name: 'C', requests: [] }] }, d, 'c');
   assert.deepEqual(readStore(JSON.parse(JSON.stringify(store))), store);
   assert.equal(readStore(null), null);
@@ -188,4 +189,12 @@ test('a secret typed in the address does not leave datacc, and comes back from t
 test('the look of the screen is kept', () => {
   const store = readStore({ ...emptyStore(), beside: true, code: 'go' });
   assert.deepEqual([store?.beside, store?.code], [true, 'go']);
+});
+
+test("path variables go to Postman's file as it writes them, and come back", () => {
+  const d = newDraft({ name: 'Get', url: 'http://a.test:8080/orders/{id}', path: [{ on: true, key: 'id', value: '7', note: 'its number' }] });
+  const file = toPostman({ id: 'c', name: 'C', requests: [d] });
+  assert.match(JSON.stringify(file), /"raw":"http:\/\/a\.test:8080\/orders\/:id"/);
+  const back = read(file).collections[0].requests[0];
+  assert.deepEqual([back.url, back.path], [d.url, d.path]);
 });

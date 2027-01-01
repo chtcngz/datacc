@@ -15,7 +15,7 @@ One Go program (`cmd/server`) with a React page inside it; Rıhtım shows it in 
 | Redis | `internal/redis` (client of our own) | `components/Redis*.tsx`, `redis*.ts` | 5.8 |
 | Kafka, NATS | `internal/kafka`, `internal/natsstudio` | `components/{Kafka,Nats}*.tsx`, `web/public/panels/{kafka,nats}` | 5.9, 5.10 |
 | SSH tunnel of all four | `internal/sshtunnel` (`sshtest`: a server for tests) | `ssh.ts`, `components/{SshForm,HostKeyDialog}.tsx` | 5.2.1 |
-| API client | `internal/httpclient` | `components/Http*.tsx`, `http*.ts` (`httpRequest`: the request and curl, `httpStore`: collections, `httpAnswer`: cookies and the filter, `httpCode`: as code) | 5.11 |
+| API client | `internal/httpclient` | `components/Http*.tsx`, `http*.ts` (`httpRequest`: the request and curl, `httpStore`: collections, `httpAnswer`: cookies and the filter, `httpCode`: as code); `openApi.ts`, `httpService.ts`: requests from a service's OpenAPI document | 5.11, 5.12 |
 | In Rıhtım's frame | `internal/api/origin.go` | `palette.ts`, `panelAddress.ts` | 4, 5.12 |
 | Colors, sizes | | `theme.css`, `palettes.css` | |
 

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import { fetchHttpStore, saveHttpStore, sendHttp } from '../api';
-import { addressOf, buildRequest, draftTitle, fromCurl, newDraft, newId, tidyDraft, type HttpDraft } from '../httpRequest';
+import { hasHost, tellHost } from '../engineHost';
+import { addressOf, buildRequest, draftTitle, fromCurl, newDraft, newId, pathRows, tidyDraft, type HttpDraft } from '../httpRequest';
 import {
   addImport,
   addPast,
@@ -29,6 +30,7 @@ import {
   type HttpFolder,
   type HttpStore,
 } from '../httpStore';
+import { openedText, openService, type HostService } from '../httpService';
 import { triggerBlobDownload } from '../sqlPreview';
 import { HttpAnswerView, type HttpOutcome } from './HttpAnswerView';
 import { HttpCode } from './HttpCode';
@@ -51,9 +53,11 @@ type Dialog =
   | { kind: 'close' | 'remove'; what: string; run: () => void };
 
 /** The API client: requests sent by datacc itself, with collections, environments and a history. */
-export function HttpWorkspace({ hidden, showExplorer }: { hidden: boolean; showExplorer: boolean }) {
+export function HttpWorkspace({ hidden, showExplorer, service = null }: { hidden: boolean; showExplorer: boolean; service?: HostService | null }) {
   const [store, setStore] = useState<HttpStore>(emptyStore);
   const [ready, setReady] = useState(false);
+  // The requests kept outside came, or will not: what is added before them would be lost.
+  const [settled, setSettled] = useState(!host);
   const [list, setList] = useState<'collections' | 'history'>('collections');
   const [search, setSearch] = useState('');
   const [outcomes, setOutcomes] = useState<Record<string, HttpOutcome>>({});
@@ -77,6 +81,7 @@ export function HttpWorkspace({ hidden, showExplorer }: { hidden: boolean; showE
       const msg = event.data as { type?: string; store?: unknown } | null;
       if (event.source !== host || msg?.type !== 'http-store') return;
       hostRead.current = true;
+      setSettled(true);
       const kept = readStore(msg.store);
       if (!kept) return;
       given.current = fromHost(storeRef.current, kept);
@@ -91,9 +96,11 @@ export function HttpWorkspace({ hidden, showExplorer }: { hidden: boolean; showE
         const own = readStore(saved);
         if (own) {
           hostRead.current = true;
+          setSettled(true);
           setStore(own);
         } else if (host) {
           host.postMessage({ type: 'http-load' }, '*');
+          window.setTimeout(() => setSettled(true), 3000);
         }
         setReady(true);
       });
@@ -102,6 +109,28 @@ export function HttpWorkspace({ hidden, showExplorer }: { hidden: boolean; showE
       window.removeEventListener('message', onMessage);
     };
   }, []);
+
+  const taken = useRef('');
+  const [shownCollection, setShownCollection] = useState('');
+  useEffect(() => {
+    if (!ready || !settled || !service || taken.current === service.id) return;
+    taken.current = service.id;
+    const opened = openService(storeRef.current, service);
+    if (!opened) {
+      tellHost({ type: 'http-opened', id: service.id, error: 'document' });
+      return setNotice(`${service.name}: its OpenAPI document could not be read.`);
+    }
+    const { store: next, collection, ...counts } = opened;
+    setStore(next);
+    setList('collections');
+    setSearch('');
+    setShownCollection(collection);
+    setNotice(openedText(opened, service.name));
+    tellHost({ type: 'http-opened', id: service.id, ...counts });
+  }, [ready, settled, service]);
+  useEffect(() => {
+    if (shownCollection) document.getElementById(`http-collection-${shownCollection}`)?.scrollIntoView({ block: 'start' });
+  }, [shownCollection]);
 
   const activeTab = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -167,7 +196,7 @@ export function HttpWorkspace({ hidden, showExplorer }: { hidden: boolean; showE
     change({ textKind: undefined, variables: undefined, ...tidyDraft(read.draft), id: draft.id, name: draft.name });
     if (read.draft.bodyType !== 'none') setPart('body');
   };
-  const part = parts[draft.id] ?? (draft.bodyType === 'none' ? 'params' : 'body');
+  const part = parts[draft.id] ?? (draft.bodyType === 'none' || pathRows(draft).some((r) => !r.value) ? 'params' : 'body');
   const setPart = (next: HttpPart) => setParts((p) => ({ ...p, [draft.id]: next }));
   const importFiles = async (files: FileList) => {
     const notes: string[] = [];
@@ -218,6 +247,7 @@ export function HttpWorkspace({ hidden, showExplorer }: { hidden: boolean; showE
           label: 'Rename…',
           run: () => setDialog({ kind: 'name', what: 'Rename the collection', name: c.name, run: (name) => setStore((s) => ({ ...s, collections: s.collections.map((x) => (x.id === c.id ? { ...x, name } : x)) })) }),
         },
+        ...(all.source && hasHost ? [{ label: 'Update from the service', run: () => tellHost({ type: 'http-refresh', source: all.source }) }] : []),
         { label: 'Export for Postman', run: () => download(c.name, toPostman(all)) },
         null,
         {
@@ -277,7 +307,7 @@ export function HttpWorkspace({ hidden, showExplorer }: { hidden: boolean; showE
                     History
                   </button>
                   <span className="http-gap" />
-                  <label className="btn redis-tls-file" title="Collections and environments of Postman, or what datacc exported">
+                  <label className="btn redis-tls-file" title="Collections and environments of Postman, an OpenAPI (Swagger) document as JSON, or what datacc exported">
                     Import
                     <input
                       type="file"
@@ -308,7 +338,7 @@ export function HttpWorkspace({ hidden, showExplorer }: { hidden: boolean; showE
                     collections.length ? (
                       <HttpCollections collections={collections} active={draft.id} searching={Boolean(wanted)} actions={actions} />
                     ) : (
-                      <p className="http-empty">{wanted ? 'Nothing found.' : 'Save a request, or import a Postman collection.'}</p>
+                      <p className="http-empty">{wanted ? 'Nothing found.' : 'Save a request, or import a Postman collection or an OpenAPI document.'}</p>
                     )
                   ) : store.history.length ? (
                     <>

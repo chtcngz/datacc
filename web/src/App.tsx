@@ -70,7 +70,8 @@ import { keptPayload, lastUsedFirst, pgConnectPayload, pgSource, redisSource, so
 import { applyLook, onLook } from './palette';
 import { inOwnWindow, onWindowClosing, tellTheme } from './ownWindow';
 import { HttpWorkspace } from './components/HttpWorkspace';
-import { askHost, onHostSql, onStay, serverName, type HostSql } from './engineHost';
+import { askHost, onHostService, onHostSql, onStay, serverName, tellHost, type HostSql } from './engineHost';
+import type { HostService } from './httpService';
 import { ENGINE_LABEL, ENGINES, RAIL_NAME } from './engines';
 import { useExplorerSize } from './explorerSize';
 import { truncatedExportNotice } from './exportOutcome';
@@ -290,6 +291,7 @@ export default function App() {
   /** The engine whose connection form is open. */
   // Kept open once it was, for the requests under way.
   const [httpOpened, setHttpOpened] = useState(false);
+  const [httpService, setHttpService] = useState<HostService | null>(null);
   /** The engines looked at so far: their screens stay as they are behind the one in view. */
   const seen = useRef(new Set<ScreenMode>());
   if (stage === 'ide') seen.current.add(activeEngine);
@@ -2363,6 +2365,21 @@ export default function App() {
   };
   useEffect(() => onHostSql((asked) => openHostSqlRef.current(asked)), []);
 
+  // A service whose requests Rıhtım wants shown. It asks again until it is answered: not before the start is over.
+  const openHostServiceRef = useRef<(asked: HostService) => boolean>(() => false);
+  openHostServiceRef.current = (asked) => {
+    if (!session || (stage !== 'ide' && stage !== 'connect')) return false;
+    if (!session.httpClient) {
+      tellHost({ type: 'http-opened', id: asked.id, error: 'off' });
+      return true;
+    }
+    setHttpService(asked);
+    setActiveEngine('http');
+    setStage('ide');
+    return true;
+  };
+  useEffect(() => onHostService((asked) => openHostServiceRef.current(asked)), []);
+
   useEffect(() => {
     if (stage !== 'ide') return;
     const inDialog = () => document.querySelector('.modal-backdrop') !== null;
@@ -2758,7 +2775,7 @@ export default function App() {
               />
             </div>
           )}
-          {httpOpened && <HttpWorkspace hidden={activeEngine !== 'http'} showExplorer={showExplorer} />}
+          {httpOpened && <HttpWorkspace hidden={activeEngine !== 'http'} showExplorer={showExplorer} service={httpService} />}
           {activeEngine === 'nats' && !natsSession?.connected && (
             <div className="panel-closed">
               <p>Not connected to NATS.</p>
