@@ -3,6 +3,13 @@
 All notable changes to **datacc** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.27.1](https://github.com/chtcngz/datacc/compare/v0.27.0...v0.27.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **web:** a click on a table only selects it, its arrow shows the columns ([#106](https://github.com/chtcngz/datacc/issues/106)) ([80b44ea](https://github.com/chtcngz/datacc/commit/80b44ea3a89d86161e798a7ecbd70c644c73cd5c))
+
 ## [0.27.0](https://github.com/chtcngz/datacc/compare/v0.26.0...v0.27.0) (2027-01-01)
 
 
