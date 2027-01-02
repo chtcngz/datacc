@@ -803,10 +803,7 @@ export function SchemaExplorer({
         <div
           className={`tree-row tree-row-table${isSel && !selectedNode?.part ? ' selected-node' : ''}`}
           tabIndex={0}
-          onClick={(e) => {
-            setSelectedNode({ database: db, schemaName: scName, table: tbl });
-            if (isToggleClick(e)) toggleTableExpand(tKey, cKey);
-          }}
+          onClick={() => setSelectedNode({ database: db, schemaName: scName, table: tbl })}
           onDoubleClick={() => onOpenTable(scName, tbl.name, db)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.altKey) {
@@ -818,7 +815,7 @@ export function SchemaExplorer({
             }
           }}
           onContextMenu={(e) => handleTableContextMenu(e, db, scName, tbl)}
-          title={`Click to expand, double-click to open "${scName}"."${tbl.name}"`}
+          title={`Double-click to open "${scName}"."${tbl.name}"; the arrow shows its columns`}
         >
           <button
             type="button"
@@ -828,6 +825,7 @@ export function SchemaExplorer({
               e.stopPropagation();
               toggleTableExpand(tKey, cKey);
             }}
+            onDoubleClick={(e) => e.stopPropagation()}
           >
             {tOpen ? <ChevronDownIcon size={11} /> : <ChevronRightIcon size={11} />}
           </button>
