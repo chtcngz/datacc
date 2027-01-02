@@ -44,7 +44,7 @@ At the end: skill `pull-request`.
 - `npm run build` overwrites `internal/api/dist/index.html`, a committed placeholder: `git checkout` it before you commit. The scripts do.
 - Grid rows are exactly 26 px high (the list is virtual), and nothing may float over rows.
 - Shortcuts in texts go through `keyHint()`; a test asks for it.
-- A tree row opens with one click. No existing feature is dropped in a redesign.
+- A tree row opens with one click; a table's (or view's) only with its arrow: a click selects it, a double click opens its rows. No existing feature is dropped in a redesign.
 - Older Rıhtıms install a new datacc by themselves: what they rely on (SPEC 4 and 5.12, variables, addresses) stays as it was.
 - Merging to main publishes nothing; merging `chore(main): release X.Y.Z` does, and needs the owner's OK. Do not touch `VERSION` or
   `CHANGELOG.md`: release-please writes them.
